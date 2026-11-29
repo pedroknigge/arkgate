@@ -207,6 +207,8 @@
     "check:module-budgets": "node scripts/check-module-budgets.mjs",
     "check:package-files": "node scripts/verify-package-files.mjs",
     "check:release-artifacts": "node scripts/verify-release-artifacts.mjs",
+    "generate:release-truth": "node scripts/generate-release-truth.mjs",
+    "check:release-truth": "node scripts/check-release-truth.mjs",
     "test:release-artifacts": "vitest run tests/unit/scripts/verifyReleaseArtifacts.test.ts",
     "test:field-dogfood-smoke": "node scripts/field-dogfood/smoke.mjs",
     "audit:beta-exit": "node scripts/beta-exit-audit.mjs",

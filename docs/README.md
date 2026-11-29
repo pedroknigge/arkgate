@@ -73,7 +73,9 @@ These are **not** the day-to-day product path. They stay in the repo for evidenc
 | Field adoption kit (scaffolding, not closed) | [field/](field/) |
 | Runtime hardening (experimental) | [production-hardening.md](production-hardening.md) |
 
+<!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
 Current release: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.4`; confirm npm with `npm view arkgate@4.9.4 version`; does not close `K01`).
+<!-- END GENERATED: release-truth -->
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.3`, `arkgate@4.9.2`, `arkgate@4.9.1`, `arkgate@4.9.0`, `arkgate@4.8.33`, `arkgate@4.8.32`, `arkgate@4.8.31`, `arkgate@4.8.30`).
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.29`).
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.28`).

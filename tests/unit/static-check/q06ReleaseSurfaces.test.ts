@@ -9,10 +9,28 @@ import { fileURLToPath } from 'node:url';
 import { version } from '../../../src/version.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Tree package identity. */
-const CURRENT = '4.9.5';
-/** Version confirmed on npm `latest`. */
-const PUBLISHED_LATEST = '4.8.11';
+
+/** Generated release truth stamped by scripts/generate-release-truth.mjs (AGENTS.md block). */
+function releaseTruth() {
+  const agents = read('AGENTS.md');
+  const begin = agents.indexOf('<!-- BEGIN GENERATED: release-truth');
+  const end = agents.indexOf('<!-- END GENERATED: release-truth');
+  if (begin === -1 || end === -1) throw new Error('AGENTS.md missing the generated release-truth block');
+  const block = agents.slice(begin, end);
+  const current = block.match(/current release \(tree\): (\d+\.\d+\.\d+)/)?.[1];
+  const publishedLatest = block.match(/last published \(npm `latest`\): (\d+\.\d+\.\d+)/)?.[1];
+  if (!current || !publishedLatest) throw new Error('AGENTS.md generated release-truth block missing versions');
+  return { current, publishedLatest };
+}
+
+/** Newest CHANGELOG block marked `**Status: released` / `**Status: published` — the npm `latest` truth. */
+function changelogNewestPublished(changelog: string): string | undefined {
+  const headings = [...changelog.matchAll(/^## (\d+\.\d+\.\d+) —/gm)];
+  const bodies = headings.map((heading, i) =>
+    changelog.slice(heading.index, i + 1 < headings.length ? headings[i + 1].index : changelog.length),
+  );
+  return bodies.find((body) => /^\*\*Status:\s*(?:released|published)\b/m.test(body))?.match(/^## (\d+\.\d+\.\d+) —/)?.[1];
+}
 
 function read(rel: string) {
   return fs.readFileSync(path.join(REPO, rel), 'utf8');
@@ -71,17 +89,18 @@ describe('package budget ceilings retain 10% headroom over the recorded clean ca
   });
 });
 
-describe(`version bump ${CURRENT}`, () => {
-  it('package metadata matches src/version', () => {
-    expect(version).toBe(CURRENT);
+describe('version bump (generated release truth)', () => {
+  it('package metadata matches src/version and the generated truth', () => {
+    const truth = releaseTruth();
+    expect(version).toBe(truth.current);
     const pkg = JSON.parse(read('package.json'));
     const lock = JSON.parse(read('package-lock.json'));
     const server = JSON.parse(read('server.json'));
-    expect(pkg.version).toBe(CURRENT);
-    expect(lock.version).toBe(CURRENT);
-    expect(lock.packages[''].version).toBe(CURRENT);
-    expect(server.version).toBe(CURRENT);
-    expect(server.packages[0].version).toBe(CURRENT);
+    expect(pkg.version).toBe(truth.current);
+    expect(lock.version).toBe(truth.current);
+    expect(lock.packages[''].version).toBe(truth.current);
+    expect(server.version).toBe(truth.current);
+    expect(server.packages[0].version).toBe(truth.current);
   });
 
   it('supply-chain hygiene pins are on the patched lines', () => {
@@ -138,9 +157,17 @@ describe('CHANGELOG + release note cover 4.2.0 workspace identity train', () => 
     expect(notes).not.toMatch(/\*\*Status:\*\*\s*prepared/i);
   });
 
-  it('keeps 4.8.11 published on npm latest and 4.8.10 as prior', () => {
-    expect(PUBLISHED_LATEST).toBe('4.8.11');
-    expect(CURRENT).toBe('4.9.5');
+  it('keeps the generated release truth in sync and historical release notes pinned', () => {
+    const truth = releaseTruth();
+    expect(truth.current).toBe(version);
+    expect(JSON.parse(read('package.json')).version).toBe(truth.current);
+    expect(truth.publishedLatest).toBe(changelogNewestPublished(read('CHANGELOG.md')));
+    expect(read('ROADMAP.md')).toMatch(new RegExp(`npm \`latest\`: ${truth.publishedLatest.replaceAll('.', '\\.')}`));
+    expect(read('ROADMAP.md')).not.toMatch(/npm `latest` is \*\*\d/);
+    // The releases row carries no hand version pins: the generated block below the table is the truth.
+    const releasesRow = read('AGENTS.md').split('\n').find((line) => line.startsWith('| Releases (current / last published)'));
+    expect(releasesRow, 'AGENTS.md releases row').toBeTruthy();
+    expect(releasesRow).not.toMatch(/4\.\d/);
     expect(read('docs/releases/4.8.9.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.9.md')).toMatch(/arkgate@4\.8\.9/);
     expect(read('docs/releases/4.8.9.md')).not.toMatch(/\*\*Status:\*\*\s*prepared/i);
@@ -220,7 +247,6 @@ describe('CHANGELOG + release note cover 4.2.0 workspace identity train', () => 
     expect(read('docs/releases/4.6.7.md')).not.toMatch(/\*\*Status:\*\*\s*current/i);
     expect(read('docs/releases/4.6.6.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.6.6.md')).toMatch(/6\. \[x\].*arkgate-site 4\.6\.6/s);
-    expect(read('ROADMAP.md')).toMatch(/npm `latest` is \*\*4\.9\.4\*\*/);
     expect(read('docs/releases/4.6.5.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.6.4.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.6.4.md')).not.toMatch(/\*\*Status:\*\*\s*prepared/i);
@@ -2060,36 +2086,9 @@ describe('CHANGELOG + release note cover 3.9.1 patch hygiene', () => {
     expect(read('bin/lib/ci-and-commands.mjs')).not.toMatch(/control plane/);
     const skillHead = read('templates/skills/ark-adopt.md').split(/\n/).slice(0, 8).join('\n');
     expect(skillHead).not.toMatch(forbiddenLead);
-    const siteRoot = path.resolve(REPO, '../arkgate-site');
-    const siteHome = path.join(siteRoot, 'index.html');
-    if (fs.existsSync(siteHome)) {
-      const html = fs.readFileSync(siteHome, 'utf8');
-      const denyAt = html.indexOf('When the agent writes a bad import');
-      const verbsAt = html.indexOf('Write. Check. Ship.');
-      expect(denyAt).toBeGreaterThan(0);
-      expect(verbsAt).toBeGreaterThan(0);
-      expect(html).toMatch(/Not an API Gateway/);
-      expect(html).toMatch(/just documentation/);
-      expect(html).toContain(PUBLISHED_LATEST);
-      expect(html).toMatch(/ArkOrder/);
-      expect(html).toMatch(/arkgate\/order/);
-      expect(html).not.toMatch(/CONTRACT ACTIVE/);
-      const livePages = [
-        'index.html',
-        'how-it-works/index.html',
-        'start/index.html',
-        'docs/use/index.html',
-        'MESSAGING.md',
-        'llms.txt',
-      ];
-      for (const rel of livePages) {
-        const body = fs.readFileSync(path.join(siteRoot, rel), 'utf8');
-        expect(body, rel).not.toMatch(/control plane/i);
-        expect(body, rel).not.toMatch(/Dual plane/);
-        expect(body, rel).not.toMatch(/write gate/i);
-        expect(body, rel).not.toMatch(/co-pilot/i);
-      }
-    }
+    // The arkgate-site tree is a separate checkout with its own tests: asserting its
+    // content here made this suite fail or skip depending on sibling directories.
+    // Site copy checks live in the site repo, not in this suite.
   });
 
   it('field kit exists and stays not-closed', () => {
