@@ -1,6 +1,6 @@
 # ArkGate internal roadmap — truth, focus, proof
 
-- **Status date:** 2026-11-28 (Engineering: `RL904` **done** — Patch **4.9.4** published (issue-audit fix batch + amarilla field feedback `FB01`–`FB05`); `RL905` **done**; `RL903` **done** — Patch **4.9.3** (AR06 AST guard receiver + plain events arrays); `RL902` **done** — Patch **4.9.2** published (AR06 entrypoint regression + audit findings; green `main` + publish guard); `RL901` **done** — Patch **4.9.1** published (CLI runtime minimization); `RL900` **done** — Minor **4.9.0** on npm `latest`; `RL833` **done** — Patch **4.8.33** on npm `latest`; `RL832` **done** — Patch **4.8.32** on npm `latest`; `RL831` **done** — Patch **4.8.31** on npm `latest`; `RL830` **done** — Patch **4.8.30** on npm `latest`; `RL829` **done** — Patch **4.8.29** on npm `latest`; `RL828` **done** — Patch **4.8.28** on npm `latest`; `RL827` **done** — Patch **4.8.27** on npm `latest`; `RL826` **done** — Patch **4.8.26** on npm `latest`; `RL825` **done** — Patch **4.8.25** on npm `latest`; Phase **IP** `IP01`–`IP06` **done** — opt-in `--probe-invariants`, a fresh survived / not-reached probe refuses promotion (ADR 0039; 4.8.25); `CR02` **done** — policy-delta promotion sees coverageRoots; Phase **OM** `OM01`–`OM07` **done** — files nothing imports (ADR 0037; 4.8.25); `RL824` **done** — Patch **4.8.24** on npm `latest`; `RL823` **done** — Patch **4.8.23** on npm `latest`; `RL822` **done** — Patch **4.8.22** on npm `latest`; `RL821` **done** — Patch **4.8.21** on npm `latest`; `RL820` **done** — Patch **4.8.20** on npm `latest`; `RL819` **done** — Patch **4.8.19** on npm `latest`; `RL818` **done** — Patch **4.8.18** on npm `latest`; `RL817` **done** — Patch **4.8.17** on npm `latest`; `AP02` **done** — P2 §3 ADR path on policy weaken / new layer edge (#264); `RL816` **done** — Patch **4.8.16** on npm `latest`; `CR01` **done** — P2 §10 coverageRoots required when any invariant is enforced; `RL815` **done** — Patch **4.8.15** on npm `latest`; `DF243`/`DF246`/`DF247` **done** — dogfood honesty 4.8.15 slice 2; `LC01` **done** — opt-in `--local` / multi-worktree cheap check (#251); `SC01` **done** — narrow status/transition catalog (opt-in sensor); `GS01` **done** — guide states/transitions artifact (doctor next step) (#248); `AP01` **done** — soft ADR presence when `--require-gates` (#242); `LO01` **done** — optional layer owners + `requireLayerOwners` (#241); `HR01` **done** — write hook layer specificity matches ark-check (#237); `UC01` **done** — unclassified include is not a green check (#233); `WG01` **done** — write-gate fail-closed host parity (#231); `RL814` **done** — Patch **4.8.14** on npm `latest`; `SK216` **done** — skill catalog 100% product capacity, issue #216 + PR-gate fail-closed; `RL813` **done** — Patch **4.8.13** on npm `latest`; `RL812` **done** — tag `v4.8.12` cut, publish-npm failed branch coverage; Patch **4.8.12** ArkOrder first-contact **prepared** (tag stands); `AO17` **done**; `RL811` **done**; Patch **4.8.11** nested `--config` + Shape dogfood **done** — 4.8.11 published on npm `latest`, MCP Registry, and website; does not close `Z09` / `K01`; no schemaVersion bump; Release `RL810` **done** — 4.8.10 published; Patch **4.8.10** field first-aggregate sensors `HINT01`–`IN01` **done**; Release `RL89` **done** — 4.8.9 published; Patch `AH01`/`CS01`/`CI01`/`UP01`/`PX01`/`INT01` **done** and field-adopter ArkOrder `AO10`–`AO16` **done**; Release `RL88` **done** — 4.8.8 published; Phase **LD** `LD01`–`LD06` **done** (4.8.7 published); Patch `ST02` **done** — unlabeled public story; Patch `ST01` **done** — beginner-clear STAR openings; Patch `AO09` **done** — ArkOrder recomputable-status honesty; Phase **LV** ArkOrder valved loop `LV01`–`LV09` **done** (4.8.6 published); Phase **XP** ArkOrder x ArkRun convergence **done** (`XP01`-`XP08`); Patch **4.8.5** `AGY01`+XP **done** — published; Patch **4.8.5** `AGY01` **done** — Antigravity skill refresh (`--antigravity-home` + default tools + dogfood `.agents/skills`); published; Patch **4.8.4** **done** — three false greens closed (coverage certifying tests no runner runs, an empty analysis passing), `--path-drift`, `--sensors`/`--promote`, peer isolation, git install without a build allowlist entry, and honest `--plan`; Phase OR `OR01`–`OR08` **done**; `K01` remains parked; Z09 still parked; npm `latest`: generated release-truth block below)
+- **Status date:** 2026-11-29 (Engineering: Patch **4.9.6** published (people-ease minimization: one release truth, one-minute quickstart, documentation mass cut); `RL905` **done** — Patch **4.9.5** published (3.5×–25× check speedup, opt-in disk cache, Vercel CI); `RL904` **done** — Patch **4.9.4** published (issue-audit fix batch + amarilla field feedback `FB01`–`FB05`); `RL903` **done** — Patch **4.9.3** (AR06 AST guard receiver + plain events arrays); `RL902` **done** — Patch **4.9.2** published (AR06 entrypoint regression + audit findings; green `main` + publish guard); `RL901` **done** — Patch **4.9.1** published (CLI runtime minimization); `RL900` **done** — Minor **4.9.0** on npm `latest`; `RL833` **done** — Patch **4.8.33** on npm `latest`; `RL832` **done** — Patch **4.8.32** on npm `latest`; `RL831` **done** — Patch **4.8.31** on npm `latest`; `RL830` **done** — Patch **4.8.30** on npm `latest`; `RL829` **done** — Patch **4.8.29** on npm `latest`; `RL828` **done** — Patch **4.8.28** on npm `latest`; `RL827` **done** — Patch **4.8.27** on npm `latest`; `RL826` **done** — Patch **4.8.26** on npm `latest`; `RL825` **done** — Patch **4.8.25** on npm `latest`; Phase **IP** `IP01`–`IP06` **done** — opt-in `--probe-invariants`, a fresh survived / not-reached probe refuses promotion (ADR 0039; 4.8.25); `CR02` **done** — policy-delta promotion sees coverageRoots; Phase **OM** `OM01`–`OM07` **done** — files nothing imports (ADR 0037; 4.8.25); `RL824` **done** — Patch **4.8.24** on npm `latest`; `RL823` **done** — Patch **4.8.23** on npm `latest`; `RL822` **done** — Patch **4.8.22** on npm `latest`; `RL821` **done** — Patch **4.8.21** on npm `latest`; `RL820` **done** — Patch **4.8.20** on npm `latest`; `RL819` **done** — Patch **4.8.19** on npm `latest`; `RL818` **done** — Patch **4.8.18** on npm `latest`; `RL817` **done** — Patch **4.8.17** on npm `latest`; `AP02` **done** — P2 §3 ADR path on policy weaken / new layer edge (#264); `RL816` **done** — Patch **4.8.16** on npm `latest`; `CR01` **done** — P2 §10 coverageRoots required when any invariant is enforced; `RL815` **done** — Patch **4.8.15** on npm `latest`; `DF243`/`DF246`/`DF247` **done** — dogfood honesty 4.8.15 slice 2; `LC01` **done** — opt-in `--local` / multi-worktree cheap check (#251); `SC01` **done** — narrow status/transition catalog (opt-in sensor); `GS01` **done** — guide states/transitions artifact (doctor next step) (#248); `AP01` **done** — soft ADR presence when `--require-gates` (#242); `LO01` **done** — optional layer owners + `requireLayerOwners` (#241); `HR01` **done** — write hook layer specificity matches ark-check (#237); `UC01` **done** — unclassified include is not a green check (#233); `WG01` **done** — write-gate fail-closed host parity (#231); `RL814` **done** — Patch **4.8.14** on npm `latest`; `SK216` **done** — skill catalog 100% product capacity, issue #216 + PR-gate fail-closed; `RL813` **done** — Patch **4.8.13** on npm `latest`; `RL812` **done** — tag `v4.8.12` cut, publish-npm failed branch coverage; Patch **4.8.12** ArkOrder first-contact **prepared** (tag stands); `AO17` **done**; `RL811` **done**; Patch **4.8.11** nested `--config` + Shape dogfood **done** — 4.8.11 published on npm `latest`, MCP Registry, and website; does not close `Z09` / `K01`; no schemaVersion bump; Release `RL810` **done** — 4.8.10 published; Patch **4.8.10** field first-aggregate sensors `HINT01`–`IN01` **done**; Release `RL89` **done** — 4.8.9 published; Patch `AH01`/`CS01`/`CI01`/`UP01`/`PX01`/`INT01` **done** and field-adopter ArkOrder `AO10`–`AO16` **done**; Release `RL88` **done** — 4.8.8 published; Phase **LD** `LD01`–`LD06` **done** (4.8.7 published); Patch `ST02` **done** — unlabeled public story; Patch `ST01` **done** — beginner-clear STAR openings; Patch `AO09` **done** — ArkOrder recomputable-status honesty; Phase **LV** ArkOrder valved loop `LV01`–`LV09` **done** (4.8.6 published); Phase **XP** ArkOrder x ArkRun convergence **done** (`XP01`-`XP08`); Patch **4.8.5** `AGY01`+XP **done** — published; Patch **4.8.5** `AGY01` **done** — Antigravity skill refresh (`--antigravity-home` + default tools + dogfood `.agents/skills`); published; Patch **4.8.4** **done** — three false greens closed (coverage certifying tests no runner runs, an empty analysis passing), `--path-drift`, `--sensors`/`--promote`, peer isolation, git install without a build allowlist entry, and honest `--plan`; Phase OR `OR01`–`OR08` **done**; `K01` remains parked; Z09 still parked; npm `latest`: generated release-truth block below)
 - **Scope:** canonical implementation queue for the ArkGate library repository
 - **Rule:** one active item at a time; do not start an item until all dependencies are `done`
 
@@ -11,7 +11,7 @@ npm `latest`: 4.9.6 — newest CHANGELOG block with `Status: released`/`publishe
 <!-- END GENERATED: release-truth -->
 
 This roadmap supersedes the former “Trust 95+” estimate and its active Q-track. Shipped work is
-kept in the [historical appendix](docs/archive/roadmap-history.md), but it is not evidence that the current
+kept in [CHANGELOG.md](CHANGELOG.md) and git history, but it is not evidence that the current
 product is release-ready.
 
 ---
@@ -78,10 +78,10 @@ lift DF freezes on scores, new skill names, sensors, or LLM verdicts.
   (ArkRun gated complement, target `arkgate@4.7.0`) is the authorized extra plane: `arkRun`
   on the contract, anti-skip sensors, companion `@arkgate/runtime` DX. Store durability and
   `K01` stay parked; in-memory stores remain reference-only. **Exception:** Phase **OR**
-  (ArkOrder gated extra; [plan](docs/plans/arkorder/README.md)) is the authorized order
+  (ArkOrder gated extra; [release record](CHANGELOG.md)) is the authorized order
   plane: `arkOrder` on schema `1.3`, anti-skip sensors, subpath `arkgate/order` (4 verbs;
   no bus; same npm package — ADR 0030). **Exception:** Phase **LV**
-  ([valved loop](docs/plans/arkorder-valve-loop/README.md)) is the authorized Haken
+  ([valved loop](CHANGELOG.md)) is the authorized Haken
   control-loop train on those extras: valve (`apply`), σ identity, ingest residual,
   capacity-as-data, ArkRun decision tape, `ReleaseStore` port. Does not close `Z09` /
   `K01`. No new skill names. No Orderfield CLI.
@@ -100,7 +100,7 @@ lift DF freezes on scores, new skill names, sensors, or LLM verdicts.
   project existing facts ([ADR 0026](docs/adr/0026-gate-waist-facts-in-verdict-out.md)).
   Skills/doors stay the intelligent edge. Do not add a second analysis engine.
   **Exception:** Phase **LD**
-  ([layer description](docs/plans/layer-description-projection/README.md)) projects the
+  ([layer description](CHANGELOG.md)) projects the
   existing optional `layers[].description` to place / doctor / coverage / report and
   strips it from `policyHash`. Absence stays silent and must not invent residual.
   **Exception:** Phase **OM**
@@ -285,7 +285,7 @@ correctness fix is not serialized behind unrelated performance or longitudinal e
 
 ### Phase LD — Layer description projection (shipped in 4.8.7)
 
-Plan: [docs/plans/layer-description-projection/README.md](docs/plans/layer-description-projection/README.md).
+Plan body retired; release record: [CHANGELOG.md](CHANGELOG.md). Plan index: [docs/plans/](docs/plans/README.md).
 Target additive **`arkgate@4.8.7`** over published **4.8.6**.
 **No schema bump** — `layers[].description` already exists. Does **not** close `Z09` /
 `K01`. No new skill names. Absence never invents residual. Engineering doing: none — Phase LD done; 4.8.7 published.
@@ -304,7 +304,7 @@ The caption is already on the contract. Place / prepare-write / MCP JSON, doctor
 
 ### Phase LV — ArkOrder valved loop (shipped in 4.8.6)
 
-Plan: [docs/plans/arkorder-valve-loop/README.md](docs/plans/arkorder-valve-loop/README.md).
+Plan body retired; release record: [CHANGELOG.md](CHANGELOG.md). Plan index: [docs/plans/](docs/plans/README.md).
 Target additive **`arkgate@4.8.6`** when public verbs ship (`apply` / `refreshSigma` /
 ingest residual). Does **not** close `Z09` / `K01`. Does **not** copy Orderfield.
 No new skill names. No `ark.config` schema bump unless a later item proves a config key.
@@ -470,7 +470,7 @@ branch floor. No `docs/releases/4.8.13.md`. Does not close `Z09` / `K01`.
 
 ### Release 4.8.14 — catch npm to main
 
-`v4.8.13` is on npm `latest`. This thin patch ships first-class `/ark-order`
+`v4.8.13` was on npm `latest` at that point. This thin patch ships first-class `/ark-order`
 and the other `main` ships after that tag. No `docs/releases/4.8.14.md`.
 Does not close `Z09` / `K01`.
 
@@ -993,9 +993,8 @@ never updated. Default no-host install also omitted `antigravity`.
 |---:|---|---|---:|---|---|
 | 222 | `AGY01` | `done` | M | — | `--antigravity-home` + `--agent-homes`; default tools include antigravity; dogfood `.agents/skills` links from templates |
 
-Shipped phases (S/C/O/V through SK/TW/CX/DC) live in
-[docs/archive/roadmap-history.md](docs/archive/roadmap-history.md). This file is the live
-implementation queue only.
+Shipped phases (S/C/O/V through SK/TW/CX/DC) live in [CHANGELOG.md](CHANGELOG.md)
+and git history. This file is the live implementation queue only.
 
 ### Phase AL — Alive in six months
 
@@ -1011,36 +1010,14 @@ Plan: [docs/plans/alive-in-six-months/README.md](docs/plans/alive-in-six-months/
 | 183 | `AL05` | `parked` | S | required-status possible + 3 partners | Field enrollment. Does **not** close Z09 |
 | 184 | `AL06` | `done` | S | AL04 | Compact first-screen vs Details independently invocable; first-screen honesty stays |
 
-Engineering doing: `RL904` (4.9.4 audit fix batch). `RL903` **done** (4.9.3 published). `RL902` **done** (4.9.2 published). `RL901` **done** (4.9.1 published). `RL900` **done**. Minor 4.9.0 **published**. Patch 4.8.33 **published**. Patch 4.8.32 **published**. Patch 4.8.31 **published**. Patch 4.8.30 **published**. Patch 4.8.29 **published**. Patch 4.8.28 **published**. Patch 4.8.27 **published**. Patch 4.8.26 **published**. Patch 4.8.25 **published**. Patch 4.8.24 **published**. Patch 4.8.23 **published**. Patch 4.8.22 **published**. Patch 4.8.21 **published**. Patch 4.8.20 **published**. Patch 4.8.19 **published**. Patch 4.8.18 **published**. Patch 4.8.17 **published**. `DF243`/`DF246`/`DF247` **done** (4.8.15 slice 2 — dogfood honesty). `LC01` **done**. `SC01` **done**. `RL816` **done** (4.8.16 on npm `latest`). `RL815` **done** (4.8.15 published). `RL814` **done** (4.8.14 published). `RL813` **done** (4.8.13 published). `RL812` **done** (tag `v4.8.12` cut; publish failed coverage; skip on npm). Patch 4.8.12 **tagged, not published**. `AO17` **done**. `RL811` **done** (4.8.11 published). `RL810` **done** (4.8.10 published). `RL89` **done** (4.8.9 published). `AH01`/`CS01`/`CI01`/`UP01`/`PX01`/`INT01` **done**. field-adopter ArkOrder `AO10`–`AO16` **done**. `RL88` **done** (4.8.8 published). Phase **LD** `LD01`–`LD06` **done** (4.8.7 published). `ST02`, `ST01`, and `AO09` **done**. Phase **LV** `LV01`–`LV09` **done** (4.8.6 published). `AGY01` **done** (4.8.5 published). `OR01`–`OR07` **done**. `WH01` **done** (ADR 0026). `PK01` **done**.
-`K01` **parked** (4.7.6 primitives only).
-Phase DX (`DX01`–`DX03`) **done** and present in published `arkgate@4.8.0+` (4.7.6 predates them).
-Phase HS (`HS01`–`HS05`) **done**. Remaining first-contact copy **4.7.3** published. Write. Check. Ship. patch **4.7.5** published. **4.8.11** is on npm `latest`. 4.8.13 is published. 4.8.14 is published. 4.8.15 is published. 4.8.16 is published. 4.8.17 is published. 4.8.18 is published. 4.8.19 is published. 4.8.20 is published. 4.8.21 is published. 4.8.22 is published. 4.8.23 is prepared. Tag `v4.8.12` stands; skip that version on npm.
-`RN16` **done** (public docs + 4.7.0 published). `RN17` **done** (`@arkgate/runtime@0.1.0-experimental.0` on npm `experimental`).
-`RN15` **done** (deepen `/ark-runtime` `/ark-place` `/ark-adopt`; no new skill names).
-`RN14` **done** (skip corpus: extra absent = green; enforced = fail `new` / peer import / homemade bus).
-`RN13` **done** (graph slices: process/technical, degrees, query + Mermaid helper).
-`RN12` **done** (dev inspector: `127.0.0.1`, production veto, SSE + snapshots, lazy load; no public bind).
-`RN11` **done** (local / blocking / broker-fallback transports; `ephemeral` default true; no cloud SDKs).
-`RN10` **done** (`register()` `uses` / `reactsTo` / `raises` / `sends` +
-`getDependencyInformationPackage()`; factories, live instances, and input DTOs stay off the
-snapshot).
-`RN09` **done** (brand ArkRun on `@arkgate/runtime`; keep `createStrictArkKernel`;
-no process singleton; kernel stays out of the `arkgate` tarball).
-`RN08` **done** (doctor / status / report `arkRun` section, `notAScore`; mergePlanes honesty; report-parity).
-`RN07` **done** (CLI / MCP / hook / preflight / CI extra-teeth parity — one verdict; enforced extra teeth only when classified).
-`RN06` **done** (`arkgate/eslint` import/`new` envelope; editor parity tests).
-`RN05` **done** (diagnostic catalog `ARKRUN_*` + dual-depth `nextAction`; remediation parity tests).
-`RN04` **done** (tier-1 sensors emit `ARKRUN_*`; advisory does not flip `valid`; enforced blocks).
-`RN03` **done** (resolver facts for kernel call sites, managed `new`, composition-root hits; facts schema additive).
-`RN02` **done** (schema `1.2` `arkRun` extra; `1.1` migrates; absence silent; invalid extra fails closed).
-`RN01` done (ADRs 0020–0024 accepted). `Z09` stays parked (retained adoption + independent
-close). 30-day freeze from 2026-08-22: no explore / compass as `doing`. Engineering doing:
-none. Phase OR shipped in **4.8.0**. Phase RN shipped in **4.7.0** (gate extra). Companion registry
-publish is `RN17` / **4.7.4**. Phase HS is the **4.7.1** host-catalog patch.
+Engineering doing: none. **4.9.6** is the current published patch; no `doing` or `todo` row is open.
+Parked: `AL05` field enrollment, `DU06` duplication acks, `Z09` / residual `RB-11` retained
+adoption, and `K01` durability. Shipped phase detail and release history:
+[CHANGELOG.md](CHANGELOG.md) and git history.
 
 ### Phase HS — One catalog, one root (4.7.1)
 
-Plan: [docs/plans/one-catalog-one-root/README.md](docs/plans/one-catalog-one-root/README.md).
+Plan body retired; release record: [CHANGELOG.md](CHANGELOG.md). Plan index: [docs/plans/](docs/plans/README.md).
 Target **arkgate@4.7.1**. Does **not** close `Z09` / `K01`. No new skill names.
 
 | Order | ID | Status | Size | Depends on | Outcome |
@@ -1053,7 +1030,7 @@ Target **arkgate@4.7.1**. Does **not** close `Z09` / `K01`. No new skill names.
 
 ### Phase RN — ArkRun gated complement
 
-Plan: [docs/plans/arkrun/README.md](docs/plans/arkrun/README.md).
+Plan body retired; release record: [CHANGELOG.md](CHANGELOG.md). Plan index: [docs/plans/](docs/plans/README.md).
 Target **arkgate@4.7.0** (additive `arkRun`, schema `1.2`). Does **not** close `Z09` / `K01`.
 Does not ship cloud adapters or a process singleton. Companion kernel stays
 `@arkgate/runtime` (0.x; in-memory stores are reference-only).
@@ -1110,7 +1087,7 @@ Decision only. Does **not** close `Z09` / `K01`. No new skill names, sensors, or
 
 ### Phase OR — ArkOrder gated extra
 
-Plan: [docs/plans/arkorder/README.md](docs/plans/arkorder/README.md).
+Plan body retired; release record: [CHANGELOG.md](CHANGELOG.md). Plan index: [docs/plans/](docs/plans/README.md).
 ADRs [0027](docs/adr/0027-arkorder-gated-extra-plane.md)–[0030](docs/adr/0030-opt-in-extras-same-npm-package.md).
 Fourth extra: operational pattern (ξ vs s). Subpath `arkgate/order` in package `arkgate`
 (not `@arkgate/order`; not durable).
@@ -1142,7 +1119,7 @@ publishes `@arkgate/order`. ArkRun ships as `arkgate/runtime` in package `arkgat
 
 ### Phase XP — ArkOrder x ArkRun convergence (shipped in 4.8.5)
 
-Plan: [docs/plans/arkorder-arkrun/README.md](docs/plans/arkorder-arkrun/README.md).
+Plan body retired; release record: [CHANGELOG.md](CHANGELOG.md). Plan index: [docs/plans/](docs/plans/README.md).
 
 Opened because two adopters, in separate sessions with no contact, both concluded "ArkOrder, no
 documentation" and then requested features that already ship (`IngestEscalate`, `Projector`,
@@ -1203,7 +1180,7 @@ residual: a tree with *some* classified files still greens a plain `ark-check` w
 
 ### Phase OD — Observability Dashboard (TUI)
 
-Plan: [docs/plans/observability-tui/README.md](docs/plans/observability-tui/README.md).
+Plan body retired; release record: [CHANGELOG.md](CHANGELOG.md). Plan index: [docs/plans/](docs/plans/README.md).
 Interactive terminal dashboard consuming kernel ports to enforce production readiness and visualize architectural drift.
 
 | Order | ID | Status | Size | Depends on | Outcome |

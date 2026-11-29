@@ -5,7 +5,7 @@
 > [ROADMAP.md](../../../ROADMAP.md). Hub: [AGENTS.md](../../../AGENTS.md) ·
 > [Package surface](../../package-surface.md) · [ADR index](../../adr/README.md)
 
-**Status:** Implemented on the tree (`OM01`–`OM07` done; not yet released).<br>
+**Status:** Released in **4.8.25** (`OM01`–`OM07` done).<br>
 **Slug:** `orphan-module-advisory`<br>
 **Kind:** epic / advisory projection of resolved import facts<br>
 **Prefix:** `OM`<br>

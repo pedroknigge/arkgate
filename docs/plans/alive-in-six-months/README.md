@@ -137,7 +137,7 @@ does **not** close Z09.
 | CI merge boundary | Existing `.ark/ci-merge-boundary.json` | Fix writer; optional additive `adopted`; keep `present-but-not-required` / Free-cannot-require |
 | Design delta | Optional `enforcementScope: 'created-paths' \| 'touched-new-or-worsened'` | Additive on schema 1.0; `--strict-merge` uses created-paths; full ratchet stays opt-in |
 | Human CLI | Start help/preview + doctor first screen | ≤12 nouns; compass/coach collapsed, not deleted from JSON |
-| Skills | Same 13 names | Hide jargon; do not add `/ark-compass` or `/ark-coach` |
+| Skills | Closed catalog (13 at plan time; 14 since ADR 0036) | Hide jargon; do not add `/ark-compass` or `/ark-coach` |
 
 ## Approach
 

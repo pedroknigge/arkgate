@@ -180,6 +180,12 @@ describe('CHANGELOG + release note cover 4.2.0 workspace identity train', () => 
     const releasesRow = read('AGENTS.md').split('\n').find((line) => line.startsWith('| Releases (current / last published)'));
     expect(releasesRow, 'AGENTS.md releases row').toBeTruthy();
     expect(releasesRow).not.toMatch(/4\.\d/);
+    // One release truth: the doc hubs point at CHANGELOG + the release index, not a hand list.
+    expect(read('docs/README.md')).toMatch(/Release history:[\s\S]*CHANGELOG\.md/);
+    expect(read('docs/README.md')).toMatch(/\[releases\/\]\(releases\/\)/);
+    expect(read('docs/README.md')).not.toMatch(/Prior published:/);
+    expect(read('docs/package-surface.md')).toMatch(/Release history:[\s\S]*CHANGELOG\.md/);
+    expect(read('docs/package-surface.md')).not.toMatch(/current published:/);
     expect(read('docs/releases/4.8.9.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.9.md')).toMatch(/arkgate@4\.8\.9/);
     expect(read('docs/releases/4.8.9.md')).not.toMatch(/\*\*Status:\*\*\s*prepared/i);
@@ -195,52 +201,22 @@ describe('CHANGELOG + release note cover 4.2.0 workspace identity train', () => 
     expect(read('docs/releases/4.8.5.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.5.md')).toMatch(/arkgate@4\.8\.5/);
     expect(read('docs/releases/4.8.5.md')).not.toMatch(/\*\*Status:\*\*\s*prepared/i);
-    expect(read('docs/README.md')).toMatch(/4\.8\.4/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.8\.4\.md/);
     expect(read('docs/releases/4.8.4.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.4.md')).toMatch(/arkgate@4\.8\.4/);
-    expect(read('docs/README.md')).toMatch(/4\.8\.3/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.8\.3\.md/);
     expect(read('docs/releases/4.8.3.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.3.md')).toMatch(/arkgate@4\.8\.3/);
-    expect(read('docs/README.md')).toMatch(/4\.8\.2/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.8\.2\.md/);
     expect(read('docs/releases/4.8.2.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.2.md')).toMatch(/arkgate@4\.8\.2/);
-    expect(read('docs/README.md')).toMatch(/4\.8\.1/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.8\.1\.md/);
     expect(read('docs/releases/4.8.1.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.1.md')).toMatch(/arkgate@4\.8\.1/);
-    expect(read('docs/README.md')).toMatch(/4\.8\.0/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.8\.0\.md/);
     expect(read('docs/releases/4.8.0.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.8.0.md')).toMatch(/arkgate@4\.8\.0/);
-    expect(read('docs/README.md')).toMatch(/4\.7\.6/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.7\.6\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.7\.5/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.7\.5\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.7\.3/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.7\.3\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.7\.2/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.7\.2\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.7\.1/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.7\.1\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.7\.0/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.7\.0\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.6\.7/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.6\.7\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.6\.6/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.6\.6\.md/);
     expect(read('CONTRIBUTING.md')).toMatch(/slim CI/i);
     expect(read('CONTRIBUTING.md')).toMatch(/annotated/i);
     expect(read('CONTRIBUTING.md')).toMatch(/already exist, do not retag/i);
     expect(read('CONTRIBUTING.md')).toMatch(/Optional \(not gates\)/);
     expect(read('CONTRIBUTING.md')).not.toMatch(/Current release candidate:/);
     expect(read('CONTRIBUTING.md')).not.toMatch(/Prior published:/);
-    expect(read('docs/README.md')).toMatch(/Prior:.*4\.6\.2/s);
-    expect(read('docs/package-surface.md')).toMatch(/current published:.*4\.8\.11/is);
-    expect(read('docs/package-surface.md')).toMatch(/prior published:.*4\.8\.10/is);
-    expect(read('docs/package-surface.md')).toMatch(/4\.6\.2\.md/);
     expect(read('docs/releases/4.7.5.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.7.4.md')).toMatch(/\*\*Status:\*\*\s*published/i);
     expect(read('docs/releases/4.7.3.md')).toMatch(/\*\*Status:\*\*\s*published/i);
@@ -1773,19 +1749,14 @@ describe('CHANGELOG + release note cover 3.7.0 Phase Y', () => {
   });
 
 
-  it('public release pointers cover published 4.6.2 and retain prior notes', () => {
-    expect(read('docs/README.md')).toMatch(/4\.6\.2/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.6\.2\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.6\.1/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.6\.1\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.6\.0/);
-    expect(read('docs/README.md')).toMatch(/releases\/4\.6\.0\.md/);
-    expect(read('docs/README.md')).toMatch(/4\.5\.7|4\.5\.6|4\.5\.5/);
-    expect(read('README.md')).toMatch(/npm `latest`|on npm/);
+  it('public release pointers resolve to the one release truth', () => {
+    expect(read('README.md')).toMatch(/npm badge above shows the current release/);
     expect(read('CONTRIBUTING.md')).toMatch(/docs\/releases\//);
     expect(read('CONTRIBUTING.md')).toMatch(/Optional \(not gates\)/);
-    expect(read('docs/package-surface.md')).toMatch(/4\.6\.0\.md/);
-    expect(read('docs/package-surface.md')).toMatch(/4\.5\.7\.md|4\.5\.6\.md|4\.5\.0\.md|4\.4\.0\.md|4\.3\.0\.md/);
+    expect(read('docs/README.md')).toMatch(/Release history:[\s\S]*CHANGELOG\.md/);
+    expect(read('docs/README.md')).toMatch(/\[releases\/\]\(releases\/\)/);
+    expect(read('docs/package-surface.md')).toMatch(/Release history:[\s\S]*CHANGELOG\.md/);
+    expect(read('docs/package-surface.md')).not.toMatch(/current published:/);
   });
 });
 
@@ -1941,7 +1912,8 @@ describe('CHANGELOG + release note cover 3.9.1 patch hygiene', () => {
       screen.indexOf('Write. Check. Ship.')
     );
     expect(screen).toMatch(/\*\*Contener · Guiar · Ordenar\*\*/);
-    expect(screen).toMatch(/npx arkgate@4\.9\.5 start/);
+    expect(screen).toMatch(/npx arkgate start/);
+    expect(screen).not.toMatch(/npx arkgate@\d/);
     expect(screen).toMatch(/✖ LAYER_IMPORT_VIOLATION  src\/domain\/order\.ts:1/);
     expect(screen).toMatch(/fail-open/);
     expect(screen).toMatch(/needs a refactor/);

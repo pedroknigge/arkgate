@@ -1,6 +1,6 @@
 # Local multi-worktree check DX (4.8.15 first slice)
 
-**Status:** `LC01` done (#251). Slice 2 (`DF243` / `DF246` / `DF247`) — dogfood honesty.  
+**Status:** `LC01` done (#251). Slice 2 (`DF243` / `DF246` / `DF247`) done in **4.8.15** — dogfood honesty.<br>
 **Does not close** `Z09` / `K01`. No `schemaVersion` bump. No new skill.
 
 Field: Pedro / Amarilla — many git worktrees and branches on one machine

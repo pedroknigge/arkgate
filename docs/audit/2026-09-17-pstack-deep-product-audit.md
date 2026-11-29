@@ -1,5 +1,9 @@
 # Deep pstack audit — ArkGate core + add-ons
 
+> **Historical snapshot.** This report records the tree at `4.8.17` (2026-09-17).
+> Current truth: [CHANGELOG.md](../../CHANGELOG.md) and the
+> [2026-11-29 deep docs audit](2026-11-29-docs-audit.md).
+
 **Date:** 2026-09-17  
 **Auditor:** Cloud agent (pstack how / figure-it-out; explore before prescribe)  
 **Tree:** `main` tip `4a11295` — includes merged [#271](https://github.com/pedroknigge/arkgate/pull/271) (closes [#269](https://github.com/pedroknigge/arkgate/issues/269)) and merged [#272](https://github.com/pedroknigge/arkgate/pull/272) (closes [#270](https://github.com/pedroknigge/arkgate/issues/270))  

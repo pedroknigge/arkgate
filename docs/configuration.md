@@ -85,9 +85,17 @@ unsupported schema versions also fail before scanning begins.
 Top-level fields:
 
 - `$schema`, `schemaVersion`, `name`
-- `include`, `exclude`, `excludeGenerated`, `frameworkOverlay`
+- `include`, `exclude`, `excludeGenerated`, `frameworkOverlay`, **`workspaceExclusions`**
 - `layers`, `rules`, `cyclePolicy`
 - `dynamicImportAllowlist`, `safety`
+- **`stewards`**, **`requireLayerOwners`** — team parliament and layer owners (see
+  `layers[].owners` / `requireLayerOwners` below and
+  [Team parliament](#team-parliament-law-vs-feature))
+- **`workspaceExclusions`** (optional) — declared workspace roots left out of `include` on
+  purpose: `[{ "root": "packages/legacy", "reason": "frozen" }]`. Both fields are required.
+  A workspace root found through `package.json`, pnpm, Rush, or Lerna that is neither covered
+  by `include` nor listed here emits `CONFIG_WORKSPACE_OUT_OF_INCLUDE`; silence would let
+  coverage of the included files read as coverage of the repo.
 - **`coverage`** (optional) — invariant-coverage scan controls: `testGlobs` (globs that decide
   which files count as tests, replacing the built-in `*.test.*` / `tests/` name heuristic),
   `maxFiles` (evidence file budget, default `400`) and `coverageRoots` (path prefixes where the

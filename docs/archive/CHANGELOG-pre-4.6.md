@@ -496,7 +496,7 @@ catalog honesty, dual-plane product wording, and internal coverage attribution.
   stdout (exit 2). Does not block project-local CLI, newer globals, or projects
   with no local install yet. Field context: global Homebrew **2.x** mutative
   upgrade next to 3.8+/4.0 projects (see
-  [4.0.0 release notes](docs/releases/4.0.0.md#field-footgun--global-arkgate-2x-on-path)).
+  [4.0.0 release notes](../releases/4.0.0.md#field-footgun--global-arkgate-2x-on-path)).
 - **`/ark-upgrade` skill:** procedure step 1 resolves the **project-local** CLI
   first, probes for managed upgrade (`--plan-digest`), and aborts when only an
   old PATH binary is available.
@@ -518,7 +518,7 @@ case-study docs are scaffolding, not a closed field gate.
 
 - **Removed** deprecated root package subpaths `arkgate/runtime` and `arkgate/nestjs`
   (and the `compat/` forwarders). Import `@arkgate/runtime` / `@arkgate/runtime/nestjs`
-  instead. See [migration note](docs/migrate-from-ark-runtime-kernel.md#arkgate-4--ar04--root-runtime-forwarders-removed).
+  instead. See [migration note](../migrate-from-ark-runtime-kernel.md#arkgate-4--ar04--root-runtime-forwarders-removed).
 
 ### Added — ArkRules foundations + sensors (AR01–AR08)
 
@@ -579,7 +579,7 @@ case-study docs are scaffolding, not a closed field gate.
   when the pin is behind the CLI.
 - **Field note — global 2.x PATH:** bare `ark upgrade` from a global **arkgate 2.x** install is
   mutative (pre managed content-identity) and unsafe next to 3.8+/4.0 projects — prefer
-  `npx arkgate upgrade …`. Documented in [4.0.0 release notes](docs/releases/4.0.0.md#field-footgun--global-arkgate-2x-on-path);
+  `npx arkgate upgrade …`. Documented in [4.0.0 release notes](../releases/4.0.0.md#field-footgun--global-arkgate-2x-on-path);
   CLI fail-closed guard ships under Unreleased.
 
 ## 3.9.2 — 2026-07-23
@@ -657,9 +657,9 @@ Not a rewrite of the analysis engine. No plan-B silent codemod. No fake hard wri
   checklist, independent-reviewer manifesto + open signed-identity decision. Explicit **status: not
   closed**; does not invent adopter counts or close `RB-11` / C-028 residual.
 - **Release notes:** `docs/releases/3.9.0.md`.
-- **Docs information architecture:** three public lanes — [docs/use.md](docs/use.md) (anyone),
-  [docs/develop.md](docs/develop.md) (integrate), [CONTRIBUTING.md](CONTRIBUTING.md) (library);
-  hub [docs/README.md](docs/README.md); history under [docs/archive/](docs/archive/README.md).
+- **Docs information architecture:** three public lanes — [docs/use.md](../use.md) (anyone),
+  [docs/develop.md](../develop.md) (integrate), [CONTRIBUTING.md](../../CONTRIBUTING.md) (library);
+  hub [docs/README.md](../README.md); history under [docs/archive/](../archive/README.md).
   Historical release notes and epic plans remain in-repo but are not the product front door.
 - **Maintainer workflow:** `.grok/workflows/product-beauty-audit.rhai` — read-only parallel audit of
   product surfaces against product-voice criteria (report-only by default).
@@ -1941,7 +1941,7 @@ Templates under `templates/skills/` (and project `.grok/skills` copies) for at l
   (production dependency) so teams can try project TS 7 without breaking the gate.
 - **CI job `ts-compat`:** matrix `typescript@5.9.3` / `6.0.3` / `7.0.2` on
   `tests/fixtures/ts-consumer` via `scripts/ts-compat-matrix.mjs`.
-- **Docs:** [docs/typescript-support.md](docs/typescript-support.md) (supported ranges,
+- **Docs:** [docs/typescript-support.md](../typescript-support.md) (supported ranges,
   TS7 version-only entry, tsconfig 6→7, dual-install 6+7, `ARK_DEBUG_TS`).
 - Optional peer `typescript: >=5 <8` (project compiler); runtime dependency pins JS-API host.
 
@@ -2034,7 +2034,7 @@ Docs + agent-host polish on top of the 2.0.0 co-pilot release.
 - Public title and framing: **Ark — Architecture Co-pilot for AI TypeScript** (write gate · CI ·
   co-pilot). npm name `ark-runtime-kernel` called out as historical; product is not the optional
   runtime kernel.
-- [docs/ai-gates.md](docs/ai-gates.md), [docs/agent-guide.md](docs/agent-guide.md), enthusiast
+- [docs/ai-gates.md](../ai-gates.md), [docs/agent-guide.md](../agent-guide.md), enthusiast
   how-to, demos, roadmaps, and hexagonal example updated for Grok + skill list.
 
 ### Also in this train (from the showcase field branch)
