@@ -3,8 +3,8 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1643195,
-      "maxUnpackedBytes": 5712499,
+      "maxPackedBytes": 1651397,
+      "maxUnpackedBytes": 5738119,
       "maxFiles": 316,
       "measuredCandidate": {
         "sha": "4e9ffdc19b8e86709c4d3a79ad07dcfc29654ea9",
@@ -19,8 +19,8 @@
     },
     "runtime": {
       "path": "packages/runtime",
-      "maxPackedBytes": 348000,
-      "maxUnpackedBytes": 1280179,
+      "maxPackedBytes": 349399,
+      "maxUnpackedBytes": 1281561,
       "maxFiles": 20,
       "measuredCandidate": {
         "sha": "0782aa5066f8b42cc70c2b9691c243ff33d6dd10",

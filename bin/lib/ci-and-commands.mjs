@@ -597,7 +597,7 @@ ${setupSteps ? `${setupSteps}\n` : ''}      - name: Setup Node
         with:
 ${nodeSetup}
 ${pm.cache ? `          cache: ${pm.cache}\n` : ''}${pm.install ? `      - name: Install dependencies\n        run: ${pm.install}\n` : ''}${qualityBlock ? `${qualityBlock}\n` : ''}      - name: Restore ArkGate facts cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .ark/cache
           key: arkgate-facts-\${{ runner.os }}-\${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-\${{ github.sha }}

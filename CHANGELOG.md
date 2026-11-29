@@ -3,6 +3,26 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.9.5 — 2026-11-28
+
+Patch release — **3.5×–25× `ark-check` speedup**, opt-in gzipped per-file fact cache (`ARK_CACHE_DIR`), incremental GitHub Actions CI, and native **Vercel CI** (`turbo.json`) support. No `schemaVersion` bump. No required config migration.
+
+### Added
+
+- **Opt-in compressed per-file facts cache (`ARK_CACHE_DIR`).** `bin/lib/facts-disk-cache.mjs` persists `{ mtimeMs, size, contentHash, parsed, slices }` in `facts-v1.json.gz` (32 MB cap), keyed globally by `(arkgateVersion, evidenceHash, compilerOptionsHash, tsconfigHash)`. Hits on `(mtimeMs, size)` locally (0 file reads, 0 TS parses) and falls back to `contentHash` on fresh CI checkouts. `--no-cache` and `ARK_NO_CACHE=1` bypass cleanly.
+- **Incremental GitHub Actions CI.** `action.yml` adds `cache` (default `'true'`, restores/saves `.ark/cache` via pinned `actions/cache`) and `changed` (default `'false'`) inputs; generated `.github/workflows/ark-check.yml` and this repo's `.github/workflows/ci.yml` restore `.ark/cache` and cancel superseded PR runs (`concurrency.cancel-in-progress`).
+- **Vercel CI (`turbo.json`) support.** `bin/lib/vercel-ci.mjs`, `gate-files.mjs`, `weakest-link.mjs`, `html-report.mjs`, and `docs/ai-gates.md` recognize `turbo.json` tasks tagged `"ci"` (without `"!ci"`) whose `package.json` script runs `ark-check` / `arkgate-check` with `--strict-merge` / `--strict` / `--require-gates`.
+
+### Changed
+
+- **Cold-path speedups (100% parity verified on 10,934 files / 83.0 MB):**
+  - `src/domain/arkOrderFacts.ts`: O(1) substring pre-checks (`OrderPlane`, `createOrderPlane`, `arkgate/order`, `xiKeyAliases`, `planeRootImportHint`, `release`/`proposeRelease`, `cannotObserve`), memoized `arkOrderGlobToRegExp`, and `prepareReleaseCallScan`.
+  - `src/domain/invariantCoverage.ts`: `if (!name || !content.includes(name)) return undefined` before `maskNonCode` in `declarationShape` and `classMemberShape`.
+  - `src/domain/persistenceWriteHint.ts`: substring pre-checks before `DRIVER_BINDING_RE`, `DRIVER_ANNOTATION_RE`, `LOCAL_CLIENT_IMPORT_RE`, and `TAGGED_SQL_RE`.
+  - `src/kernel/resolvedAnalysis.ts`: O(1) `Map` lookup in `contentViolations` and skip re-running `buildArkRuleFileHints` for files already present in `input.fileHints`.
+  - `bin/lib/invariant-coverage-io.mjs` & `bin/lib/resolved-candidate-facts.mjs`: memoized `matchSimpleGlob` and hoisted `forbiddenGlobalSegments` + compiled root regexes.
+- **Measured blind benchmark (`amarilla-platform`, 10,934 files):** `75.7 s` → **`21.9 s`** cold (`--no-cache`, **3.45×**) and **`9.1 s`** warm (`ARK_CACHE_DIR`, **8.36×** total; `resolveCandidateFacts` **47.2 s → 1.9 s**, **24.9×**; `facts-v1.json.gz` **2.34 MB**), with identical `323` violations and `4,141` warnings.
+
 ## 4.9.4 — 2026-11-27
 
 Patch release (`RL904`) — closes the P1/P2 findings from the 2026-11-27 open-issue audit. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`. This does **not** turn `arkOrder` on.

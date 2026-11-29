@@ -119,17 +119,18 @@ describe('Persistent content-addressed disk cache (resolveCandidateFacts)', () =
     const root = makeTempRepo();
     seedRepo(root);
     const canonicalRoot = fs.realpathSync(root);
-    const cachePath = resolveFactsCachePath(canonicalRoot);
-    expect(cachePath).toBe(path.join(canonicalRoot, '.ark', 'cache', 'facts-v1.json.gz'));
+    const cacheDir = path.join(canonicalRoot, '.ark', 'cache');
+    const cachePath = resolveFactsCachePath(canonicalRoot, cacheDir);
+    expect(cachePath).toBe(path.join(cacheDir, 'facts-v1.json.gz'));
 
     // 1. Cold run populates disk cache
-    const cold = resolveCandidateFacts({ root, config, ts });
+    const cold = resolveCandidateFacts({ root, config, ts, cacheDir });
     expect(cold.completeness).toBe('complete');
     expect(cold.files.map((f) => f.path)).toEqual(['src/app/useCase.ts', 'src/domain/rule.ts']);
-    expect(fs.existsSync(cachePath)).toBe(true);
+    expect(fs.existsSync(cachePath!)).toBe(true);
 
     // 2. Warm run produces identical factsHash & dependencies
-    const warm = resolveCandidateFacts({ root, config, ts });
+    const warm = resolveCandidateFacts({ root, config, ts, cacheDir });
     expect(warm.factsHash).toBe(cold.factsHash);
     expect(warm.dependencies).toEqual(cold.dependencies);
 
@@ -137,16 +138,16 @@ describe('Persistent content-addressed disk cache (resolveCandidateFacts)', () =
     const ruleFile = path.join(root, 'src', 'domain', 'rule.ts');
     const now = new Date(Date.now() + 5000);
     fs.utimesSync(ruleFile, now, now);
-    const mtimeReset = resolveCandidateFacts({ root, config, ts });
+    const mtimeReset = resolveCandidateFacts({ root, config, ts, cacheDir });
     expect(mtimeReset.factsHash).toBe(cold.factsHash);
 
     // 4. Modifying one file invalidates and updates its facts
     fs.writeFileSync(ruleFile, 'export const ruleValue = 2;\nexport type OnlyType = string;\n');
-    const modified = resolveCandidateFacts({ root, config, ts });
+    const modified = resolveCandidateFacts({ root, config, ts, cacheDir });
     expect(modified.factsHash).not.toBe(cold.factsHash);
 
     // 5. noCache: true bypasses cache cleanly
-    const bypassed = resolveCandidateFacts({ root, config, ts, noCache: true });
+    const bypassed = resolveCandidateFacts({ root, config, ts, cacheDir, noCache: true });
     expect(bypassed.factsHash).toBe(modified.factsHash);
   });
 });

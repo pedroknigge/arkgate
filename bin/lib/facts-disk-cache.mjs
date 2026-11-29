@@ -1,48 +1,35 @@
 /**
  * Persistent content-addressed per-file fact cache for `resolveCandidateFacts` (Tooling).
  *
- * Stores the exact same `{ parsed, slices }` records as the in-memory `ingestCache`,
- * keyed globally by `(arkgateVersion, evidenceHash, compilerOptionsHash, tsconfigHash)`
- * and per-file by `(mtimeMs, size)` with `contentHash` fallback (for CI checkouts where
- * git resets mtimes). Never affects semantics or completeness; any corruption or key
- * mismatch falls back to a clean miss.
+ * Opt-in via `ARK_CACHE_DIR` (or explicit `cacheDir` option): stores `{ parsed, slices }`
+ * records in `facts-v1.json.gz`, keyed globally by `(arkgateVersion, evidenceHash,
+ * compilerOptionsHash, tsconfigHash)` and per-file by `(mtimeMs, size)` with `contentHash`
+ * fallback (for CI checkouts where git resets mtimes). Never affects semantics or completeness;
+ * any corruption or key mismatch falls back to a clean miss.
  */
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { gitignoreCoversArkState } from './ark-gitignore.mjs';
 
 const FACTS_CACHE_SCHEMA_VERSION = 1;
 const FACTS_CACHE_FILENAME = 'facts-v1.json.gz';
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 
 /**
- * Resolve where the persistent per-file facts cache lives for `canonicalRoot`.
- * @param {string} canonicalRoot
+ * Resolve where the persistent per-file facts cache lives when opt-in (`cacheDir` or `ARK_CACHE_DIR`).
+ * Returns `null` when caching is not configured so default runs never create `.ark/cache` unexpectedly.
+ * @param {string} _canonicalRoot
+ * @param {string} [cacheDir]
  */
-export function resolveFactsCachePath(canonicalRoot) {
-  const envDir = process.env.ARK_CACHE_DIR;
-  if (typeof envDir === 'string' && envDir.trim().length > 0) {
-    return path.join(path.resolve(envDir.trim()), FACTS_CACHE_FILENAME);
-  }
-  if (fs.existsSync(path.join(canonicalRoot, '.ark'))) {
-    return path.join(canonicalRoot, '.ark', 'cache', FACTS_CACHE_FILENAME);
-  }
-  const gitignorePath = path.join(canonicalRoot, '.gitignore');
-  try {
-    if (fs.existsSync(gitignorePath)) {
-      const gitignoreText = fs.readFileSync(gitignorePath, 'utf8');
-      if (gitignoreCoversArkState(gitignoreText)) {
-        return path.join(canonicalRoot, '.ark', 'cache', FACTS_CACHE_FILENAME);
-      }
-    }
-  } catch {
-    // Fall through to OS temp cache when .gitignore is unreadable.
-  }
-  const rootHash = createHash('sha256').update(canonicalRoot).digest('hex').slice(0, 16);
-  return path.join(os.tmpdir(), 'arkgate-cache', rootHash, FACTS_CACHE_FILENAME);
+export function resolveFactsCachePath(_canonicalRoot, cacheDir) {
+  const dir =
+    typeof cacheDir === 'string' && cacheDir.trim().length > 0
+      ? cacheDir.trim()
+      : typeof process.env.ARK_CACHE_DIR === 'string' && process.env.ARK_CACHE_DIR.trim().length > 0
+        ? process.env.ARK_CACHE_DIR.trim()
+        : '';
+  if (!dir) return null;
+  return path.join(path.resolve(dir), FACTS_CACHE_FILENAME);
 }
 
 /**
@@ -65,7 +52,7 @@ export function loadFactsDiskCache({
 }) {
   const empty = new Map();
   try {
-    if (!fs.existsSync(cachePath)) return empty;
+    if (!cachePath || !fs.existsSync(cachePath)) return empty;
     const raw = gunzipSync(fs.readFileSync(cachePath)).toString('utf8');
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return empty;
@@ -122,6 +109,7 @@ export function saveFactsDiskCache({
   tsconfigHash,
   records,
 }) {
+  if (!cachePath) return;
   const tmpPath = `${cachePath}.tmp.${process.pid}.${Date.now()}`;
   try {
     fs.mkdirSync(path.dirname(cachePath), { recursive: true });

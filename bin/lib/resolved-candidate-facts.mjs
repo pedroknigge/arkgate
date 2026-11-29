@@ -1244,6 +1244,7 @@ export function resolveCandidateFacts({
   scopeFiles,
   ingestCache,
   noCache = false,
+  cacheDir,
 }) {
   if (!ts?.createSourceFile || !ts?.resolveModuleName) {
     return unavailableFacts(config, ts, 'No API-compatible TypeScript resolver is available.');
@@ -1573,13 +1574,15 @@ export function resolveCandidateFacts({
     if (ingestCache.records.size > 5000) ingestCache.records.clear();
   }
   const reusable = ingestCache?.records;
-  const useDiskCache =
+  const diskCachePath =
     !reusable &&
     !noCache &&
     process.env.ARK_NO_CACHE !== '1' &&
     changes.length === 0 &&
-    !scoped;
-  const diskCachePath = useDiskCache ? resolveFactsCachePath(canonicalRoot) : null;
+    !scoped
+      ? resolveFactsCachePath(canonicalRoot, cacheDir)
+      : null;
+  const useDiskCache = Boolean(diskCachePath);
   const arkgateVersion = useDiskCache ? runningArkgateVersion() : '';
   const diskRecords = useDiskCache
     ? loadFactsDiskCache({
