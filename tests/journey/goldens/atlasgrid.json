@@ -1,0 +1,1956 @@
+{
+  "cases": [
+    {
+      "expect": "pass",
+      "id": "compat-universe-wall",
+      "met": true,
+      "note": "Today's universe wall: 5 cross-slice LAYER_IMPORT_VIOLATION findings and grouped SHARED_IMPORTS_SLICE warnings.",
+      "owner": "#326 PR0",
+      "status": "pass",
+      "summary": {
+        "pairs": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "from": "management",
+            "target": "src/lib/features/external/portal/portal-client.ts",
+            "to": "external"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "from": "external",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts",
+            "to": "operations"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "from": "management",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts",
+            "to": "projects"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "from": "projects",
+            "target": "src/lib/features/management/eos/eos-summary.ts",
+            "to": "management"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "from": "operations",
+            "target": "src/lib/features/projects/scm/scm-board.ts",
+            "to": "projects"
+          }
+        ],
+        "reasonId": null,
+        "ruleId": "LAYER_IMPORT_VIOLATION",
+        "severity": "error",
+        "sharedImportsSlice": {
+          "edges": 6,
+          "groups": 3
+        },
+        "violations": 5
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "count": 5,
+        "reasonIds": [
+          "CROSS_PARENT_SLICE"
+        ],
+        "ruleIds": [
+          "LAYER_IMPORT_VIOLATION"
+        ],
+        "severities": [
+          "error"
+        ]
+      },
+      "id": "pr1-cross-parent-slice",
+      "met": true,
+      "note": "Owned by #326 PR1. childSlices reports CROSS_PARENT_SLICE on these five directed pairs.",
+      "owner": "#326 PR1",
+      "status": "pass",
+      "want": {
+        "count": 5,
+        "reasonId": "CROSS_PARENT_SLICE",
+        "ruleId": "LAYER_IMPORT_VIOLATION",
+        "severity": "error"
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "count": 3,
+        "reasonIds": [
+          "CROSS_SIBLING_SLICE"
+        ],
+        "ruleIds": [
+          "LAYER_IMPORT_VIOLATION"
+        ],
+        "severities": [
+          "error"
+        ]
+      },
+      "id": "pr1-cross-sibling-slice",
+      "met": true,
+      "note": "Owned by #326 PR1. The child wall denies these three sibling crossings (error when siblings is deny).",
+      "owner": "#326 PR1",
+      "status": "pass",
+      "want": {
+        "count": 3,
+        "reasonId": "CROSS_SIBLING_SLICE",
+        "ruleId": "LAYER_IMPORT_VIOLATION",
+        "severity": "error"
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "crossParent": 5,
+        "domainFindings": 0,
+        "flatRepoFindings": 0
+      },
+      "id": "pr1-child-imports-own-common",
+      "met": true,
+      "note": "Owned by #326 PR1. A feature may import its own flat repository and its universe domain/. The child wall leaves those edges clean.",
+      "owner": "#326 PR1",
+      "status": "pass",
+      "want": {
+        "crossParent": 5,
+        "domainFindings": 0,
+        "flatRepoFindings": 0
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "findings": 1,
+        "reasonIds": [
+          null
+        ],
+        "ruleIds": [
+          "LAYER_IMPORT_VIOLATION"
+        ],
+        "severities": [
+          "error"
+        ]
+      },
+      "id": "pr1-common-imports-child",
+      "met": true,
+      "note": "Owned by #326 PR1. Universe common must not import a child feature. That edge is denied.",
+      "owner": "#326 PR1",
+      "status": "pass",
+      "want": {
+        "findings": 1,
+        "ruleId": "LAYER_IMPORT_VIOLATION",
+        "severity": "error"
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "crossParent": 5,
+        "crossSibling": 3,
+        "pairs": [
+          {
+            "count": 1,
+            "from": "external",
+            "to": "operations"
+          },
+          {
+            "count": 1,
+            "from": "management",
+            "to": "external"
+          },
+          {
+            "count": 1,
+            "from": "management",
+            "to": "projects"
+          },
+          {
+            "count": 1,
+            "from": "operations",
+            "to": "projects"
+          },
+          {
+            "count": 1,
+            "from": "projects",
+            "to": "management"
+          }
+        ]
+      },
+      "id": "pr1-doctor-slice-counts",
+      "met": true,
+      "note": "Owned by #326 PR1. Doctor slices counts per level, and per directed universe pair only for pairs that occur.",
+      "owner": "#326 PR1",
+      "status": "pass",
+      "want": {
+        "crossParent": 5,
+        "crossSibling": 3,
+        "pairs": [
+          {
+            "count": 1,
+            "from": "external",
+            "to": "operations"
+          },
+          {
+            "count": 1,
+            "from": "management",
+            "to": "external"
+          },
+          {
+            "count": 1,
+            "from": "management",
+            "to": "projects"
+          },
+          {
+            "count": 1,
+            "from": "operations",
+            "to": "projects"
+          },
+          {
+            "count": 1,
+            "from": "projects",
+            "to": "management"
+          }
+        ]
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "count": 2,
+        "reasonIds": [
+          "CROSS_PARENT_VIA_SHARED"
+        ],
+        "ruleIds": [
+          "LAYER_IMPORT_VIOLATION"
+        ],
+        "sameUniverse": 0,
+        "severities": [
+          "error"
+        ]
+      },
+      "id": "pr2-laundering",
+      "met": true,
+      "note": "Owned by #326 PR2. deny-cross-parent reports two cross-universe paths through a shared root and leaves the same-universe path through labels.ts clean.",
+      "owner": "#326 PR2",
+      "status": "pass",
+      "want": {
+        "count": 2,
+        "reasonId": "CROSS_PARENT_VIA_SHARED",
+        "ruleId": "LAYER_IMPORT_VIOLATION",
+        "sameUniverse": 0,
+        "severity": "error"
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "advisorySeverities": [
+          "warning"
+        ],
+        "advisoryWarnings": 2,
+        "crossParent": 5,
+        "enforcedErrors": 1,
+        "enforcedSeverities": [
+          "error"
+        ],
+        "reasonIds": [
+          "CROSS_SIBLING_SLICE"
+        ],
+        "ruleIds": [
+          "LAYER_IMPORT_VIOLATION"
+        ],
+        "siblingCount": 3
+      },
+      "id": "pr3-subtree",
+      "met": true,
+      "note": "Owned by #326 PR3. A sibling crossing from an enforced feature is an error. Crossings from features outside the enforce list stay warnings.",
+      "owner": "#326 PR3",
+      "status": "pass",
+      "want": {
+        "advisoryWarnings": 2,
+        "crossParent": 5,
+        "enforcedErrors": 1,
+        "reasonId": "CROSS_SIBLING_SLICE",
+        "ruleId": "LAYER_IMPORT_VIOLATION"
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "bareRejected": true,
+        "clearedErrors": 0,
+        "crossParentCount": 5,
+        "crossParentReason": "CROSS_PARENT_SLICE",
+        "crossParentSeverity": "error",
+        "keptSiblingErrors": 3,
+        "siblingCount": 3,
+        "spanWarnings": 1
+      },
+      "id": "pr4-wildcards",
+      "met": true,
+      "note": "Owned by #326 PR4. features/projects/* to features/projects/d2d-item clears those sibling crossings. features/*/* to features/management/eos stays CROSS_PARENT_SLICE, and the config warns that the entry cannot cross the universe wall. A literal * on the universe allowedCrossSlice stays inert. A bare name is rejected at config load.",
+      "owner": "#326 PR4",
+      "status": "pass",
+      "want": {
+        "bareSnippet": "ambiguous across universes",
+        "clearedErrors": 0,
+        "crossParentCount": 5,
+        "crossParentReason": "CROSS_PARENT_SLICE",
+        "keptSiblingErrors": 3,
+        "severity": "error",
+        "siblingCount": 3,
+        "spanRuleId": "CONFIG_CHILD_SLICE_CROSS_UNIVERSE",
+        "spanWarnings": 1
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "badTargetRejected": true,
+        "commonFindings": 0,
+        "crossParentCount": 6,
+        "crossParentReason": "CROSS_PARENT_SLICE",
+        "crossParentRuleId": "LAYER_IMPORT_VIOLATION",
+        "crossParentSeverity": "error",
+        "doctorDebt": "Aliases are an owed move, not a destination. These files are not finished.",
+        "doctorDestination": "src/lib/features/projects/compliance",
+        "doctorFiles": [
+          "src/lib/compliance/audit-note.ts",
+          "src/lib/compliance/hold.ts",
+          "src/lib/compliance/policy.ts",
+          "src/lib/compliance/retention.ts",
+          "src/lib/compliance/uses-management.ts"
+        ],
+        "doctorFinished": false,
+        "doctorTarget": "features/projects/compliance",
+        "overlapRejected": true,
+        "plainCrossParent": 5,
+        "plainSibling": 3,
+        "sameChildFindings": 0,
+        "siblingCount": 3
+      },
+      "id": "pr5-aliases",
+      "met": true,
+      "note": "Owned by #326 PR5. lib/compliance/** aliased to features/projects/compliance reports CROSS_PARENT_SLICE into management. The same file may import its own child and its universe common. Doctor lists the alias as an owed move. A target that is not a child of an existing universe is rejected. An alias that overlaps a slice folder is rejected. A config without sliceAliases stays the child-slices wall.",
+      "owner": "#326 PR5",
+      "status": "pass",
+      "want": {
+        "badTargetSnippet": "child of a universe shape",
+        "commonFindings": 0,
+        "crossParentCount": 6,
+        "crossParentReason": "CROSS_PARENT_SLICE",
+        "debtSnippet": "owed move",
+        "destination": "src/lib/features/projects/compliance",
+        "files": [
+          "src/lib/compliance/audit-note.ts",
+          "src/lib/compliance/hold.ts",
+          "src/lib/compliance/policy.ts",
+          "src/lib/compliance/retention.ts",
+          "src/lib/compliance/uses-management.ts"
+        ],
+        "notFinishedSnippet": "not finished",
+        "overlapSnippet": "overlaps a slice folder",
+        "plainCrossParent": 5,
+        "plainSibling": 3,
+        "ruleId": "LAYER_IMPORT_VIOLATION",
+        "sameChildFindings": 0,
+        "severity": "error",
+        "siblingCount": 3,
+        "target": "features/projects/compliance"
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "agreesWithWall": true,
+        "catalogCards": 0,
+        "crossParent": 5,
+        "crossSibling": 3,
+        "destination": "src/lib/repositories/features/projects/rfi",
+        "destinationChild": "features/projects/rfi",
+        "evidenceClaimsDone": false,
+        "evidenceHasSuggestion": true,
+        "file": "src/lib/repositories/features/projects/rfi-repository.ts",
+        "importer": "features/projects/rfi",
+        "keepsLayer": true,
+        "keepsSlice": false,
+        "layer": "Persistence",
+        "moveCount": 1,
+        "pilotSource": "flat-parent"
+      },
+      "id": "pr6-doctor",
+      "met": true,
+      "note": "Owned by #326 PR6. Doctor shows a move card for rfi-repository.ts: one importer, features/projects/rfi, destination inside that child, Persistence layer unchanged. catalog-repository.ts has two importers and has no card. The destination check uses the same slice identity as the walls, so this move does not keep the slice and the check agrees with the wall. ark-check findings stay the child-slices wall.",
+      "owner": "#326 PR6",
+      "status": "pass",
+      "want": {
+        "agreesWithWall": true,
+        "catalogCards": 0,
+        "crossParent": 5,
+        "crossSibling": 3,
+        "destination": "src/lib/repositories/features/projects/rfi",
+        "evidenceSnippet": "suggestion",
+        "file": "src/lib/repositories/features/projects/rfi-repository.ts",
+        "importer": "features/projects/rfi",
+        "keepsLayer": true,
+        "keepsSlice": false,
+        "layer": "Persistence",
+        "moveCount": 1,
+        "pilotSource": "flat-parent"
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "count": 2,
+        "fromStopFile": 0,
+        "kept": 2,
+        "rootWarnings": 2
+      },
+      "id": "335-stop-at",
+      "met": true,
+      "note": "Owned by #335. rfi-deps.ts reaches management and operations only through the composition root lib/shared/composition/register-all.ts. With sharedImportsSlice { mode: \"deny-cross-parent\", stopAt } that path is not a crossing. The two laundering paths of pr2 stay, each with its shared hop in via. The direct shared-root hop from the composition root stays a SHARED_IMPORTS_SLICE warning.",
+      "owner": "#335",
+      "status": "pass",
+      "want": {
+        "count": 2,
+        "fromStopFile": 0,
+        "reasonId": "CROSS_PARENT_VIA_SHARED",
+        "rootWarnings": 2
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "advisoryWarnings": 2,
+        "errors": 0,
+        "exitCode": 0,
+        "ok": true
+      },
+      "id": "336-legacy-baseline",
+      "met": true,
+      "note": "Owned by #336. baseline.legacy.json freezes every non-sibling finding of the subtree wall and no advisory sibling. Advisory is advisory on day 1: the two advisory crossings stay warnings and the check passes.",
+      "owner": "#336",
+      "status": "pass",
+      "want": {
+        "advisoryWarnings": 2,
+        "errors": 0,
+        "ok": true
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "crossParent": 5,
+        "crossParentWithUniverseText": 5,
+        "defaultRowPrefix": true,
+        "innerRows": 4,
+        "innerWithInnerText": 3,
+        "innerWithUniverseText": 0
+      },
+      "id": "337-wall-messages",
+      "met": true,
+      "note": "Owned by #337. Every rule sets a universe message; Presentation and Application also set childSlices.message. CROSS_PARENT_SLICE rows start with the universe text. Sibling and common-to-child rows never contain it: they use the inner text, or the ArkGate default where the rule has no inner text (Persistence).",
+      "owner": "#337",
+      "status": "pass",
+      "want": {
+        "crossParent": 5,
+        "crossParentWithUniverseText": 5,
+        "innerRows": 4,
+        "innerWithUniverseText": 0
+      }
+    },
+    {
+      "expect": "pass",
+      "got": {
+        "childSteps": 6,
+        "versionWarnings": 0
+      },
+      "id": "338-version-silent",
+      "met": true,
+      "note": "Owned by #338. The fixture pins no older arkgate (the installed copy is the candidate), so no childSlices step warns CONFIG_CHILD_SLICES_VERSION.",
+      "owner": "#338",
+      "status": "pass",
+      "want": {
+        "versionWarnings": 0
+      }
+    }
+  ],
+  "fixture": "atlasgrid",
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "command": "ark-check --json --no-cache",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --doctor --json --no-cache",
+      "exitCode": 0,
+      "filesDiff": {
+        ".ark/ci-merge-boundary.json": "added"
+      },
+      "output": {
+        "rulesUnderContract": null,
+        "slices": null
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.child-slices.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/operations/dispatch/dispatch-screen.tsx",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/components/features/operations/fleet/fleet-screen.tsx"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/projects/domain/project-codes.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/rfi/rfi-intake.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/management/eos/eos-repository.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/management/people/people-repository.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --doctor --json --no-cache --config ark.config.child-slices.json",
+      "exitCode": 0,
+      "filesDiff": {},
+      "output": {
+        "rulesUnderContract": null,
+        "slices": {
+          "crossParent": 5,
+          "crossSibling": 3,
+          "pairs": [
+            {
+              "count": 1,
+              "from": "external",
+              "to": "operations"
+            },
+            {
+              "count": 1,
+              "from": "management",
+              "to": "external"
+            },
+            {
+              "count": 1,
+              "from": "management",
+              "to": "projects"
+            },
+            {
+              "count": 1,
+              "from": "operations",
+              "to": "projects"
+            },
+            {
+              "count": 1,
+              "from": "projects",
+              "to": "management"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.deny-cross-parent.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/projects/rfi/rfi-screen.tsx",
+            "reasonId": "CROSS_PARENT_VIA_SHARED",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/components/features/management/eos/eos-screen.tsx"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/management/eos/eos-summary.ts",
+            "reasonId": "CROSS_PARENT_VIA_SHARED",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/operations/dispatch/dispatch-board.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.subtree.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/operations/dispatch/dispatch-screen.tsx",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "warning",
+            "target": "src/components/features/operations/fleet/fleet-screen.tsx"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/projects/domain/project-codes.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/rfi/rfi-intake.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/management/eos/eos-repository.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "warning",
+            "target": "src/lib/repositories/features/management/people/people-repository.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.wildcards.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/operations/dispatch/dispatch-screen.tsx",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/components/features/operations/fleet/fleet-screen.tsx"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/projects/domain/project-codes.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/rfi/rfi-intake.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/management/eos/eos-repository.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/management/people/people-repository.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": null,
+                "target": null,
+                "toSlice": null
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "CONFIG_CHILD_SLICE_CROSS_UNIVERSE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          },
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.wildcards-bare.json",
+      "exitCode": 2,
+      "filesDiff": {},
+      "output": {
+        "configRejected": true,
+        "message": "Invalid ArkGate config (<project>/ark.config.wildcards-bare.json):\n- $.rules[0].childSlices.allowedCrossSlice[0].from: must be a slice id with a slash. A bare name is ambiguous across universes."
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.aliases.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/operations/dispatch/dispatch-screen.tsx",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/components/features/operations/fleet/fleet-screen.tsx"
+          },
+          {
+            "file": "src/lib/compliance/uses-management.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/projects/domain/project-codes.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/rfi/rfi-intake.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/management/eos/eos-repository.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/management/people/people-repository.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --doctor --json --no-cache --config ark.config.aliases.json",
+      "exitCode": 0,
+      "filesDiff": {},
+      "output": {
+        "rulesUnderContract": null,
+        "sliceAliases": {
+          "debt": "Aliases are an owed move, not a destination. These files are not finished.",
+          "finished": false,
+          "moves": [
+            {
+              "destination": "src/lib/features/projects/compliance",
+              "files": [
+                "src/lib/compliance/audit-note.ts",
+                "src/lib/compliance/hold.ts",
+                "src/lib/compliance/policy.ts",
+                "src/lib/compliance/retention.ts",
+                "src/lib/compliance/uses-management.ts"
+              ],
+              "from": "lib/compliance/**",
+              "to": "features/projects/compliance"
+            }
+          ],
+          "notAScore": true
+        },
+        "slices": {
+          "crossParent": 6,
+          "crossSibling": 3,
+          "pairs": [
+            {
+              "count": 1,
+              "from": "external",
+              "to": "operations"
+            },
+            {
+              "count": 1,
+              "from": "management",
+              "to": "external"
+            },
+            {
+              "count": 1,
+              "from": "management",
+              "to": "projects"
+            },
+            {
+              "count": 1,
+              "from": "operations",
+              "to": "projects"
+            },
+            {
+              "count": 2,
+              "from": "projects",
+              "to": "management"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.aliases-target.json",
+      "exitCode": 2,
+      "filesDiff": {},
+      "output": {
+        "configRejected": true,
+        "message": "Invalid ArkGate config (<project>/ark.config.aliases-target.json):\n- $.rules[0].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[1].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[2].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[3].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[4].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[5].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[6].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[7].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to.\n- $.rules[8].childSlices.sliceAliases[0].to: must be a child of a universe shape this rule names (its universe sliceFolders shape plus one child segment). A bare name, a universe id alone, a target outside every universe shape, and a wildcard are rejected. Config load checks the shape only; doctor reports a target universe no file belongs to."
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.aliases-overlap.json",
+      "exitCode": 2,
+      "filesDiff": {},
+      "output": {
+        "configRejected": true,
+        "message": "Invalid ArkGate config (<project>/ark.config.aliases-overlap.json):\n- $.rules[0].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[1].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[2].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[3].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[4].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[5].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[6].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[7].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees.\n- $.rules[8].childSlices.sliceAliases[0].from: overlaps a slice folder. An alias covers only files outside the slice trees."
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.doctor-pilot.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/operations/dispatch/dispatch-screen.tsx",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/components/features/operations/fleet/fleet-screen.tsx"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/projects/domain/project-codes.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/rfi/rfi-intake.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/management/eos/eos-repository.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/management/people/people-repository.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --doctor --json --no-cache --config ark.config.doctor-pilot.json",
+      "exitCode": 0,
+      "filesDiff": {},
+      "output": {
+        "flatParent": {
+          "moves": [
+            {
+              "agreesWithWall": true,
+              "destination": "src/lib/repositories/features/projects/rfi",
+              "destinationChild": "features/projects/rfi",
+              "evidence": "One child imports src/lib/repositories/features/projects/rfi-repository.ts (features/projects/rfi). Move it into src/lib/repositories/features/projects/rfi. The Persistence layer stays. This is a suggestion with that importer as its evidence.",
+              "file": "src/lib/repositories/features/projects/rfi-repository.ts",
+              "importer": "features/projects/rfi",
+              "keepsLayer": true,
+              "keepsSlice": false,
+              "layer": "Persistence"
+            }
+          ],
+          "pilotSource": "flat-parent"
+        },
+        "rulesUnderContract": null,
+        "slices": {
+          "crossParent": 5,
+          "crossSibling": 3,
+          "pairs": [
+            {
+              "count": 1,
+              "from": "external",
+              "to": "operations"
+            },
+            {
+              "count": 1,
+              "from": "management",
+              "to": "external"
+            },
+            {
+              "count": 1,
+              "from": "management",
+              "to": "projects"
+            },
+            {
+              "count": 1,
+              "from": "operations",
+              "to": "projects"
+            },
+            {
+              "count": 1,
+              "from": "projects",
+              "to": "management"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.stop-at.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/projects/rfi/rfi-screen.tsx",
+            "reasonId": "CROSS_PARENT_VIA_SHARED",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/components/features/management/eos/eos-screen.tsx",
+            "via": [
+              "src/components/ui/dialog.tsx"
+            ]
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/management/eos/eos-summary.ts",
+            "reasonId": "CROSS_PARENT_VIA_SHARED",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+            "via": [
+              "src/lib/shared/format.ts"
+            ]
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 5,
+            "edges": [
+              {
+                "file": "src/lib/shared/composition/register-all.ts",
+                "target": "src/lib/features/management/eos/eos-summary.ts",
+                "toSlice": "features/management"
+              },
+              {
+                "file": "src/lib/shared/composition/register-all.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.subtree.json --baseline baseline.legacy.json",
+      "exitCode": 0,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": true,
+        "valid": true,
+        "violations": [
+          {
+            "file": "src/components/features/operations/dispatch/dispatch-screen.tsx",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "warning",
+            "target": "src/components/features/operations/fleet/fleet-screen.tsx"
+          },
+          {
+            "file": "src/lib/repositories/features/management/eos/eos-repository.ts",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "warning",
+            "target": "src/lib/repositories/features/management/people/people-repository.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    },
+    {
+      "command": "ark-check --json --no-cache --config ark.config.wall-messages.json",
+      "exitCode": 1,
+      "filesDiff": {},
+      "output": {
+        "completeness": "complete",
+        "ok": false,
+        "valid": false,
+        "violations": [
+          {
+            "file": "src/components/features/management/eos/eos-screen.tsx",
+            "message": "Universe wall (atlasgrid): do not import another universe. (cross-parent slice features/management → features/external. The child wall cannot allow another universe.)",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/external/portal/portal-client.ts"
+          },
+          {
+            "file": "src/components/features/operations/dispatch/dispatch-screen.tsx",
+            "message": "Inner wall (atlasgrid): import universe common, not a sibling feature. (cross-sibling slice features/operations/dispatch → features/operations/fleet inside features/operations.)",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/components/features/operations/fleet/fleet-screen.tsx"
+          },
+          {
+            "file": "src/lib/features/external/vendors/vendor-sync.ts",
+            "message": "Universe wall (atlasgrid): do not import another universe. (cross-parent slice features/external → features/operations. The child wall cannot allow another universe.)",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/operations/fleet/fleet-repository.ts"
+          },
+          {
+            "file": "src/lib/features/management/budget/budget-lines.ts",
+            "message": "Universe wall (atlasgrid): do not import another universe. (cross-parent slice features/management → features/projects. The child wall cannot allow another universe.)",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/d2d-item/d2d-item.ts"
+          },
+          {
+            "file": "src/lib/features/projects/domain/project-codes.ts",
+            "message": "Inner wall (atlasgrid): import universe common, not a sibling feature. (universe common imports child features/projects/rfi. parentMayImportChild is off.)",
+            "reasonId": null,
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/rfi/rfi-intake.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "message": "Universe wall (atlasgrid): do not import another universe. (cross-parent slice features/projects → features/management. The child wall cannot allow another universe.)",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/management/eos/eos-summary.ts"
+          },
+          {
+            "file": "src/lib/features/projects/rfi/load-rfi.ts",
+            "message": "Inner wall (atlasgrid): import universe common, not a sibling feature. (cross-sibling slice features/projects/rfi → features/projects/scm inside features/projects.)",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/management/eos/eos-repository.ts",
+            "message": "Persistence must not import another slice of Persistence (src/lib/repositories/features/management/eos/eos-repository.ts → src/lib/repositories/features/management/people/people-repository.ts): cross-sibling slice features/management/eos → features/management/people inside features/management.",
+            "reasonId": "CROSS_SIBLING_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/repositories/features/management/people/people-repository.ts"
+          },
+          {
+            "file": "src/lib/repositories/features/operations/dispatch/dispatch-repository.ts",
+            "message": "Universe wall (atlasgrid): do not import another universe. (cross-parent slice features/operations → features/projects. The child wall cannot allow another universe.)",
+            "reasonId": "CROSS_PARENT_SLICE",
+            "ruleId": "LAYER_IMPORT_VIOLATION",
+            "severity": "error",
+            "target": "src/lib/features/projects/scm/scm-board.ts"
+          }
+        ],
+        "warnings": [
+          {
+            "count": 3,
+            "edges": [
+              {
+                "file": "src/lib/shared/format.ts",
+                "target": "src/lib/features/operations/dispatch/dispatch-board.ts",
+                "toSlice": "features/operations"
+              },
+              {
+                "file": "src/lib/shared/ids.ts",
+                "target": "src/lib/features/external/portal/portal-client.ts",
+                "toSlice": "features/external"
+              },
+              {
+                "file": "src/lib/shared/labels.ts",
+                "target": "src/lib/features/projects/scm/scm-board.ts",
+                "toSlice": "features/projects"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Application"
+          },
+          {
+            "count": 1,
+            "edges": [
+              {
+                "file": "src/lib/shared/clock.ts",
+                "target": "src/lib/repositories/features/management/people/people-repository.ts",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Application",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Persistence"
+          },
+          {
+            "count": 2,
+            "edges": [
+              {
+                "file": "src/components/ui/button.tsx",
+                "target": "src/components/features/projects/rfi/rfi-status.tsx",
+                "toSlice": "features/projects"
+              },
+              {
+                "file": "src/components/ui/dialog.tsx",
+                "target": "src/components/features/management/eos/eos-screen.tsx",
+                "toSlice": "features/management"
+              }
+            ],
+            "fromLayer": "Presentation",
+            "ruleId": "SHARED_IMPORTS_SLICE",
+            "severity": "warning",
+            "toLayer": "Presentation"
+          }
+        ]
+      }
+    }
+  ]
+}
