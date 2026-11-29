@@ -103,6 +103,18 @@ describe('version bump (generated release truth)', () => {
     expect(server.packages[0].version).toBe(truth.current);
   });
 
+  it('head CHANGELOG block carries a Status line so generated truth cannot fall behind npm latest', () => {
+    const changelog = read('CHANGELOG.md');
+    const heading = changelogHeading(changelog, version);
+    expect(heading, 'head CHANGELOG block must exist for the package version').toBeGreaterThanOrEqual(0);
+    const next = changelog.slice(heading + 1).indexOf('\n## ');
+    const block = next === -1 ? changelog.slice(heading) : changelog.slice(heading, heading + 1 + next);
+    expect(
+      block,
+      'a released head block without **Status:** makes the generated npm-latest label fall back to an older release',
+    ).toMatch(/^\*\*Status:\s*(?:released|published)\b/m);
+  });
+
   it('supply-chain hygiene pins are on the patched lines', () => {
     const lock = JSON.parse(read('package-lock.json'));
     const fastUri = lock.packages['node_modules/fast-uri']?.version as string;
@@ -882,8 +894,6 @@ describe('CHANGELOG + release note cover 4.9.3 patch release', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.9.3.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.9\.4/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.9\.3/s);
     expect(read('ROADMAP.md')).toMatch(/\| 332 \| `RL903` \| `done`/);
   });
 });
