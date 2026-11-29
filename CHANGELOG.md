@@ -3,6 +3,24 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.9.6 — 2026-11-29
+
+Patch release — **people-ease minimization**: one generated release truth, a one-minute quickstart, a −29% documentation cut, and verification ratchets. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared.** `npm view arkgate@4.9.6 version`.
+
+### Changed
+
+- **Generated release truth.** `npm run generate:release-truth` stamps the current/npm-latest lines in `AGENTS.md`, `ROADMAP.md`, and `docs/README.md` from `CHANGELOG.md` + `package.json`; `npm run check:release-truth` fails on drift and runs in CI after the architecture gate.
+- **One-minute quickstart.** README "Start in one minute" is now 3 commands + a 16-word lead (was 340 words); the pnpm/coverage-lock/rules-file caveats moved to a "Start caveats" section below the fold.
+- **Documentation mass cut (Batch B).** `docs/archive/roadmap-history.md`, 2.x/3.x release notes, shipped plan bodies (one `docs/plans/README.md` index), stale audit/field evidence; `docs/agent-guide.md` 13,567 → ~3,510 words. Canonical corpus −29%.
+- **q06 release-surface ratchets.** 32 per-era `/s`-span pins and 18 era tests that read deleted docs removed; the suite reads the generated artifact and asserts every head CHANGELOG block carries a `Status:` line.
+- **Script trim.** `test:gate-only`, `test:scale-bench`, `test:adoption-harness` removed (zero references); CI-wired `eval:comparative` and the z07-wired scale-bench test file stay.
+
+### Fixed
+
+- The 4.9.5 CHANGELOG block carried no `Status:` line, so the generated npm-latest label fell back to 4.9.4 while npm `latest` was already 4.9.5.
+
 ## 4.9.5 — 2026-11-28
 
 Patch release — **3.5×–25× `ark-check` speedup**, opt-in gzipped per-file fact cache (`ARK_CACHE_DIR`), incremental GitHub Actions CI, and native **Vercel CI** (`turbo.json`) support. No `schemaVersion` bump. No required config migration.
