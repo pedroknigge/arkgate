@@ -6,7 +6,7 @@
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
 ```text
-npm `latest`: 4.9.5 — newest CHANGELOG block with `Status: released`/`published`; truth: CHANGELOG.md + package.json
+npm `latest`: 4.9.6 — newest CHANGELOG block with `Status: released`/`published`; truth: CHANGELOG.md + package.json
 ```
 <!-- END GENERATED: release-truth -->
 

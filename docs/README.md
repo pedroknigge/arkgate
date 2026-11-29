@@ -73,7 +73,7 @@ These are **not** the day-to-day product path. They stay in the repo for evidenc
 | Runtime hardening (experimental) | [production-hardening.md](production-hardening.md) |
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
-Current release: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.5`; confirm npm with `npm view arkgate@4.9.5 version`; does not close `K01`).
+Current release: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.6`; confirm npm with `npm view arkgate@4.9.6 version`; does not close `K01`).
 <!-- END GENERATED: release-truth -->
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.3`, `arkgate@4.9.2`, `arkgate@4.9.1`, `arkgate@4.9.0`, `arkgate@4.8.33`, `arkgate@4.8.32`, `arkgate@4.8.31`, `arkgate@4.8.30`).
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.29`).
