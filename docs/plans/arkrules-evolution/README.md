@@ -6,7 +6,7 @@
 
 **Status:** Implemented on the Phase AR branch 2026-07-24 (`AR01`–`AR19` `done` in
 `ROADMAP.md`). Ships on the `arkgate@4.x` release train. Claims audit:
-[docs/field/arkrules-claims-audit.md](../../field/arkrules-claims-audit.md).<br>
+retired with `docs/field/` — see [claims-matrix note](../../audit/claims-matrix.md).<br>
 **Slug:** `arkrules-evolution`<br>
 **Kind:** epic / contract deepening + brownfield migration toolkit<br>
 **Owners:** product (Pedro) + library maintainers<br>

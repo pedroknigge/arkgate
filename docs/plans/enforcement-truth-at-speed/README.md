@@ -286,6 +286,6 @@ The implementation IDs are tracked in [ROADMAP Phase Z](../../../ROADMAP.md#phas
 ## Related
 
 - Canonical queue and hard lines: [ROADMAP.md](../../../ROADMAP.md)
-- Prior atomic-change rationale: [change-integrity-loop](../change-integrity-loop/README.md)
-- Prior effect/legibility rationale: [understandable-execution](../understandable-execution/README.md)
+- Prior atomic-change rationale: [change-integrity-loop (shipped; plan index)](../README.md)
+- Prior effect/legibility rationale: [understandable-execution (shipped; plan index)](../README.md)
 - Runtime exclusion: [ADR 0004](../../adr/0004-runtime-package-isolation.md)
