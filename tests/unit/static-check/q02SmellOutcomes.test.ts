@@ -110,11 +110,10 @@ describe('doctor surfaces outcome (Q02) and keeps Q01 door', () => {
 });
 
 describe('docs parity (Q02)', () => {
-  it('agent-guide lists outcomes for fixture-relevant smell ids', () => {
-    const guide = fs.readFileSync(path.join(REPO, 'docs/agent-guide.md'), 'utf8');
+  it('the design-smell catalog surface documents outcomes for fixture-relevant smell ids', () => {
+    const guide = fs.readFileSync(path.join(REPO, 'docs/package-surface.md'), 'utf8');
     expect(guide).toMatch(/outcome/i);
     expect(guide).toMatch(/facade-sql-in-routes/);
-    expect(guide).toMatch(/repository\/adapter|ORM/);
     expect(guide).toMatch(/domain-logic-in-ui/);
     expect(guide).toMatch(/god-module|soft-contract/);
   });

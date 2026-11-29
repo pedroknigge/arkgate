@@ -15,7 +15,7 @@ Safer changes, fewer surprises, and extra protection only when you choose it.
 
 That is **Contener · Guiar · Ordenar**. Skills and projections never enforce.
 
-This guide is the **develop** reference for agents and codegen: write hooks, advisory MCP tools, CI, and `/ark-*` skills. Product path: [use.md](use.md) · Integration overview: [develop.md](develop.md) · Docs hub: [README.md](README.md) · host matrix: [README](../README.md#host-enforcement-support) · voice: [product-voice.md](product-voice.md) · TS boundary: [typescript-support.md](typescript-support.md). CLI names: prefer **`arkgate` / `arkgate-check` / `arkgate-mcp`**; aliases `ark` / `ark-check` / `ark-mcp` work for one major.
+This guide is the **develop** reference for agents and codegen: write hooks, advisory MCP tools, CI, and `/ark-*` skills. Product path: [use.md](use.md) · Integration overview: [develop.md](develop.md) · Docs hub: [README.md](README.md) · host matrix: [README](../README.md#host-enforcement-support) — the local/CI split is a deliberate trade-off, not a gap: local hooks are best-effort, required CI owns correctness · voice: [product-voice.md](product-voice.md) · TS boundary: [typescript-support.md](typescript-support.md). CLI names: prefer **`arkgate` / `arkgate-check` / `arkgate-mcp`**; aliases `ark` / `ark-check` / `ark-mcp` work for one major.
 
 ## Default path (4.0.0)
 

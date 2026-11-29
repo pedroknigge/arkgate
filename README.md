@@ -184,7 +184,7 @@ npx --package=arkgate arkgate-check --doctor
 
 ## Start caveats
 
-**pnpm `minimumReleaseAge`:** If pnpm Age blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
+**pnpm `minimumReleaseAge`:** `start --apply` pins arkgate with this repo's package manager (`pnpm add -w` / `yarn add -W` at a workspace root; do not run `npm install -D arkgate` at a `workspace:*` root). If pnpm Age blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
 
 **Coverage lock:** `start --apply` refuses when projected governed coverage is below 50% or shape confidence is weak (below 0.6 with coverage under 80%), or when the planned write is too big for compact start (more than 8 gate files or 32 KB). That lock is deliberate. Coverage/shape: lock with `--archetype <id>`, `--preset <name>`, or `--force`. Size: `--force` does not unlock. Next: `npx arkgate-check --init`. Or inspect ranked shapes with `npx arkgate-check --recommend`.
 
