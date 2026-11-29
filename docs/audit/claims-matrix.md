@@ -18,3 +18,6 @@ What stays true and current here:
 
 `docs/field/` (field-adoption kit and evidence notes) was retired the same day for
 the same reason; see [docs/plans/README.md](../plans/README.md) for the plan index.
+
+The next audit is a dated report, not a rolling matrix:
+[2026-11-29 deep docs audit](2026-11-29-docs-audit.md).

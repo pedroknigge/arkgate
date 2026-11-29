@@ -5,7 +5,7 @@
 > [ROADMAP.md](../../../ROADMAP.md). Hub: [AGENTS.md](../../../AGENTS.md) ·
 > [Package surface](../../package-surface.md) · [ADR index](../../adr/README.md)
 
-**Status:** Implemented on the tree (`DU01`–`DU05` done; not yet released); `DU06` parked.<br>
+**Status:** Released in **4.8.25** (`DU01`–`DU05` done); `DU06` parked.<br>
 **Slug:** `cross-wall-duplication`<br>
 **Kind:** epic / advisory with new, bounded evidence<br>
 **Prefix:** `DU`<br>

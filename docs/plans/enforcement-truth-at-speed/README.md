@@ -2,7 +2,7 @@
 
 > **Plan (not SSOT implementation docs).** Hub: [AGENTS.md](../../../AGENTS.md)<br>
 > Related: [ROADMAP Phase Z](../../../ROADMAP.md#phase-z--enforcement-truth-at-speed) ·
-> [documentation audit](../../audit/claims-matrix.md) ·
+> [documentation audit](../../audit/2026-11-29-docs-audit.md) ·
 > [analysis ownership](../../adr/0002-analysis-engine-ownership.md) ·
 > [CLI bundle](../../adr/0003-cli-analysis-engine-bundle.md) ·
 > [atomic preflight](../../adr/0005-atomic-change-preflight.md) ·

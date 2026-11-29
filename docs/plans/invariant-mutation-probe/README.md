@@ -5,7 +5,7 @@
 > [ROADMAP.md](../../../ROADMAP.md). Hub: [AGENTS.md](../../../AGENTS.md) ·
 > [Package surface](../../package-surface.md) · [ADR index](../../adr/README.md)
 
-**Status:** Implemented on the tree (`IP01`–`IP06` done; not yet released).<br>
+**Status:** Released in **4.8.25** (`IP01`–`IP06` done).<br>
 **Slug:** `invariant-mutation-probe`<br>
 **Kind:** epic / opt-in slow command, evidence for ArkRules promotion<br>
 **Prefix:** `IP`<br>

@@ -67,30 +67,15 @@ These are **not** the day-to-day product path. They stay in the repo for evidenc
 
 | Area | Path |
 |------|------|
-| Release notes (by version) | [releases/](releases/) · npm [CHANGELOG.md](../CHANGELOG.md) (Unreleased + 4.6.x) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md) |
-| Epic plans | [plans/ index](plans/README.md) — one page for plan status; active plan bodies kept, shipped/superseded bodies retired to git history. Live: [alive-in-six-months](plans/alive-in-six-months/README.md) (`AL01`–`AL04` done; `AL05` parked). |
-| Claims audit | [audit/claims-matrix.md](audit/claims-matrix.md) (retirement note; full matrix in git history) |
+| Release notes (by version) | [releases/](releases/) · npm [CHANGELOG.md](../CHANGELOG.md) (current + recent, 4.6+) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md) |
+| Epic plans | [plans/ index](plans/README.md) — one page for plan status; open-work and live-surface plan bodies kept, fully retired bodies in git history. Live: [alive-in-six-months](plans/alive-in-six-months/README.md) (`AL01`–`AL04` done; `AL05` parked). |
+| Claims audit | [2026-11-29 deep docs audit](audit/2026-11-29-docs-audit.md) · [retirement note](audit/claims-matrix.md) (full old matrix in git history) |
 | Runtime hardening (experimental) | [production-hardening.md](production-hardening.md) |
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
 Current release: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.6`; confirm npm with `npm view arkgate@4.9.6 version`; does not close `K01`).
 <!-- END GENERATED: release-truth -->
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.3`, `arkgate@4.9.2`, `arkgate@4.9.1`, `arkgate@4.9.0`, `arkgate@4.8.33`, `arkgate@4.8.32`, `arkgate@4.8.31`, `arkgate@4.8.30`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.29`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.28`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.27`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.26`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.25`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.24`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.23`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.22`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.21`).
-Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.20`). Plain-English history: [arkgate.online/changelog](https://www.arkgate.online/changelog/).
-Prior published: [releases/4.8.11.md](releases/4.8.11.md) (`arkgate@4.8.11`).
-Prior published: [releases/4.8.10.md](releases/4.8.10.md) (`arkgate@4.8.10`).
-Prior published: [releases/4.8.9.md](releases/4.8.9.md) (`arkgate@4.8.9`).
-Prior: [releases/4.8.8.md](releases/4.8.8.md) · [releases/4.8.7.md](releases/4.8.7.md) · [releases/4.8.6.md](releases/4.8.6.md) · [releases/4.8.5.md](releases/4.8.5.md) · [releases/4.8.4.md](releases/4.8.4.md) · [releases/4.8.3.md](releases/4.8.3.md) · [releases/4.8.2.md](releases/4.8.2.md) · [releases/4.8.1.md](releases/4.8.1.md) · [4.8.0](releases/4.8.0.md) · [4.7.6](releases/4.7.6.md) · [4.7.5](releases/4.7.5.md) · [4.7.4](releases/4.7.4.md) · [4.7.3](releases/4.7.3.md) · [4.7.2](releases/4.7.2.md) · [4.7.1](releases/4.7.1.md) · [4.7.0](releases/4.7.0.md) · [4.6.7](releases/4.6.7.md) · [4.6.6](releases/4.6.6.md) · [4.6.5](releases/4.6.5.md) · [4.6.4](releases/4.6.4.md) · [4.6.3](releases/4.6.3.md) · [4.6.2](releases/4.6.2.md) · [4.6.1](releases/4.6.1.md) · [4.6.0](releases/4.6.0.md).
-Older notes: [releases/4.5.7.md](releases/4.5.7.md) · [releases/4.5.6.md](releases/4.5.6.md) · [releases/4.5.5.md](releases/4.5.5.md) · [releases/](releases/). Config: [configuration.md](configuration.md).
+Release history: [CHANGELOG.md](../CHANGELOG.md) (current truth) · [releases/](releases/) (per-version notes) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md). Plain-English history: [arkgate.online/changelog](https://www.arkgate.online/changelog/). Config: [configuration.md](configuration.md).
 
 ---
 

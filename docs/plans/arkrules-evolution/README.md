@@ -1,16 +1,15 @@
 # ArkRules evolution (v4 epic seed)
 
-> **Plan (seeded — Phase AR in the ROADMAP queue).** Library hub: [AGENTS.md](../../../AGENTS.md)<br>
+> **Plan (shipped in 4.0.0; body kept for the progressive field train).** Library hub: [AGENTS.md](../../../AGENTS.md)<br>
 > Related: [ROADMAP.md](../../../ROADMAP.md) · [ADR index](../../adr/README.md) ·
 > [Configuration](../../configuration.md) · [Brownfield adoption](../../brownfield-adoption.md)
 
-**Status:** Implemented on the Phase AR branch 2026-07-24 (`AR01`–`AR19` `done` in
-`ROADMAP.md`). Ships on the `arkgate@4.x` release train. Claims audit:
-retired with `docs/field/` — see [claims-matrix note](../../audit/claims-matrix.md).<br>
+**Status:** Shipped in **4.0.0** (`AR01`–`AR19` done; 2026-07-24 branch work is on
+`main`). Field train progressive. Claims audit: [2026-11-29 deep docs audit](../../audit/2026-11-29-docs-audit.md).<br>
 **Slug:** `arkrules-evolution`<br>
 **Kind:** epic / contract deepening + brownfield migration toolkit<br>
 **Owners:** product (Pedro) + library maintainers<br>
-**Last updated:** 2026-07-24
+**Last updated:** 2026-11-29
 
 ---
 

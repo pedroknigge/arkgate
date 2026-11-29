@@ -10,10 +10,10 @@ Material here (or linked below) supports **history, claims evidence, and maintai
 | CHANGELOG (npm: Unreleased + 4.6.x) | [../../CHANGELOG.md](../../CHANGELOG.md) |
 | CHANGELOG pre-4.6 | [CHANGELOG-pre-4.6.md](CHANGELOG-pre-4.6.md) |
 | Live roadmap queue | [../../ROADMAP.md](../../ROADMAP.md) |
-| Roadmap history | [roadmap-history.md](roadmap-history.md) |
 | Shipped epic plans | [../plans/](../plans/) |
 | ADRs | [../adr/](../adr/README.md) |
-| Claims matrix | [../audit/claims-matrix.md](../audit/claims-matrix.md) |
-| Field program scaffolding | [../field/](../field/README.md) |
+| Claims audit | [../audit/2026-11-29-docs-audit.md](../audit/2026-11-29-docs-audit.md) · [retirement note](../audit/claims-matrix.md) |
+| Roadmap history | Removed 2026-11-29 — [CHANGELOG.md](../../CHANGELOG.md) and git history |
+| Field program scaffolding | Retired 2026-11-29 — [audit note](../audit/claims-matrix.md) |
 
 Older release files remain for upgrade tests and archaeology. Prefer the **latest** release note and CHANGELOG for “what’s new.”

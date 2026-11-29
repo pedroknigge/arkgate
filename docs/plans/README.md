@@ -5,19 +5,22 @@ the release record lives in [CHANGELOG.md](../../CHANGELOG.md), the decision rec
 in [docs/adr/](../adr/README.md), and the full text of every removed plan body in
 git history (see rollback commands at the bottom).
 
-Bodies are kept only for plans with open work.
+Bodies are kept for open work, and for shipped plans whose evidence still explains a
+live surface.
 
-## Active plans (bodies kept)
+## Plans with bodies kept
+
+Bodies stay for open work and for shipped evidence that still explains a live surface.
 
 | Plan | Status |
 |------|--------|
 | [enforcement-truth-at-speed](enforcement-truth-at-speed/README.md) | In progress — engineering slices closed; residual claim gate only (Z09 / RB-11) |
-| [arkrules-evolution](arkrules-evolution/README.md) | Implemented on the Phase AR branch (`AR01`–`AR19` done); field train progressive |
+| [arkrules-evolution](arkrules-evolution/README.md) | Shipped in **4.0.0** (`AR01`–`AR19` done); field train progressive |
 | [alive-in-six-months](alive-in-six-months/README.md) | `AL01`–`AL04` done on `main` (#147); `AL05` parked field |
-| [local-check-worktree-dx](local-check-worktree-dx/README.md) | `LC01` done (#251); slice 2 (dogfood honesty) open |
-| [orphan-module-advisory](orphan-module-advisory/README.md) | Implemented on the tree (`OM01`–`OM07`); not yet released |
-| [cross-wall-duplication](cross-wall-duplication/README.md) | Implemented on the tree (`DU01`–`DU05`); not yet released; `DU06` parked |
-| [invariant-mutation-probe](invariant-mutation-probe/README.md) | Implemented on the tree (`IP01`–`IP06`); not yet released |
+| [local-check-worktree-dx](local-check-worktree-dx/README.md) | `LC01` done (#251); slice 2 (dogfood honesty) done in **4.8.15** |
+| [orphan-module-advisory](orphan-module-advisory/README.md) | Released in **4.8.25** (`OM01`–`OM07` done) |
+| [cross-wall-duplication](cross-wall-duplication/README.md) | Released in **4.8.25** (`DU01`–`DU05` done); `DU06` parked |
+| [invariant-mutation-probe](invariant-mutation-probe/README.md) | Released in **4.8.25** (`IP01`–`IP06` done) |
 
 ## Shipped / superseded plans (bodies removed 2026-11-29)
 

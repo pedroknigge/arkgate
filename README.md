@@ -25,11 +25,10 @@ Design the boundary before you implement. Put a small interface in front of the 
 
 ## Try it
 
-One command. Preview only — no files change. Current release is **4.9.5**
-(check npm `latest` with `npm view arkgate version`):
+One command. Preview only — no files change. The npm badge above shows the current release:
 
 ```bash
-npx arkgate@4.9.5 start
+npx arkgate start
 ```
 
 ### Fast at scale & incremental CI

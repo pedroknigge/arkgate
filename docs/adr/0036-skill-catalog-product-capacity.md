@@ -7,7 +7,7 @@
   the shipped skill *set* must exercise Layers + ArkRules + ArkRun + ArkOrder
   and speak Contener · Guiar · Ordenar. Skill count is secondary.
 - **Amends:** ACS05 “no new skill names” freeze in
-  [agent-contract-surface-4.3](../plans/agent-contract-surface-4.3/README.md).
+  [4.3.0 release notes](../releases/4.3.0.md).
   The catalog stays **closed in Domain** (`ARK_SKILL_NAMES`). Add a name only
   with a live ROADMAP item.
 - **Does not amend:** ADR 0026 waist; write + PR gates; extras-off default.
