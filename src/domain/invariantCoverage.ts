@@ -368,7 +368,7 @@ function matchTestTitle(content: string, id: string): string | undefined {
  * `// type Name` is not a declaration.
  */
 function declarationShape(content: string, name: string): DeclarationShape | undefined {
-  if (!name) return undefined;
+  if (!name || !content.includes(name)) return undefined;
   const n = escapeRegExp(name);
   const code = maskNonCode(content, true);
   const shapes: ReadonlyArray<{ shape: DeclarationShape; source: string }> = [
@@ -420,6 +420,9 @@ function classMemberShape(
   className: string,
   member: string
 ): DeclarationShape | undefined {
+  if (!className || !member || !content.includes(className) || !content.includes(member)) {
+    return undefined;
+  }
   const hasClassMethod = (body: string) =>
     scanClassMembers(body).members.some((m) => m.kind === 'method' && m.name === member);
   for (const decl of findClassDeclarations(content)) {

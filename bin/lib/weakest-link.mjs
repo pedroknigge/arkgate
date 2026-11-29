@@ -10,6 +10,7 @@ import {
   reportGithubBranchProtection,
   runsArkCheck,
 } from './github-enforcement.mjs';
+import { inspectVercelCiGate } from './vercel-ci.mjs';
 
 export {
   isArkRequiredStatusCheck,
@@ -108,52 +109,68 @@ export function detectCiEnforcement(root) {
     failClosed: false,
     hasArchitectureJobName: false,
   };
-  if (!out.hasWorkflowsDir) return out;
-  let files = [];
-  try {
-    files = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/i.test(f));
-  } catch {
-    return out;
-  }
-  out.workflowFiles = files;
-
-  let checkArchScript = '';
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    checkArchScript =
-      typeof pkg?.scripts?.['check:architecture'] === 'string'
-        ? pkg.scripts['check:architecture']
-        : '';
-  } catch {
-    checkArchScript = '';
-  }
-  for (const f of files) {
-    let text = '';
+  if (out.hasWorkflowsDir) {
+    let files = [];
     try {
-      text = fs.readFileSync(path.join(wfDir, f), 'utf8');
+      files = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/i.test(f));
     } catch {
-      continue;
+      files = [];
     }
-    const arkRunText = enforcingArkRunText(text, checkArchScript);
-    const mentionsArk = runsArkCheck(text, checkArchScript);
-    if (mentionsArk) {
-      out.hasArkCheckWorkflow = true;
-      out.arkWorkflowFiles.push(`.github/workflows/${f}`);
-      const flags = classifyArkCheckFlags(arkRunText);
-      if (flags.hasFailClosedFlag) {
-        out.hasFailClosedFlag = true;
-        out.failClosed = true;
-        out.hasStrictFlag = true;
-      } else if (flags.hasStrictConfigOnly) {
-        out.hasStrictConfigOnly = true;
-        out.hasStrictFlag = true;
-      } else if (flags.hasStrictFlag) {
-        out.hasStrictFlag = true;
+    out.workflowFiles = files;
+
+    let checkArchScript = '';
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+      checkArchScript =
+        typeof pkg?.scripts?.['check:architecture'] === 'string'
+          ? pkg.scripts['check:architecture']
+          : '';
+    } catch {
+      checkArchScript = '';
+    }
+    for (const f of files) {
+      let text = '';
+      try {
+        text = fs.readFileSync(path.join(wfDir, f), 'utf8');
+      } catch {
+        continue;
       }
-      // check:architecture without fail-closed flags in the script is NOT fail-closed.
-      if (/architecture|ark-check|arkgate-check/i.test(f) || /name:\s*.*ark/i.test(text)) {
-        out.hasArchitectureJobName = true;
+      const arkRunText = enforcingArkRunText(text, checkArchScript);
+      const mentionsArk = runsArkCheck(text, checkArchScript);
+      if (mentionsArk) {
+        out.hasArkCheckWorkflow = true;
+        out.arkWorkflowFiles.push(`.github/workflows/${f}`);
+        const flags = classifyArkCheckFlags(arkRunText);
+        if (flags.hasFailClosedFlag) {
+          out.hasFailClosedFlag = true;
+          out.failClosed = true;
+          out.hasStrictFlag = true;
+        } else if (flags.hasStrictConfigOnly) {
+          out.hasStrictConfigOnly = true;
+          out.hasStrictFlag = true;
+        } else if (flags.hasStrictFlag) {
+          out.hasStrictFlag = true;
+        }
+        // check:architecture without fail-closed flags in the script is NOT fail-closed.
+        if (/architecture|ark-check|arkgate-check/i.test(f) || /name:\s*.*ark/i.test(text)) {
+          out.hasArchitectureJobName = true;
+        }
       }
+    }
+  }
+
+  const vercel = inspectVercelCiGate(root);
+  if (vercel.present) {
+    out.hasArkCheckWorkflow = true;
+    out.arkWorkflowFiles.push('turbo.json');
+    out.hasArchitectureJobName = true;
+    if (vercel.failClosed) {
+      out.hasFailClosedFlag = true;
+      out.failClosed = true;
+      out.hasStrictFlag = true;
+    } else if (vercel.hasStrictConfigOnly) {
+      out.hasStrictConfigOnly = true;
+      out.hasStrictFlag = true;
     }
   }
   return out;
@@ -226,7 +243,7 @@ export function collectWeakestLinkGaps(root, opts = {}) {
   const shipsPreCommitTemplate =
     isProducer && fs.existsSync(templatePreCommit);
 
-  if (adopted && !isProducer && !ci.hasWorkflowsDir) {
+  if (adopted && !isProducer && !ci.hasWorkflowsDir && !ci.hasArkCheckWorkflow) {
     gaps.push({
       id: 'enforcement-ci-missing',
       severity: 'warn',

@@ -37,6 +37,9 @@ function isPathInsideRoot(root, absolute) {
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
+const SIMPLE_GLOB_CACHE_CAP = 2048;
+const simpleGlobCache = new Map();
+
 /**
  * Minimal glob match for testGlobs and ArkRules `appliesTo` fileHints
  * (double-star slash = zero path segments).
@@ -47,30 +50,36 @@ export function matchSimpleGlob(glob, file) {
   const pattern = String(glob || '').replace(/\\/g, '/');
   const target = String(file || '').replace(/\\/g, '/');
   if (!pattern) return false;
-  let out = '';
-  for (let i = 0; i < pattern.length; i += 1) {
-    const c = pattern[i];
-    if (c === '*') {
-      if (pattern[i + 1] === '*') {
-        if (pattern[i + 2] === '/') {
-          out += '(?:.*/)?';
-          i += 2;
+  let re = simpleGlobCache.get(pattern);
+  if (!re) {
+    let out = '';
+    for (let i = 0; i < pattern.length; i += 1) {
+      const c = pattern[i];
+      if (c === '*') {
+        if (pattern[i + 1] === '*') {
+          if (pattern[i + 2] === '/') {
+            out += '(?:.*/)?';
+            i += 2;
+          } else {
+            out += '.*';
+            i += 1;
+          }
         } else {
-          out += '.*';
-          i += 1;
+          out += '[^/]*';
         }
+      } else if (c === '?') {
+        out += '[^/]';
+      } else if (/[.+^${}()|[\]\\]/.test(c)) {
+        out += `\\${c}`;
       } else {
-        out += '[^/]*';
+        out += c;
       }
-    } else if (c === '?') {
-      out += '[^/]';
-    } else if (/[.+^${}()|[\]\\]/.test(c)) {
-      out += `\\${c}`;
-    } else {
-      out += c;
     }
+    re = new RegExp(`^${out}$`);
+    if (simpleGlobCache.size >= SIMPLE_GLOB_CACHE_CAP) simpleGlobCache.clear();
+    simpleGlobCache.set(pattern, re);
   }
-  return new RegExp(`^${out}$`).test(target);
+  return re.test(target);
 }
 
 /**

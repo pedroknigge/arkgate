@@ -983,6 +983,39 @@ config keys (for example `schemaVersion` 1.3, `childSlices`, `sliceIdentity`) wi
 | `version` | empty | Optional exact npm version override; empty runs the code from the pinned Action revision. |
 | `github-token` | empty | Token for a pull-request failure comment; empty skips the comment. |
 
+### Vercel CI (Turborepo)
+
+When using [Vercel CI](https://vercel.com/ci) instead of GitHub Actions YAML, tag your root `check:architecture` task with `"ci"` in `turbo.json` and point it at a fail-closed script in `package.json`:
+
+```json
+{
+  "$schema": "https://turborepo.org/schema.json",
+  "tasks": {
+    "//#check:architecture": {
+      "tags": ["ci"],
+      "inputs": [
+        "ark.config.json",
+        ".ark-baseline.json",
+        "arkrules/**",
+        "src/**",
+        "tsconfig*.json",
+        "package.json"
+      ]
+    }
+  }
+}
+```
+
+```json
+{
+  "scripts": {
+    "check:architecture": "ark-check --root . --config ark.config.json --strict-merge"
+  }
+}
+```
+
+ArkGate (`hasArkWorkflow`, `missingGates`, `--doctor`, and HTML reports) recognizes `turbo.json` tasks tagged `"ci"` (without `"!ci"`) whose `package.json` script invokes `ark-check` or `arkgate-check`, and checks for `--strict-merge` / `--strict` / `--require-gates`.
+
 For an additional local human-commit check, copy the shipped hook template:
 
 ```bash
