@@ -3,7 +3,19 @@
 **Write. Check. Ship.**
 **When the agent writes a bad import, the write doesn't land. The same check fails the pull request.**
 
-That is **Contener · Guiar · Ordenar** — contain what the AI may write, guide the next step, order leftover mess. Skills and projections never enforce.This guide is the **develop** reference for agents and codegen: write hooks, advisory MCP tools, CI, and `/ark-*` skills. Product path: [use.md](use.md) · Integration overview: [develop.md](develop.md) · Docs hub: [README.md](README.md) · host matrix: [README](../README.md#host-enforcement-support) · voice: [product-voice.md](product-voice.md) · TS boundary: [typescript-support.md](typescript-support.md). CLI names: prefer **`arkgate` / `arkgate-check` / `arkgate-mcp`**; aliases `ark` / `ark-check` / `ark-mcp` work for one major.
+Not an API Gateway. Not a folder linter. If the check is not required on the PR, the config is just documentation.
+
+AI can build fast—and make a mess just as fast.
+
+Keep the product easy to understand, change, and trust.
+
+Contain what the AI may write, and in what shape. Guide you with proven patterns and one next step. Order leftover mess toward a clean tree, a little at a time.
+
+Safer changes, fewer surprises, and extra protection only when you choose it.
+
+That is **Contener · Guiar · Ordenar**. Skills and projections never enforce.
+
+This guide is the **develop** reference for agents and codegen: write hooks, advisory MCP tools, CI, and `/ark-*` skills. Product path: [use.md](use.md) · Integration overview: [develop.md](develop.md) · Docs hub: [README.md](README.md) · host matrix: [README](../README.md#host-enforcement-support) · voice: [product-voice.md](product-voice.md) · TS boundary: [typescript-support.md](typescript-support.md). CLI names: prefer **`arkgate` / `arkgate-check` / `arkgate-mcp`**; aliases `ark` / `ark-check` / `ark-mcp` work for one major.
 
 ## Default path (4.0.0)
 
@@ -60,7 +72,7 @@ Architecture residual (`ark status` / doctor / compass) and feature/ticket resid
 
 ### Improvement compass (doctor + status)
 
-Doctor projects residual architecture work as a closed set of **lenses** (`doctor.improvementCompass`). Always `notAScore: true`; never feeds `valid`, strict-merge exit, or plan `goal.met`. Status projects a thin copy with honest **`mode`**: `full` | `subset` | `unavailable` — incomplete facts never render as green residual.### Unified status snapshot (4.3+)
+Doctor projects residual architecture work as a closed set of **lenses** (`doctor.improvementCompass`). Always `notAScore: true`; never feeds `valid`, strict-merge exit, or plan `goal.met`. Status projects a thin copy with honest **`improvementCompass.mode`**: `full` | `subset` | `unavailable` — incomplete facts never render as green residual.### Unified status snapshot (4.3+)
 
 ```bash
 npx ark status --json [--expected-root /abs/project/root]

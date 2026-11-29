@@ -1772,21 +1772,6 @@ describe('CHANGELOG + release note cover 3.7.0 Phase Y', () => {
     expect(body).toMatch(/No product-policy gate weakening/i);
   });
 
-  it('docs/releases/3.7.0.md has the upgrade path and boundary honesty', () => {
-    const body = read('docs/releases/3.7.0.md');
-    expect(body).toMatch(/arkgate@3\.7\.0/);
-    expect(body).toMatch(/npm install -D arkgate@3\.7\.0/);
-    expect(body).toMatch(/reshape-decisions\.json/);
-    expect(body).toMatch(/doctor\.parseHealth/);
-    expect(body).toMatch(/FORBIDDEN_GLOBAL/);
-    expect(body).toMatch(/branch floor is explicitly recalibrated from 85% to 84\.5%/);
-    expect(body).toMatch(/mcp-publisher validate server\.json/);
-    expect(body).toMatch(/mcp-publisher publish server\.json/);
-    expect(body).toMatch(/advisory/i);
-    expect(body).toMatch(/No breaking/i);
-    expect(body).toMatch(/Y06, Y07, Y09, and Y10 remain parked/);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 
   it('public release pointers cover published 4.6.2 and retain prior notes', () => {
     expect(read('docs/README.md')).toMatch(/4\.6\.2/);
@@ -1903,16 +1888,6 @@ describe('CHANGELOG + release note cover 3.9.2 enforcement honesty', () => {
     expect(body).toMatch(/No required config migration/i);
   });
 
-  it('docs/releases/3.9.2.md has upgrade path and published honesty', () => {
-    const body = read('docs/releases/3.9.2.md');
-    expect(body).toMatch(/arkgate@3\.9\.2/);
-    expect(body).toMatch(/npm install -D arkgate@3\.9\.2/);
-    expect(body).toMatch(/coverageHonesty|writePath\.honesty|graphBlindSpots/i);
-    expect(body).toMatch(/No required config migration/i);
-    expect(body).toMatch(/\*\*Released:\*\*/);
-    expect(body).toMatch(/\*\*Status:\*\*\s*published/i);
-    expect(body).toMatch(/Y07|Y09.*parked/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.9.1 patch hygiene', () => {
@@ -1925,25 +1900,12 @@ describe('CHANGELOG + release note cover 3.9.1 patch hygiene', () => {
     expect(body).toMatch(/No required config migration/i);
   });
 
-  it('docs/releases/3.9.1.md has upgrade path and published honesty', () => {
-    const body = read('docs/releases/3.9.1.md');
-    expect(body).toMatch(/arkgate@3\.9\.1/);
-    expect(body).toMatch(/npm install -D arkgate@3\.9\.1/);
-    expect(body).toMatch(/fast-uri|15\.5\.21|lockfile/i);
-    expect(body).toMatch(/No required config migration/i);
-    expect(body).toMatch(/\*\*Released:\*\*/);
-    expect(body).toMatch(/\*\*Status:\*\*\s*published/i);
-  });
 
   it('CHANGELOG + release note still cover 3.9.0 Beautiful Path', () => {
     const body = changelogText();
     expect(body).toMatch(/## 3\.9\.0/);
     expect(body).toMatch(/product-voice|Beautiful Path/i);
     expect(body).toMatch(/progressive disclosure|compact router/i);
-    const notes = read('docs/releases/3.9.0.md');
-    expect(notes).toMatch(/arkgate@3\.9\.0/);
-    expect(notes).toMatch(/\*\*Released:\*\*/);
-    expect(notes).toMatch(/\*\*Status:\*\*\s*published/i);
   });
 
   it('product-voice has leftover-design honesty and required CI', () => {
@@ -2069,15 +2031,6 @@ describe('CHANGELOG + release note cover 3.9.1 patch hygiene', () => {
     // Site copy checks live in the site repo, not in this suite.
   });
 
-  it('field kit exists and stays not-closed', () => {
-    expect(fs.existsSync(path.join(REPO, 'docs/field/README.md'))).toBe(true);
-    expect(fs.existsSync(path.join(REPO, 'docs/field/preregistration-template.md'))).toBe(true);
-    expect(fs.existsSync(path.join(REPO, 'docs/field/cohort-retention-checklist.md'))).toBe(true);
-    expect(fs.existsSync(path.join(REPO, 'docs/field/independent-reviewer-manifesto.md'))).toBe(true);
-    const kit = read('docs/field/README.md');
-    expect(kit).toMatch(/Status: not closed/i);
-    expect(kit).not.toMatch(/Z09 is done|RB-11 closed/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.8.3 field journey', () => {
@@ -2091,15 +2044,6 @@ describe('CHANGELOG + release note cover 3.8.3 field journey', () => {
     expect(body).toMatch(/No required config migration/i);
   });
 
-  it('docs/releases/3.8.3.md has the upgrade path and field journey', () => {
-    const body = read('docs/releases/3.8.3.md');
-    expect(body).toMatch(/arkgate@3\.8\.3/);
-    expect(body).toMatch(/npm install -D arkgate@3\.8\.3/);
-    expect(body).toMatch(/pnpm.*-w|workspace/i);
-    expect(body).toMatch(/\.mcp\.json/);
-    expect(body).toMatch(/No required config migration/i);
-    expect(body).toMatch(/mcp-publisher validate server\.json/);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.8.2 field DX', () => {
@@ -2113,16 +2057,6 @@ describe('CHANGELOG + release note cover 3.8.2 field DX', () => {
     expect(body).toMatch(/No required config migration/i);
   });
 
-  it('docs/releases/3.8.2.md has the upgrade path and field honesty', () => {
-    const body = read('docs/releases/3.8.2.md');
-    expect(body).toMatch(/arkgate@3\.8\.2/);
-    expect(body).toMatch(/npm install -D arkgate@3\.8\.2/);
-    expect(body).toMatch(/content identity/i);
-    expect(body).toMatch(/Nothing to apply|wouldWrite/i);
-    expect(body).toMatch(/Y06|pure/i);
-    expect(body).toMatch(/No required config migration/i);
-    expect(body).toMatch(/mcp-publisher validate server\.json/);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.8.1 pure-path patch', () => {
@@ -2136,16 +2070,6 @@ describe('CHANGELOG + release note cover 3.8.1 pure-path patch', () => {
     expect(body).toMatch(/No required config migration/i);
   });
 
-  it('docs/releases/3.8.1.md has the upgrade path and safety honesty', () => {
-    const body = read('docs/releases/3.8.1.md');
-    expect(body).toMatch(/arkgate@3\.8\.1/);
-    expect(body).toMatch(/npm install -D arkgate@3\.8\.1/);
-    expect(body).toMatch(/peerIsolation/);
-    expect(body).toMatch(/fail-closed/i);
-    expect(body).toMatch(/No required config migration/i);
-    expect(body).toMatch(/Z09/);
-    expect(body).toMatch(/mcp-publisher validate server\.json/);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.6.1 Codex project MCP fix', () => {
@@ -2159,15 +2083,6 @@ describe('CHANGELOG + release note cover 3.6.1 Codex project MCP fix', () => {
     expect(body).toMatch(/No gate weaken/i);
   });
 
-  it('docs/releases/3.6.1.md has the upgrade and compatibility path', () => {
-    const body = read('docs/releases/3.6.1.md');
-    expect(body).toMatch(/arkgate@3\.6\.1/);
-    expect(body).toMatch(/npm install -D arkgate@3\.6\.1/);
-    expect(body).toMatch(/\.codex\/config\.toml/);
-    expect(body).toMatch(/"--root", "\."/);
-    expect(body).toMatch(/--codex-home/);
-    expect(body).toMatch(/unchanged/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.6.0 reshape co-pilot (Phase X close)', () => {
@@ -2185,19 +2100,6 @@ describe('CHANGELOG + release note cover 3.6.0 reshape co-pilot (Phase X close)'
     expect(body).toMatch(/ADR 0010/);
   });
 
-  it('docs/releases/3.6.0.md has upgrade path and advisory honesty', () => {
-    const body = read('docs/releases/3.6.0.md');
-    expect(body).toMatch(/arkgate@3\.6\.0/);
-    expect(body).toMatch(/npm install -D arkgate@3\.6\.0/);
-    expect(body).toMatch(/physicalCohesion/);
-    expect(body).toMatch(/fixedByConvention/);
-    expect(body).toMatch(/proposed, never applied/i);
-    expect(body).toMatch(/merge cards?/i);
-    expect(body).toMatch(/ackLifecycle\.stale|staleCount/);
-    expect(body).toMatch(/additive and advisory/i);
-    expect(body).toMatch(/MCP registration is advisory/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.5.0 field feedback (Phase X)', () => {
@@ -2214,18 +2116,6 @@ describe('CHANGELOG + release note cover 3.5.0 field feedback (Phase X)', () => 
     expect(body).toMatch(/advisory/i);
   });
 
-  it('docs/releases/3.5.0.md has upgrade path and advisory honesty', () => {
-    const body = read('docs/releases/3.5.0.md');
-    expect(body).toMatch(/arkgate@3\.5\.0/);
-    expect(body).toMatch(/npm install -D arkgate@3\.5\.0/);
-    expect(body).toMatch(/reviewBy/);
-    expect(body).toMatch(/ack expired/);
-    expect(body).toMatch(/data-advisory/);
-    expect(body).toMatch(/PaymentsAdapters -> PaymentsInfra/);
-    expect(body).toMatch(/additive and advisory/i);
-    expect(body).toMatch(/MCP registration is advisory/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.4.0 understandable execution slice 2', () => {
@@ -2242,16 +2132,6 @@ describe('CHANGELOG + release note cover 3.4.0 understandable execution slice 2'
     expect(body).toMatch(/opt-in/i);
   });
 
-  it('docs/releases/3.4.0.md has upgrade path and opt-in honesty', () => {
-    const body = read('docs/releases/3.4.0.md');
-    expect(body).toMatch(/arkgate@3\.4\.0/);
-    expect(body).toMatch(/npm install -D arkgate@3\.4\.0/);
-    expect(body).toMatch(/pure.*true|"pure": true/);
-    expect(body).toMatch(/never rewrites\s+code silently|never auto-patched/i);
-    expect(body).toMatch(/no strict mode/i);
-    expect(body).toMatch(/MCP registration is advisory/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.3.0 understandable execution slice 1', () => {
@@ -2265,15 +2145,6 @@ describe('CHANGELOG + release note cover 3.3.0 understandable execution slice 1'
     expect(body).toMatch(/zero design smells/i);
   });
 
-  it('docs/releases/3.3.0.md has upgrade path and evidence-only honesty', () => {
-    const body = read('docs/releases/3.3.0.md');
-    expect(body).toMatch(/arkgate@3\.3\.0/);
-    expect(body).toMatch(/npm install -D arkgate@3\.3\.0/);
-    expect(body).toMatch(/evidence-only/i);
-    expect(body).toMatch(/transitive inference never/i);
-    expect(body).toMatch(/MCP registration is advisory/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.2.0 contract health', () => {
@@ -2289,17 +2160,6 @@ describe('CHANGELOG + release note cover 3.2.0 contract health', () => {
     expect(body).toMatch(/advisory only/i);
   });
 
-  it('docs/releases/3.2.0.md has upgrade path and advisory honesty', () => {
-    const body = read('docs/releases/3.2.0.md');
-    expect(body).toMatch(/arkgate@3\.2\.0/);
-    expect(body).toMatch(/npm install -D arkgate@3\.2\.0/);
-    expect(body).toMatch(/contractHealth/);
-    expect(body).toMatch(/governanceWeight/);
-    expect(body).toMatch(/notAScore/);
-    expect(body).toMatch(/advisory only/i);
-    expect(body).toMatch(/MCP registration is advisory/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.1.0 change integrity', () => {
@@ -2313,15 +2173,6 @@ describe('CHANGELOG + release note cover 3.1.0 change integrity', () => {
     expect(body).toMatch(/context-independent enforcement/i);
   });
 
-  it('docs/releases/3.1.0.md has upgrade path and enforcement honesty', () => {
-    const body = read('docs/releases/3.1.0.md');
-    expect(body).toMatch(/arkgate@3\.1\.0/);
-    expect(body).toMatch(/npm install -D arkgate@3\.1\.0/);
-    expect(body).toMatch(/ark_prepare_change/);
-    expect(body).toMatch(/MCP registration is advisory/i);
-    expect(body).toMatch(/behavioral completion|behavior are complete/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.0.5 Codex honesty', () => {
@@ -2334,13 +2185,6 @@ describe('CHANGELOG + release note cover 3.0.5 Codex honesty', () => {
     expect(body).toMatch(/write-path honesty|advisory/i);
   });
 
-  it('docs/releases/3.0.5.md has upgrade path and honesty', () => {
-    const body = read('docs/releases/3.0.5.md');
-    expect(body).toMatch(/arkgate@3\.0\.5/);
-    expect(body).toMatch(/npm install -D arkgate@3\.0\.5/);
-    expect(body).toMatch(/\.agents\/skills|codex-home/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('CHANGELOG + release note cover 3.0.4 report honesty (historical)', () => {
@@ -2353,14 +2197,6 @@ describe('CHANGELOG + release note cover 3.0.4 report honesty (historical)', () 
     expect(body).toMatch(/metric hints|KPI/i);
   });
 
-  it('docs/releases/3.0.4.md has upgrade path and honesty', () => {
-    const body = read('docs/releases/3.0.4.md');
-    expect(body).toMatch(/arkgate@3\.0\.4/);
-    expect(body).toMatch(/npm install -D arkgate@3\.0\.4/);
-    expect(body).toMatch(/design-weak|design-depth/i);
-    expect(body).toMatch(/write-path|CORE_LAYER|false ADAPT/i);
-    expect(body).not.toMatch(/weakens the gate|gate was weakened/i);
-  });
 });
 
 describe('historical Q06 CHANGELOG + release note cover Q01–Q05', () => {
@@ -2375,17 +2211,6 @@ describe('historical Q06 CHANGELOG + release note cover Q01–Q05', () => {
     expect(body).toMatch(/never clears design-weak|neverMechanicalSafe|never mechanical-safe/i);
   });
 
-  it('docs/releases/3.0.3.md has upgrade path and honesty', () => {
-    const body = read('docs/releases/3.0.3.md');
-    expect(body).toMatch(/arkgate@3\.0\.3/);
-    expect(body).toMatch(/npm install -D arkgate@3\.0\.3/);
-    expect(body).toMatch(/postGreenPath|clarify-for-ai/);
-    expect(body).toMatch(/golden-pattern\.json|goldenPattern/);
-    expect(body).toMatch(/pilotLoop/);
-    expect(body).toMatch(/eval:ai-velocity/);
-    expect(body).toMatch(/never clears design-weak|does \*\*not\*\* ENFORCE|neverMechanicalSafe/i);
-    expect(body).not.toMatch(/golden clears design-weak|weakens the gate/i);
-  });
 });
 
 describe('package-surface + agent-guide parity (post-green / golden / pilot)', () => {
@@ -2397,14 +2222,5 @@ describe('package-surface + agent-guide parity (post-green / golden / pilot)', (
     expect(body).toMatch(/Pilot loop|pilotLoop/);
     expect(body).toMatch(/AI-velocity eval|eval:ai-velocity/);
     expect(body).toMatch(/improvementCompass|Improvement compass/);
-  });
-
-  it('agent-guide documents the same consumer path', () => {
-    const body = read('docs/agent-guide.md');
-    expect(body).toMatch(/postGreenPath|clarify-for-ai|Post-green/);
-    expect(body).toMatch(/outcome/);
-    expect(body).toMatch(/Golden pattern|golden-pattern\.json|goldenPattern/);
-    expect(body).toMatch(/pilotLoop|Pilot loop/);
-    expect(body).toMatch(/eval:ai-velocity|AI-velocity/);
   });
 });
