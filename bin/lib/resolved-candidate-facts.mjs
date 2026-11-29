@@ -57,6 +57,12 @@ import {
   isGovernableSourceFile,
   normalize,
 } from './scan-files.mjs';
+import { runningArkgateVersion } from './arkgate-pins.mjs';
+import {
+  loadFactsDiskCache,
+  resolveFactsCachePath,
+  saveFactsDiskCache,
+} from './facts-disk-cache.mjs';
 
 const RESOLVED_FACTS_RESOLVER_IDENTITY = 'arkgate-typescript-resolver@1';
 
@@ -950,15 +956,14 @@ function isDeclaredIntentSite(ts, node) {
   return false;
 }
 
-function mayContainForbiddenCapability(ts, sourceFile, forbiddenGlobals) {
+function mayContainForbiddenCapability(ts, sourceFile, forbiddenSegments) {
   // Every symbol-aware match originates in an identifier or static string path segment.
   // Inspect decoded AST text so escaped identifiers still take the full checker path.
-  const segments = new Set(forbiddenGlobals.flatMap((entry) => entry.split('.')));
   let found = false;
   const visit = (node) => {
     if (!found &&
       (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
-      segments.has(node.text)
+      forbiddenSegments.has(node.text)
     ) {
       found = true;
     }
@@ -1238,6 +1243,8 @@ export function resolveCandidateFacts({
   observeInput,
   scopeFiles,
   ingestCache,
+  noCache = false,
+  cacheDir,
 }) {
   if (!ts?.createSourceFile || !ts?.resolveModuleName) {
     return unavailableFacts(config, ts, 'No API-compatible TypeScript resolver is available.');
@@ -1307,6 +1314,7 @@ export function resolveCandidateFacts({
       ...config.layers.flatMap((layer) => layer.forbiddenGlobals ?? []),
     ]),
   ];
+  const forbiddenGlobalSegments = new Set(forbiddenGlobals.flatMap((entry) => entry.split('.')));
   const completenessReasons = [...compiler.reasons];
   const parsed = new Map();
   const files = [];
@@ -1404,7 +1412,7 @@ export function resolveCandidateFacts({
       });
     }
     if (!fullExtract) return;
-    const forbiddenUses = mayContainForbiddenCapability(ts, sourceFile, forbiddenGlobals)
+    const forbiddenUses = mayContainForbiddenCapability(ts, sourceFile, forbiddenGlobalSegments)
       ? collectForbiddenCapabilityUses(ts, sourceFile, forbiddenGlobals)
       : [];
     capabilityUses.push(
@@ -1566,7 +1574,94 @@ export function resolveCandidateFacts({
     if (ingestCache.records.size > 5000) ingestCache.records.clear();
   }
   const reusable = ingestCache?.records;
+  const diskCachePath =
+    !reusable &&
+    !noCache &&
+    process.env.ARK_NO_CACHE !== '1' &&
+    changes.length === 0 &&
+    !scoped
+      ? resolveFactsCachePath(canonicalRoot, cacheDir)
+      : null;
+  const useDiskCache = Boolean(diskCachePath);
+  const arkgateVersion = useDiskCache ? runningArkgateVersion() : '';
+  const diskRecords = useDiskCache
+    ? loadFactsDiskCache({
+        cachePath: diskCachePath,
+        arkgateVersion,
+        evidenceHash: currentEvidenceHash,
+        compilerOptionsHash: compiler.compilerOptionsHash,
+        tsconfigHash: compiler.tsconfigHash,
+      })
+    : null;
+  const nextDiskRecords = useDiskCache ? new Map() : null;
+  let diskDirty = false;
+
+  const replayCachedEntry = (candidate, cached) => {
+    parsed.set(candidate.path, { ...cached.parsed, candidate });
+    for (const name of accumulatorNames) {
+      const slice = cached.slices[name];
+      if (slice) accumulators[name].push(...slice);
+    }
+  };
+
+  const buildDiskSlices = (before) => {
+    const slices = {};
+    accumulatorNames.forEach((name, index) => {
+      if (accumulators[name].length > before[index]) {
+        slices[name] = accumulators[name].slice(before[index]);
+      }
+    });
+    return slices;
+  };
+
   const ingest = (candidate, fullExtract) => {
+    if (diskRecords && fullExtract && typeof candidate.content !== 'string') {
+      let stat;
+      try {
+        stat = fs.statSync(candidate.absolute);
+      } catch {
+        stat = null;
+      }
+      const cached = diskRecords.get(candidate.path);
+      if (
+        stat &&
+        cached &&
+        !arkRunActive &&
+        cached.mtimeMs === stat.mtimeMs &&
+        cached.size === stat.size
+      ) {
+        replayCachedEntry(candidate, cached);
+        nextDiskRecords.set(candidate.path, cached);
+        return;
+      }
+      const content = readCandidateSource(candidate, observeInput);
+      const contentHash = deterministicHash(content);
+      if (cached && cached.contentHash === contentHash) {
+        if (arkRunActive) candidate.content = content;
+        replayCachedEntry(candidate, cached);
+        const updated =
+          stat && (cached.mtimeMs !== stat.mtimeMs || cached.size !== stat.size)
+            ? { ...cached, mtimeMs: stat.mtimeMs, size: stat.size }
+            : cached;
+        if (updated !== cached) diskDirty = true;
+        nextDiskRecords.set(candidate.path, updated);
+        return;
+      }
+      const before = accumulatorNames.map((name) => accumulators[name].length);
+      ingestFresh(candidate, fullExtract, content);
+      const slices = buildDiskSlices(before);
+      const { candidate: _candidate, ...parsedFacts } = parsed.get(candidate.path);
+      nextDiskRecords.set(candidate.path, {
+        mtimeMs: stat?.mtimeMs ?? 0,
+        size: stat?.size ?? Buffer.byteLength(content, 'utf8'),
+        contentHash,
+        parsed: parsedFacts,
+        slices,
+      });
+      diskDirty = true;
+      return;
+    }
+
     if (!reusable || !fullExtract || typeof candidate.content === 'string') {
       ingestFresh(candidate, fullExtract);
       return;
@@ -1576,21 +1671,12 @@ export function resolveCandidateFacts({
     const cached = reusable.get(candidate.path);
     if (cached && cached.absolute === candidate.absolute && cached.contentHash === contentHash) {
       if (arkRunActive) candidate.content = content;
-      parsed.set(candidate.path, { ...cached.parsed, candidate });
-      for (const name of accumulatorNames) {
-        const slice = cached.slices[name];
-        if (slice) accumulators[name].push(...slice);
-      }
+      replayCachedEntry(candidate, cached);
       return;
     }
     const before = accumulatorNames.map((name) => accumulators[name].length);
     ingestFresh(candidate, fullExtract, content);
-    const slices = {};
-    accumulatorNames.forEach((name, index) => {
-      if (accumulators[name].length > before[index]) {
-        slices[name] = accumulators[name].slice(before[index]);
-      }
-    });
+    const slices = buildDiskSlices(before);
     const { candidate: _candidate, ...parsedFacts } = parsed.get(candidate.path);
     reusable.set(candidate.path, {
       absolute: candidate.absolute,
@@ -1606,6 +1692,17 @@ export function resolveCandidateFacts({
     // Same outcome as the former eager read inside the discovery try-block.
     if (error?.[SOURCE_READ_FAILURE] !== true) throw error;
     return unavailableFacts(config, ts, error.message);
+  }
+
+  if (useDiskCache && nextDiskRecords && (diskDirty || nextDiskRecords.size !== diskRecords.size)) {
+    saveFactsDiskCache({
+      cachePath: diskCachePath,
+      arkgateVersion,
+      evidenceHash: currentEvidenceHash,
+      compilerOptionsHash: compiler.compilerOptionsHash,
+      tsconfigHash: compiler.tsconfigHash,
+      records: nextDiskRecords,
+    });
   }
 
   if (scoped) {
@@ -1681,13 +1778,16 @@ export function resolveCandidateFacts({
 
   if (planeRootPatterns.length > 0) {
     const factoryFiles = new Set(arkOrderPlaneCalls.map((call) => call.file));
+    const compiledPlaneRoots = planeRootPatterns.flatMap((pattern) => {
+      try {
+        return [{ pattern, re: globToRegExp(pattern) }];
+      } catch {
+        return [];
+      }
+    });
     for (const candidate of extractCandidates) {
-      for (const pattern of planeRootPatterns) {
-        try {
-          if (!globToRegExp(pattern).test(candidate.path)) continue;
-        } catch {
-          continue;
-        }
+      for (const { pattern, re } of compiledPlaneRoots) {
+        if (!re.test(candidate.path)) continue;
         arkOrderRootHits.push({
           file: candidate.path,
           matchedRoot: pattern,
@@ -1701,13 +1801,16 @@ export function resolveCandidateFacts({
     const factoryFiles = new Set(
       arkRunKernelCalls.filter((call) => call.kind === 'factory').map((call) => call.file)
     );
+    const compiledCompRoots = compositionRootPatterns.flatMap((pattern) => {
+      try {
+        return [{ pattern, re: globToRegExp(pattern) }];
+      } catch {
+        return [];
+      }
+    });
     for (const candidate of extractCandidates) {
-      for (const pattern of compositionRootPatterns) {
-        try {
-          if (!globToRegExp(pattern).test(candidate.path)) continue;
-        } catch {
-          continue;
-        }
+      for (const { pattern, re } of compiledCompRoots) {
+        if (!re.test(candidate.path)) continue;
         arkRunCompositionRootHits.push({
           file: candidate.path,
           matchedRoot: pattern,

@@ -91,15 +91,31 @@ function collectFirstGroup(re: RegExp, content: string, names: Set<string>): voi
  */
 function persistenceClientBindings(content: string): string[] {
   const names = new Set<string>();
-  collectFirstGroup(DRIVER_BINDING_RE, content, names);
-  collectFirstGroup(DRIVER_ANNOTATION_RE, content, names);
-  const imports = new RegExp(LOCAL_CLIENT_IMPORT_RE.source, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = imports.exec(content)) !== null) {
-    for (const element of (match[1] ?? '').split(',')) {
-      const parts = element.trim().replace(/^type\s+/, '').split(/\s+as\s+/);
-      const local = (parts[1] ?? parts[0] ?? '').trim();
-      if (/^[A-Za-z_$][\w$]*$/.test(local)) names.add(local);
+  if (
+    content.includes('=') &&
+    /(?:PrismaClient|Pool|Client|MongoClient|Sequelize|Kysely|Knex|drizzle|knex|postgres)/.test(
+      content
+    )
+  ) {
+    collectFirstGroup(DRIVER_BINDING_RE, content, names);
+  }
+  if (
+    content.includes(':') &&
+    /(?:TransactionClient|PrismaClient|Pool|MongoClient|Sequelize|Kysely|Knex|DataSource|EntityManager|Database)/.test(
+      content
+    )
+  ) {
+    collectFirstGroup(DRIVER_ANNOTATION_RE, content, names);
+  }
+  if (content.includes('import') && /(?:db|database|prisma|drizzle|orm)/.test(content)) {
+    const imports = new RegExp(LOCAL_CLIENT_IMPORT_RE.source, 'g');
+    let match: RegExpExecArray | null;
+    while ((match = imports.exec(content)) !== null) {
+      for (const element of (match[1] ?? '').split(',')) {
+        const parts = element.trim().replace(/^type\s+/, '').split(/\s+as\s+/);
+        const local = (parts[1] ?? parts[0] ?? '').trim();
+        if (/^[A-Za-z_$][\w$]*$/.test(local)) names.add(local);
+      }
     }
   }
   return [...names].sort();
@@ -118,6 +134,9 @@ function blankPersistenceComments(content: string): string {
 }
 
 export function sourceHasTaggedSqlWrite(content: string): boolean {
+  if (!content.includes('`') || !/(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE)/i.test(content)) {
+    return false;
+  }
   const text = blankPersistenceComments(content);
   TAGGED_SQL_RE.lastIndex = 0;
   let match: RegExpExecArray | null;

@@ -74,9 +74,17 @@ export type ResolvedArkOrderBudgetLeakFact = {
   kind: string;
 };
 
+const ARK_ORDER_GLOB_CACHE_CAP = 512;
+const arkOrderGlobCache = new Map<string, RegExp>();
+
 /** XIWRITE-001 `appliesTo` globs use the layer-glob engine (`globToRegExp`). */
 export function arkOrderGlobToRegExp(pattern: string): RegExp {
-  return globToRegExp(pattern);
+  const cached = arkOrderGlobCache.get(pattern);
+  if (cached) return cached;
+  const re = globToRegExp(pattern);
+  if (arkOrderGlobCache.size >= ARK_ORDER_GLOB_CACHE_CAP) arkOrderGlobCache.clear();
+  arkOrderGlobCache.set(pattern, re);
+  return re;
 }
 
 function escapeRegExp(value: string): string {
@@ -110,6 +118,7 @@ export function extractArkOrderModuleImportsFromSource(
   file: string,
   content: string
 ): ResolvedDependencyFact[] {
+  if (!content.includes('arkgate/order')) return [];
   const source = stripCommentsPreservingLines(content);
   const out: ResolvedDependencyFact[] = [];
   const fromRe = /\b(import|export)(\s+type)?\s+(?:[^;]*?\s+from\s*)?['"]([^'"]+)['"]/g;
@@ -146,6 +155,7 @@ export function extractArkOrderPlaneCallsFromSource(
   file: string,
   content: string
 ): ResolvedArkOrderPlaneCallFact[] {
+  if (!content.includes('createOrderPlane')) return [];
   const source = stripCommentsPreservingLines(content);
   const facts: ResolvedArkOrderPlaneCallFact[] = [];
   const re = /\bcreateOrderPlane\s*(?:<[^>]*>)?\s*\(/g;
@@ -192,8 +202,9 @@ const WRAPPED_IDENTIFIER_RE =
   /^\s*(?:<[^<>]*>\s*)?([A-Za-z_$][\w$]*)\s*!?\s*(?:\b(?:as|satisfies)\b[\s\S]*)?$/;
 
 /** Identifiers bound to `createOrderPlane(...)` in this file. */
-function arkOrderPlaneBindings(content: string): string[] {
-  const source = stripCommentsPreservingLines(content);
+function arkOrderPlaneBindings(content: string, strippedSource?: string): string[] {
+  if (!content.includes('createOrderPlane')) return [];
+  const source = strippedSource ?? stripCommentsPreservingLines(content);
   const names = new Set<string>();
   const re = new RegExp(PLANE_BINDING_RE.source, 'g');
   let match: RegExpExecArray | null;
@@ -256,20 +267,46 @@ function specifierResolvesToPlaneRoot(
  * named import from a declared plane root. `isArkOrderFile` reports an `arkgate/order`
  * import, which admits the conventional names file-wide.
  */
+function planeRootImportHint(content: string, planeRoots: readonly string[]): boolean {
+  for (const pattern of planeRoots) {
+    if (pattern.includes('*') || pattern.includes('?') || pattern.includes('{')) return true;
+    const parts = pattern.replace(/\\/g, '/').split('/').filter(Boolean);
+    const last = parts[parts.length - 1] ?? '';
+    const stem = last.replace(/\.(?:[cm]?[jt]sx?)$/i, '');
+    const needle = stem === 'index' ? (parts[parts.length - 2] ?? '') : stem;
+    if (!needle || content.includes(needle)) return true;
+  }
+  return false;
+}
+
 function arkOrderPlaneReceivers(
   file: string,
   content: string,
-  options: ArkOrderPlaneReceiverOptions = {}
+  options: ArkOrderPlaneReceiverOptions = {},
+  strippedSource?: string
 ): { names: string[]; isArkOrderFile: boolean } {
-  const source = stripCommentsPreservingLines(content);
-  const names = new Set(arkOrderPlaneBindings(content));
-  const annotated = new RegExp(ORDER_PLANE_ANNOTATION_RE.source, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = annotated.exec(source)) !== null) {
-    if (match[1]) names.add(match[1]);
-  }
+  const hasOrderPlane = content.includes('OrderPlane');
+  const hasFactory = content.includes('createOrderPlane');
+  const hasOrderImport = content.includes('arkgate/order');
   const planeRoots = options.planeRoots ?? [];
-  if (planeRoots.length > 0) {
+  const hasPlaneRoots =
+    planeRoots.length > 0 &&
+    content.includes('import') &&
+    content.includes('./') &&
+    planeRootImportHint(content, planeRoots);
+  if (!hasOrderPlane && !hasFactory && !hasOrderImport && !hasPlaneRoots) {
+    return { names: [], isArkOrderFile: false };
+  }
+  const source = strippedSource ?? stripCommentsPreservingLines(content);
+  const names = new Set(hasFactory ? arkOrderPlaneBindings(content, source) : []);
+  let match: RegExpExecArray | null;
+  if (hasOrderPlane) {
+    const annotated = new RegExp(ORDER_PLANE_ANNOTATION_RE.source, 'g');
+    while ((match = annotated.exec(source)) !== null) {
+      if (match[1]) names.add(match[1]);
+    }
+  }
+  if (hasPlaneRoots) {
     const imports = new RegExp(NAMED_IMPORT_RE.source, 'g');
     while ((match = imports.exec(source)) !== null) {
       if (!specifierResolvesToPlaneRoot(file, match[2] ?? '', planeRoots)) continue;
@@ -288,7 +325,10 @@ function arkOrderPlaneReceivers(
     }
   }
   names.delete(ARKORDER_PLANE_FACTORY);
-  return { names: [...names].sort(), isArkOrderFile: ARKORDER_IMPORT_RE.test(source) };
+  return {
+    names: [...names].sort(),
+    isArkOrderFile: hasOrderImport ? ARKORDER_IMPORT_RE.test(source) : false,
+  };
 }
 
 const KEYWORDS_BEFORE_PAREN = new Set([
@@ -359,8 +399,9 @@ export function extractArkOrderGenericUpdatesFromSource(
   content: string,
   options: ArkOrderPlaneReceiverOptions = {}
 ): ResolvedArkOrderGenericUpdateFact[] {
-  const source = stripCommentsPreservingLines(content);
   const context = planeReceiverContext(file, content, options);
+  if (context.names.size === 0 && !context.isArkOrderFile) return [];
+  const source = stripCommentsPreservingLines(content);
   const facts: ResolvedArkOrderGenericUpdateFact[] = [];
   const re = /\.((?:update|patch|set|mutate))\s*\(/g;
   let match: RegExpExecArray | null;
@@ -403,6 +444,9 @@ export function extractArkOrderXiFieldWritesFromSource(
   options: ArkOrderAstOptions = {}
 ): ResolvedArkOrderXiFieldWriteFact[] {
   if (xiKeys.length === 0) return [];
+  if (!xiKeys.some((key) => key && xiKeyAliases(key).some((alias) => content.includes(alias)))) {
+    return [];
+  }
   const source = stripCommentsPreservingLines(content);
   if (!sourceImportsPersistenceDriverText(source) || !sourceHasPersistenceWrite(source)) return [];
   const aliasToDeclared = new Map<string, string>();
@@ -559,6 +603,7 @@ export function extractArkOrderIngestWritesXiFromSource(
   file: string,
   content: string
 ): ResolvedArkOrderIngestWriteFact[] {
+  if (!content.includes('ingest')) return [];
   const source = stripCommentsPreservingLines(content);
   const facts: ResolvedArkOrderIngestWriteFact[] = [];
   const re = new RegExp(
@@ -797,14 +842,26 @@ function walkReleaseCallsAst(
   });
 }
 
+function prepareReleaseCallScan(
+  file: string,
+  content: string,
+  options: ArkOrderPlaneReceiverOptions
+): { context: PlaneReceiverContext; ast: { ts: TsAstLike; sourceFile: TsAstSourceFile } | null } | null {
+  if (!content.includes('release') && !content.includes('proposeRelease')) return null;
+  const context = planeReceiverContext(file, content, options);
+  if (context.names.size === 0 && !context.isArkOrderFile) return null;
+  return { context, ast: parseArkOrderAst(file, content, options) };
+}
+
 /** Count primitive keys in `.release({ ... })` / `.proposeRelease({ ... })` object literals. */
 export function extractArkOrderReleaseKeyCountsFromSource(
   file: string,
   content: string,
   options: ArkOrderPlaneReceiverOptions = {}
 ): ResolvedArkOrderReleaseKeyCountFact[] {
-  const context = planeReceiverContext(file, content, options);
-  const ast = parseArkOrderAst(file, content, options);
+  const prepared = prepareReleaseCallScan(file, content, options);
+  if (!prepared) return [];
+  const { context, ast } = prepared;
   if (ast) {
     const { ts, sourceFile } = ast;
     const facts: ResolvedArkOrderReleaseKeyCountFact[] = [];
@@ -863,8 +920,9 @@ export function extractArkOrderXiTtlKeysFromSource(
   content: string,
   options: ArkOrderPlaneReceiverOptions = {}
 ): ResolvedArkOrderXiTtlFact[] {
-  const context = planeReceiverContext(file, content, options);
-  const ast = parseArkOrderAst(file, content, options);
+  const prepared = prepareReleaseCallScan(file, content, options);
+  if (!prepared) return [];
+  const { context, ast } = prepared;
   if (ast) {
     const { ts, sourceFile } = ast;
     const facts: ResolvedArkOrderXiTtlFact[] = [];
@@ -925,6 +983,7 @@ export function extractArkOrderBudgetLeaksFromSource(
   content: string,
   options: ArkOrderAstOptions = {}
 ): ResolvedArkOrderBudgetLeakFact[] {
+  if (!content.includes('createOrderPlane') || !content.includes('cannotObserve')) return [];
   const ast = parseArkOrderAst(file, content, options);
   if (ast) {
     const { ts, sourceFile } = ast;

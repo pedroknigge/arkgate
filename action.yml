@@ -24,10 +24,26 @@ inputs:
   github-token:
     description: 'Token used to comment violations on the PR (empty = no comment)'
     default: ''
+  cache:
+    description: 'Cache per-file parsed facts across runs in .ark/cache for incremental CI speed'
+    default: 'true'
+  changed:
+    description: 'Pass --changed to scope the check to git-changed files plus their import closure'
+    default: 'false'
 
 runs:
   using: 'composite'
   steps:
+    - name: Restore ArkGate facts cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ inputs.root }}/.ark/cache
+        key: arkgate-facts-${{ runner.os }}-${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-${{ github.sha }}
+        restore-keys: |
+          arkgate-facts-${{ runner.os }}-${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-
+          arkgate-facts-${{ runner.os }}-
+
     - name: Run arkgate-check
       id: ark
       shell: bash
@@ -37,12 +53,17 @@ runs:
         INPUT_STRICT: ${{ inputs.strict-config }}
         INPUT_BASELINE: ${{ inputs.baseline }}
         INPUT_VERSION: ${{ inputs.version }}
+        INPUT_CACHE: ${{ inputs.cache }}
+        INPUT_CHANGED: ${{ inputs.changed }}
+        ARK_CACHE_DIR: ${{ inputs.cache == 'true' && format('{0}/.ark/cache', inputs.root) || '' }}
         ACTION_PATH: ${{ github.action_path }}
         ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
       run: |
         set -euo pipefail
         ARGS=(--root "$INPUT_ROOT" --config "$INPUT_CONFIG")
         [ -n "$INPUT_BASELINE" ] && ARGS+=(--baseline "$INPUT_BASELINE")
+        [ "$INPUT_CACHE" != "true" ] && ARGS+=(--no-cache)
+        [ "$INPUT_CHANGED" = "true" ] && ARGS+=(--changed)
 
         if [ -n "$INPUT_VERSION" ]; then
           # Explicit compatibility override: old releases may not expose --strict.

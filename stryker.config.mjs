@@ -42,7 +42,8 @@ const config = {
     // Receiver-trace merges shifted the same resolver body to 739-789; the memory
     // pass (lazy source reads, path reuse, resolution memo) shifted it to 786-839.
     // #367 package-extends message shifted it to 811-864.
-    'bin/lib/resolved-candidate-facts.mjs:811-864',
+    // 4.9.5 facts-disk-cache imports shifted it to 817-870.
+    'bin/lib/resolved-candidate-facts.mjs:817-870',
     // managed-upgrade force-preserve covered by fieldGapS4 unit tests; not in critical
     // mutation groups for 4.1.0 (NoCoverage noise on toml-section branch residual).
     // 4.9.0 fast residentRuntimeIdentity inserted 32 lines above residentEnvironmentIdentity;
@@ -112,8 +113,8 @@ const config = {
     // #322 declaration-miss shifted them once more.
     // Pins stay on those decisions, not on the classifier.
     'src/domain/invariantCoverage.ts:244-263',
-    'src/domain/invariantCoverage.ts:764-768',
-    'src/domain/invariantCoverage.ts:903-961',
+    'src/domain/invariantCoverage.ts:767-771',
+    'src/domain/invariantCoverage.ts:906-964',
     'src/kernel/semanticAnalysis.ts:18-49',
     'src/kernel/semanticAnalysis.ts:78-258',
     // runtimeIds removed the module sequence above Saga: same body at 186-236.

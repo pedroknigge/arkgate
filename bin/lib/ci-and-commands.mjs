@@ -596,8 +596,17 @@ ${setupSteps ? `${setupSteps}\n` : ''}      - name: Setup Node
         uses: actions/setup-node@v4
         with:
 ${nodeSetup}
-${pm.cache ? `          cache: ${pm.cache}\n` : ''}${pm.install ? `      - name: Install dependencies\n        run: ${pm.install}\n` : ''}${qualityBlock ? `${qualityBlock}\n` : ''}      - name: Ark architecture check
+${pm.cache ? `          cache: ${pm.cache}\n` : ''}${pm.install ? `      - name: Install dependencies\n        run: ${pm.install}\n` : ''}${qualityBlock ? `${qualityBlock}\n` : ''}      - name: Restore ArkGate facts cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ark/cache
+          key: arkgate-facts-\${{ runner.os }}-\${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-\${{ github.sha }}
+          restore-keys: |
+            arkgate-facts-\${{ runner.os }}-\${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-
+            arkgate-facts-\${{ runner.os }}-
+      - name: Ark architecture check
         env:
+          ARK_CACHE_DIR: .ark/cache
           ARK_POLICY_BASE_REF: \${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail

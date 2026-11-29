@@ -198,6 +198,7 @@ export function resolveArchitectureSnapshot({
     config: effectiveConfig,
     ts,
     ...(args?.tsconfig ? { tsconfig: args.tsconfig } : {}),
+    ...(args?.noCache ? { noCache: true } : {}),
     observeInput,
     ...(graphScope
       ? { scopeFiles: [...graphScope] }

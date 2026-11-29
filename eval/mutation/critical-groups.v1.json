@@ -111,8 +111,8 @@
       "targets": [
         {
           "file": "bin/lib/resolved-candidate-facts.mjs",
-          "startLine": 811,
-          "endLine": 864
+          "startLine": 817,
+          "endLine": 870
         }
       ]
     },
@@ -178,8 +178,8 @@
       "targets": [
         {
           "file": "src/domain/invariantCoverage.ts",
-          "startLine": 903,
-          "endLine": 961
+          "startLine": 906,
+          "endLine": 964
         }
       ]
     },
@@ -194,8 +194,8 @@
         },
         {
           "file": "src/domain/invariantCoverage.ts",
-          "startLine": 764,
-          "endLine": 768
+          "startLine": 767,
+          "endLine": 771
         }
       ]
     },

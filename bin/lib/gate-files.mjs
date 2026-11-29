@@ -9,6 +9,7 @@ import { codexProjectMcpIsValid } from './codex-home.mjs';
 import { enforcingArkRunText, runsArkCheck } from './github-enforcement.mjs';
 import { parseJsonMergeInputs } from './hook-templates.mjs';
 import { npxArkgatePrefixLength } from './package-manager.mjs';
+import { inspectVercelCiGate } from './vercel-ci.mjs';
 
 export const __packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -690,6 +691,11 @@ export function inspectArkCiGate(root) {
     if (failClosed) failClosedFiles.push(relativePath);
     if (present) presentFiles.push(relativePath);
   }
+  const vercel = inspectVercelCiGate(root);
+  if (vercel.present) {
+    presentFiles.push('turbo.json');
+    if (vercel.failClosed) failClosedFiles.push('turbo.json');
+  }
   return {
     failClosed: failClosedFiles.length > 0,
     present: presentFiles.length > 0,
@@ -711,6 +717,17 @@ export function ciNotFailClosed(root) {
   if (!ci.present || ci.failClosed) return null;
   const workflowFile = ci.workflowFile;
   const named = workflowFile || REQUIRED_GATE_WORKFLOW;
+  if (workflowFile === 'turbo.json') {
+    return {
+      error: CI_NOT_FAIL_CLOSED_ERROR,
+      workflowFile,
+      workflowFiles: ci.presentFiles,
+      nextAction:
+        'Add --strict-merge to the package.json script invoked by turbo.json, or write .ark/adoption-stance.json with stance: advisory-only',
+      message:
+        'CI is not fail-closed. Vercel CI task in turbo.json runs ark-check without --strict-merge / --strict / --require-gates.',
+    };
+  }
   return {
     error: CI_NOT_FAIL_CLOSED_ERROR,
     workflowFile,

@@ -30,6 +30,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # ---------------------------------------------------------------------------
   # Profile: full vs slim, path filters, matrix JSON for composable jobs
@@ -419,6 +423,15 @@ jobs:
           name: release-artifacts-${{ github.sha }}
           path: release-artifacts
 
+      - name: Restore ArkGate facts cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ark/cache
+          key: arkgate-facts-${{ runner.os }}-${{ hashFiles('ark.config.json', 'tsconfig.json') }}-${{ github.sha }}
+          restore-keys: |
+            arkgate-facts-${{ runner.os }}-${{ hashFiles('ark.config.json', 'tsconfig.json') }}-
+            arkgate-facts-${{ runner.os }}-
+
       # Mandatory architecture gate: ark-check exits non-zero on any layer violation,
       # which fails the job and blocks the merge. --strict-config also fails the job on
       # governance-coverage warnings (e.g. unclassified source files), so the config can
@@ -426,6 +439,7 @@ jobs:
       - name: Architecture gate (ark-check)
         run: npm run check:architecture
         env:
+          ARK_CACHE_DIR: .ark/cache
           ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   node-compat:

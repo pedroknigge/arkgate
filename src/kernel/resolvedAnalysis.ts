@@ -284,6 +284,16 @@ function contentViolations(
     });
   }
 
+  let dependencyKindByUse: Map<string, (typeof facts.dependencies)[number]['kind']> | null = null;
+  if (facts.capabilityUses.some((use) => use.source === 'import-based')) {
+    dependencyKindByUse = new Map();
+    for (const dependency of facts.dependencies) {
+      if (dependency.typeOnly || !dependency.specifier) continue;
+      const key = `${dependency.from}\0${dependency.line}\0${dependency.specifier}`;
+      if (!dependencyKindByUse.has(key)) dependencyKindByUse.set(key, dependency.kind);
+    }
+  }
+
   for (const use of facts.capabilityUses) {
     const fromLayer = layerByFile.get(use.file);
     if (!fromLayer) continue;
@@ -291,13 +301,7 @@ function contentViolations(
     const forbiddenGlobals = layer?.forbiddenGlobals ?? [];
     const dependencyKind =
       use.source === 'import-based'
-        ? facts.dependencies.find(
-            (dependency) =>
-              dependency.from === use.file &&
-              dependency.line === use.line &&
-              dependency.specifier === use.symbol &&
-              !dependency.typeOnly
-          )?.kind
+        ? dependencyKindByUse?.get(`${use.file}\0${use.line}\0${use.symbol}`)
         : undefined;
     if (
       use.source === 'ambient-global' &&
@@ -548,11 +552,27 @@ export function analyzeCanonicalResolvedProject(
   const safety = evaluateSafety(input, facts);
   const arkRules = input.contract.arkRules ?? emptyEffectiveArkRules();
   const filePaths = files.map((file) => file.path);
-  // Prefer explicit Tooling fileHints; fall back to pure derivation from coverage contents.
-  const derivedHints =
-    input.coverageInputs?.fileContents && Object.keys(input.coverageInputs.fileContents).length > 0
-      ? buildArkRuleFileHints(input.coverageInputs.fileContents)
-      : {};
+  // Prefer explicit Tooling fileHints; derive only for coverage files not already hinted.
+  let derivedHints: ReturnType<typeof buildArkRuleFileHints> = {};
+  const coverageContents = input.coverageInputs?.fileContents;
+  if (coverageContents) {
+    const existingHints = input.fileHints;
+    if (!existingHints) {
+      if (Object.keys(coverageContents).length > 0) {
+        derivedHints = buildArkRuleFileHints(coverageContents);
+      }
+    } else {
+      const missing: Record<string, string> = {};
+      let missingCount = 0;
+      for (const [rel, text] of Object.entries(coverageContents)) {
+        if (!(rel in existingHints)) {
+          missing[rel] = text;
+          missingCount += 1;
+        }
+      }
+      if (missingCount > 0) derivedHints = buildArkRuleFileHints(missing);
+    }
+  }
   const fileHints = { ...derivedHints, ...(input.fileHints ?? {}) };
   const resolveLayer = (path: string) =>
     layerByFile.get(path) ?? layerForRelativePath(path, input.contract.config.layers);
