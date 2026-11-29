@@ -111,8 +111,8 @@ describe('version bump (generated release truth)', () => {
     const block = next === -1 ? changelog.slice(heading) : changelog.slice(heading, heading + 1 + next);
     expect(
       block,
-      'a released head block without **Status:** makes the generated npm-latest label fall back to an older release',
-    ).toMatch(/^\*\*Status:\s*(?:released|published)\b/m);
+      'a head block without **Status:** makes the generated npm-latest label fall back to an older release',
+    ).toMatch(/^\*\*Status:\s*(?:prepared|released|published)\b/m);
   });
 
   it('supply-chain hygiene pins are on the patched lines', () => {

@@ -52,7 +52,7 @@ not every historical file:
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
 ```text
-current release (tree): 4.9.5 — package.json + CHANGELOG head
+current release (tree): 4.9.6 — package.json + CHANGELOG head
 last published (npm `latest`): 4.9.5 — confirm with `npm view arkgate@4.9.5 version`; does not close `K01`
 ```
 <!-- END GENERATED: release-truth -->
