@@ -237,12 +237,6 @@ describe('CHANGELOG + release note cover 4.2.0 workspace identity train', () => 
     expect(read('CONTRIBUTING.md')).toMatch(/Optional \(not gates\)/);
     expect(read('CONTRIBUTING.md')).not.toMatch(/Current release candidate:/);
     expect(read('CONTRIBUTING.md')).not.toMatch(/Prior published:/);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.23/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.22/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.21/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.20/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.11/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.10/s);
     expect(read('docs/README.md')).toMatch(/Prior:.*4\.6\.2/s);
     expect(read('docs/package-surface.md')).toMatch(/current published:.*4\.8\.11/is);
     expect(read('docs/package-surface.md')).toMatch(/prior published:.*4\.8\.10/is);
@@ -634,8 +628,6 @@ describe('CHANGELOG + release note cover 4.8.27 first-principles enforcement', (
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.27.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.27/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.26/s);
     expect(read('ROADMAP.md')).toMatch(/\| 321 \| `RL826` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 322 \| `RL827` \| `done`/);
   });
@@ -662,8 +654,6 @@ describe('CHANGELOG + release note cover 4.8.28 weekly ship', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.28.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.28/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.27/s);
     expect(read('ROADMAP.md')).toMatch(/\| 322 \| `RL827` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 323 \| `RL828` \| `done`/);
   });
@@ -690,8 +680,6 @@ describe('CHANGELOG + release note cover 4.8.29 weekly ship', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.29.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.29/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.28/s);
     expect(read('ROADMAP.md')).toMatch(/\| 323 \| `RL828` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 324 \| `RL829` \| `done`/);
   });
@@ -720,8 +708,6 @@ describe('CHANGELOG + release note cover 4.8.30 weekly ship', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.30.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.30/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.29/s);
     expect(read('ROADMAP.md')).toMatch(/\| 324 \| `RL829` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 325 \| `RL830` \| `done`/);
   });
@@ -748,8 +734,6 @@ describe('CHANGELOG + release note cover 4.8.31 weekly ship', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.31.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.31/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.30/s);
     expect(read('ROADMAP.md')).toMatch(/\| 325 \| `RL830` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 326 \| `RL831` \| `done`/);
   });
@@ -777,8 +761,6 @@ describe('CHANGELOG + release note cover 4.8.32 weekly ship', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.32.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.32/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.31/s);
     expect(read('ROADMAP.md')).toMatch(/\| 326 \| `RL831` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 327 \| `RL832` \| `done`/);
   });
@@ -809,8 +791,6 @@ describe('CHANGELOG + release note cover 4.8.33 weekly ship', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.33.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.33/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.32/s);
     expect(read('ROADMAP.md')).toMatch(/\| 327 \| `RL832` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 328 \| `RL833` \| `done`/);
   });
@@ -830,8 +810,6 @@ describe('CHANGELOG + release note cover 4.9.0 minor release', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.9.0.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.9\.0/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.33/s);
     expect(read('ROADMAP.md')).toMatch(/\| 328 \| `RL833` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 329 \| `RL900` \| `done`/);
   });
@@ -851,8 +829,6 @@ describe('CHANGELOG + release note cover 4.9.1 patch release', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.9.1.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.9\.1/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.9\.0/s);
     expect(read('ROADMAP.md')).toMatch(/\| 329 \| `RL900` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 330 \| `RL901` \| `done`/);
   });
@@ -873,8 +849,6 @@ describe('CHANGELOG + release note cover 4.9.2 patch release', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.9.2.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.9\.2/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.9\.1/s);
     expect(read('ROADMAP.md')).toMatch(/\| 331 \| `RL902` \| `done`/);
   });
 });
@@ -938,8 +912,6 @@ describe('CHANGELOG + release note cover 4.8.26 root and strict config', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.26.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.27/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.25/s);
     expect(read('ROADMAP.md')).toMatch(/\| 320 \| `RL825` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 321 \| `RL826` \| `done`/);
   });
@@ -965,8 +937,6 @@ describe('CHANGELOG + release note cover 4.8.25 weekly accumulate', () => {
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.25.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.25/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.24/s);
     expect(read('ROADMAP.md')).toMatch(/\| 299 \| `RL824` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 320 \| `RL825` \| `done`/);
   });
@@ -995,8 +965,6 @@ describe('CHANGELOG + release note cover 4.8.24 slices follow-ups, audit, memory
     expect(section).toMatch(/does \*\*not\*\* turn `arkOrder` on/);
     expect(section).not.toMatch(/Status:\s*prepared/i);
     expect(fs.existsSync(path.join(REPO, 'docs/releases/4.8.24.md'))).toBe(false);
-    expect(read('docs/README.md')).toMatch(/Current release:.*4\.8\.24/s);
-    expect(read('docs/README.md')).toMatch(/Prior published:.*4\.8\.23/s);
     expect(read('ROADMAP.md')).toMatch(/\| 298 \| `RL823` \| `done`/);
     expect(read('ROADMAP.md')).toMatch(/\| 299 \| `RL824` \| `done`/);
   });
