@@ -6,7 +6,7 @@
 - **Decision scope:** Phase IP / IP01 — an opt-in command that mutates the
   symbol an invariant declares, runs only the covering tests in a temporary
   copy, and records per-invariant evidence that can only take promotability
-  away ([plan](../plans/invariant-mutation-probe/README.md))
+  away ([plan](../plans/README.md))
 - **Refines:** [ADR 0014](0014-arkrules-invariant-catalog.md) D3 (promotion
   gains one more refusal) and [ADR 0016](0016-arkrules-no-executable-core.md)
   ("no arbitrary user code execution in the gate path"), **narrowly**: the
@@ -185,4 +185,4 @@ requirement for promotion, a config key, a new skill name,
 - No executable core: [ADR 0016](0016-arkrules-no-executable-core.md)
 - Waist: [ADR 0026](0026-gate-waist-facts-in-verdict-out.md)
 - Covering-test selection reuses the test-importer walk of [ADR 0037](0037-orphan-module-advisory.md)
-- Plan: [invariant-mutation-probe](../plans/invariant-mutation-probe/README.md)
+- Plan: [invariant-mutation-probe](../plans/README.md)

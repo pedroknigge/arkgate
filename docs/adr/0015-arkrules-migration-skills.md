@@ -4,7 +4,7 @@
 - **Date:** 2026-07-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase AR / AR14 — brownfield rules migration skill routing
-  ([plan](../plans/arkrules-evolution/README.md))
+  ([plan](../plans/README.md))
 
 ## Decision
 

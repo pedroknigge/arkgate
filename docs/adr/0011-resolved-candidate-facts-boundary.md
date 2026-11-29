@@ -6,7 +6,7 @@
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase Z/Z03 — public programmatic analysis input, resolver ownership,
   lexical compatibility, and the generated CLI seam
-  ([plan](../plans/enforcement-truth-at-speed/README.md))
+  ([plan](../plans/README.md))
 - **Refines:** [ADR 0002](0002-analysis-engine-ownership.md),
   [ADR 0003](0003-cli-analysis-engine-bundle.md), and
   [ADR 0005](0005-atomic-change-preflight.md)

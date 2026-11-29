@@ -4,7 +4,7 @@
 - **Date:** 2026-08-29
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** npm identity of ArkRun and ArkOrder — one install, opt-in
-  subpaths ([plan](../plans/arkorder/README.md))
+  subpaths ([plan](../plans/README.md))
 - **Supersedes (npm identity only):** [ADR 0004](0004-runtime-package-isolation.md)
   independent `@arkgate/runtime` publish; [ADR 0021](0021-arkrun-companion-isolation.md) D1
   import path; [ADR 0028](0028-arkorder-companion-isolation.md) D1 `@arkgate/order` package

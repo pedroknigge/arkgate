@@ -5,7 +5,7 @@
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase LV / LV01 — valve, σ identity, ingest residual,
   capacity-as-data, ArkRun decision tape, `ReleaseStore` port
-  ([plan](../plans/arkorder-valve-loop/README.md))
+  ([plan](../plans/README.md))
 - **Amends:** [ADR 0028](0028-arkorder-companion-isolation.md) D3 (four verbs
   grow `apply` / `refreshSigma`; first freeze remains `release()`);
   [ADR 0033](0033-arkorder-runtime-half-is-arkrun.md) (decision tape is an
@@ -173,4 +173,4 @@ library’s 4-layer `ark.config.json`, exporting `createOrderPlane` from
 - Extra plane: [ADR 0027](0027-arkorder-gated-extra-plane.md)
 - Plane isolation: [ADR 0028](0028-arkorder-companion-isolation.md)
 - Runtime half: [ADR 0033](0033-arkorder-runtime-half-is-arkrun.md)
-- Plan: [arkorder-valve-loop](../plans/arkorder-valve-loop/README.md)
+- Plan: [arkorder-valve-loop](../plans/README.md)

@@ -5,7 +5,7 @@
 - **Date:** 2026-07-15 (proposed) · 2026-07-16 (accepted)
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase U capability vocabulary, config surface, blocking threshold, and the
-  architecture-vs-style boundary ([plan](../plans/understandable-execution/README.md))
+  architecture-vs-style boundary ([plan](../plans/README.md))
 
 ## Context
 

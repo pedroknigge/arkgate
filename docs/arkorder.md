@@ -16,7 +16,7 @@ Proof (GitHub, not in the npm tarball):
 [examples/arkorder-billing](https://github.com/pedroknigge/arkgate/tree/main/examples/arkorder-billing).
 First freeze is `release()`. Later plan change is `proposeRelease` then `apply`.
 
-Canonical plan seed: [plans/arkorder/README.md](plans/arkorder/README.md).
+Canonical plan seed: [plans/README.md](plans/README.md).
 ADRs: [0027](adr/0027-arkorder-gated-extra-plane.md)–[0030](adr/0030-opt-in-extras-same-npm-package.md),
 [0033](adr/0033-arkorder-runtime-half-is-arkrun.md) (runtime half is ArkRun),
 [0034](adr/0034-arkorder-valved-loop.md) (valved loop; public verbs in 4.8.6).

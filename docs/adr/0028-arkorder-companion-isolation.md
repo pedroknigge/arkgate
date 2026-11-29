@@ -4,7 +4,7 @@
 - **Date:** 2026-08-29
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase OR / OR01 — plane home vs gate extra vs ArkRun
-  ([plan](../plans/arkorder/README.md))
+  ([plan](../plans/README.md))
 - **Follows:** [ADR 0030](0030-opt-in-extras-same-npm-package.md) (one npm package),
   [ADR 0004](0004-runtime-package-isolation.md) (durability honesty; root export is gate)
 

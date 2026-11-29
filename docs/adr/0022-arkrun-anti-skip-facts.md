@@ -4,7 +4,7 @@
 - **Date:** 2026-08-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase RN / RN01 — closed anti-skip sensor vocabulary as resolver
-  facts ([plan](../plans/arkrun/README.md))
+  facts ([plan](../plans/README.md))
 - **Refines:** [ADR 0009](0009-effect-capability-boundary.md),
   [ADR 0013](0013-arkrules-structural-sensors.md)
 

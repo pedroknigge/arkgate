@@ -4,7 +4,7 @@
 - **Date:** 2026-07-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase AR / AR05–AR07 — class-shape facts and closed sensor vocabulary
-  ([plan](../plans/arkrules-evolution/README.md))
+  ([plan](../plans/README.md))
 - **Refines:** [ADR 0011](0011-resolved-candidate-facts-boundary.md), [ADR 0012](0012-arkrules-contract-composition.md)
 
 ## Context
