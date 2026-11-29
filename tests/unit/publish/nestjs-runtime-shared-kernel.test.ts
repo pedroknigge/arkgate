@@ -8,17 +8,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { withDistLock } from '../../helpers/distLock';
+import { ensureBuiltDist } from '../../helpers/ensureDist';
 
 const root = process.cwd();
 const requireFromRoot = createRequire(path.join(root, 'package.json'));
 
 function build() {
-  withDistLock(() => {
-    const result = spawnSync('npm', ['run', 'build'], { cwd: root, encoding: 'utf8' });
-    if (result.status !== 0) throw new Error(result.stderr || result.stdout);
-  });
+  ensureBuiltDist();
 }
 
 describe('shared kernel chunk for runtime + nestjs entries', () => {

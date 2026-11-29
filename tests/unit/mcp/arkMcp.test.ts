@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn, spawnSync, execSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withDistLock } from '../../helpers/distLock';
+import { ensureBuiltDist } from '../../helpers/ensureDist';
 
 const root = process.cwd();
 let mcpRuntimeDir: string | undefined;
@@ -12,11 +13,10 @@ let mcpBin = path.join(root, 'bin', 'ark-mcp.mjs');
 function prepareMcpRuntime() {
   if (mcpRuntimeDir) return;
 
-  // Build AND copy under the lock so a concurrent `npm pack` test rebuild
-  // can't clobber dist/ mid-copy.
+  // Build once (ensureBuiltDist) and copy under the lock so a concurrent
+  // `npm pack` test can't clobber dist/ mid-copy.
+  ensureBuiltDist();
   withDistLock(() => {
-    execSync('npm run build', { stdio: 'ignore' });
-
     mcpRuntimeDir = fs.mkdtempSync(path.join(root, '.ark-mcp-runtime-'));
     fs.cpSync(path.join(root, 'bin'), path.join(mcpRuntimeDir, 'bin'), { recursive: true });
     fs.cpSync(path.join(root, 'dist'), path.join(mcpRuntimeDir, 'dist'), { recursive: true });

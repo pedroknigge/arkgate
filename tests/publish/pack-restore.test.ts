@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { withDistLock } from '../helpers/distLock';
+import { ensureBuiltDist } from '../helpers/ensureDist';
 
 const root = process.cwd();
 
@@ -51,10 +52,9 @@ describe('publish manifest', () => {
   });
 
   it('npm pack ships bin + dist + dual CLIs and typescript host dep', () => {
-    // Nothing rebuilds dist/ on pack any more, so build first; that races with
-    // the MCP suite's build — serialize.
+    // Nothing rebuilds dist/ on pack, so build once (stale-only) before packing.
+    ensureBuiltDist();
     withDistLock(() => {
-      run('npm', ['run', 'build']);
       run('npm', ['pack', '--pack-destination', tmp, '--silent', '--ignore-scripts']);
     });
 

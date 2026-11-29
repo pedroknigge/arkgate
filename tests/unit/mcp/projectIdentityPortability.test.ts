@@ -9,7 +9,7 @@ import {
   codexHooks,
   grokHooks,
 } from '../../../bin/lib/hook-templates.mjs';
-import { withDistLock } from '../../helpers/distLock';
+import { ensureBuiltDist } from '../../helpers/ensureDist';
 
 const repoRoot = process.cwd();
 const mcpBin = path.join(repoRoot, 'bin', 'ark-mcp.mjs');
@@ -81,14 +81,7 @@ function identityCall(
 
 describe('MCP project identity portability', () => {
   beforeAll(() => {
-    withDistLock(() => {
-      const build = spawnSync('npm', ['run', 'build'], {
-        cwd: repoRoot,
-        encoding: 'utf8',
-        shell: process.platform === 'win32',
-      });
-      expect(build.status, build.stderr || build.stdout).toBe(0);
-    });
+    ensureBuiltDist();
   }, 120_000);
 
   it('uses native canonical paths and keeps project identity stable across process restarts', () => {

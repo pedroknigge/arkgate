@@ -4,12 +4,13 @@
  * contract (the server's in-memory config carries loader defaults and must not
  * be compared byte-for-byte), so the candidate ArkRules load from disk.
  */
-import { execSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withDistLock } from '../../helpers/distLock';
+import { ensureBuiltDist } from '../../helpers/ensureDist';
 
 const repo = process.cwd();
 let runtimeDir: string | undefined;
@@ -37,8 +38,8 @@ function request(method: string, params?: unknown): Promise<any> {
 }
 
 beforeAll(() => {
+  ensureBuiltDist();
   withDistLock(() => {
-    execSync('npm run build', { stdio: 'ignore' });
     runtimeDir = fs.mkdtempSync(path.join(repo, '.ark-mcp-runtime-'));
     fs.cpSync(path.join(repo, 'bin'), path.join(runtimeDir, 'bin'), { recursive: true });
     fs.cpSync(path.join(repo, 'dist'), path.join(runtimeDir, 'dist'), { recursive: true });

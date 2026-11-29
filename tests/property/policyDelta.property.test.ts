@@ -66,6 +66,27 @@ describe('policy delta properties', () => {
     );
   });
 
+  it('requires acknowledgement when a reorder can move files between layers', () => {
+    const layers = [
+      { name: 'Zeta', patterns: ['**/*.ts'] },
+      { name: 'Alpha', patterns: ['**/*.ts'] },
+    ];
+    const baseConfig = { ...config(0), layers };
+    const reordered = { ...config(0), layers: [...layers].reverse() };
+    const reorderedDelta = analyzePolicyDelta({
+      baseConfig,
+      candidateConfig: reordered,
+    });
+    expect(reorderedDelta.classification).toBe('judgment-required');
+    expect(reorderedDelta.requiresAcknowledgement).toBe(true);
+    expect(reorderedDelta.findings.map((finding) => finding.id)).toContain(
+      'judgment-required:$.layers:layer-order-changed'
+    );
+    expect(
+      analyzePolicyDelta({ baseConfig, candidateConfig: baseConfig }).classification
+    ).toBe('neutral');
+  });
+
   /**
    * DF04 — acknowledgement matching: exact base+candidate hashes and the same
    * sorted-unique finding id set (order-insensitive). Empty reason / wrong schema /

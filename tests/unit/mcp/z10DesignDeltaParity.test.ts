@@ -1,10 +1,10 @@
-import { spawn, spawnSync, execSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { withDistLock } from '../../helpers/distLock';
+import { ensureBuiltDist } from '../../helpers/ensureDist';
 import { writeSemanticGateArtifacts } from '../../helpers/semanticGateArtifacts';
 
 const repositoryRoot = process.cwd();
@@ -60,7 +60,7 @@ function client(root: string) {
 }
 
 beforeAll(() => {
-  withDistLock(() => execSync('npm run build', { cwd: repositoryRoot, stdio: 'ignore' }));
+  ensureBuiltDist();
   runtimeRoot = fs.mkdtempSync(path.join(repositoryRoot, '.ark-z10-mcp-runtime-'));
   fs.cpSync(path.join(repositoryRoot, 'bin'), path.join(runtimeRoot, 'bin'), { recursive: true });
   fs.cpSync(path.join(repositoryRoot, 'dist'), path.join(runtimeRoot, 'dist'), { recursive: true });

@@ -559,7 +559,12 @@ function bestLayerName(
     for (const pattern of layer.patterns ?? []) {
       if (!globToRegExp(pattern).test(rel)) continue;
       const score = patternSpecificity(pattern, rel);
-      if (score > bestScore) {
+      // Same tie-break as matchingLayersForRelativePath (score, then name):
+      // reporting and enforcement must never disagree on the owner.
+      if (
+        score > bestScore ||
+        (score === bestScore && (bestName === undefined || layer.name.localeCompare(bestName) < 0))
+      ) {
         bestScore = score;
         bestName = layer.name;
         bestPattern = pattern;

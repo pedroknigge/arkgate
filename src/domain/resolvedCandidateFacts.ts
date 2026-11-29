@@ -69,16 +69,12 @@ export function resolvedFactsEvidenceRequirementsHash(config: ArkConfig): string
       allowInMemory: config.safety?.allowInMemory === true,
       allowDisabledPeerIsolation: config.safety?.allowDisabledPeerIsolation === true,
     },
-    ...(config.arkRun
-      ? {
-          arkRun: {
-            mode: config.arkRun.mode,
-            compositionRoots: sortedUnique(config.arkRun.compositionRoots),
-            managedLayers: sortedUnique(config.arkRun.managedLayers),
-            requireDeclarations: config.arkRun.requireDeclarations === true,
-          },
-        }
-      : {}),
+    // Extra planes gate extraction itself (class shapes, ArkOrder plane calls,
+    // ArkRun kernel calls). Hash the whole declared object so a new extraction
+    // input can never be added without invalidating the per-file facts cache.
+    ...(config.arkRun ? { arkRun: config.arkRun } : {}),
+    ...(config.arkOrder ? { arkOrder: config.arkOrder } : {}),
+    ...(config.arkRules ? { arkRules: config.arkRules } : {}),
   };
   return deterministicHash(stableSerialize(requirements));
 }

@@ -132,8 +132,8 @@ the branch. Never commit screenshots or recordings.
 
 ## CI (this repo)
 
-Everyday PRs stay on **slim** CI (coverage, not mutation). That is the path for a
-version-bump / prepare PR.
+Everyday PRs stay on **slim** CI (8 test shards, no mutation; the coverage
+floor runs on the full matrix). That is the path for a version-bump / prepare PR.
 
 **Full matrix** (mutation + every packed / gallery / onboarding cell) runs on
 `push` to `main`, or when you add the `full-matrix` label. Nothing else selects
@@ -154,6 +154,11 @@ Boring path. No extra labels. No extra notes file.
 **Must match:** `package.json`, root `package-lock.json`, `src/version.ts`,
 `server.json`, and the composite Action pin in `docs/ai-gates.md`
 (`uses: pedroknigge/arkgate@vX.Y.Z`; a test fails when it drifts).
+
+**One command:** write the CHANGELOG block first, then run
+`npm run release:prepare -- X.Y.Z`. It updates the five surfaces above and
+regenerates the release-truth blocks, and it refuses a missing block or
+`Status:` line.
 
 **Must write:** a [CHANGELOG.md](CHANGELOG.md) line for the version.
 

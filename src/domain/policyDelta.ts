@@ -153,11 +153,45 @@ function keyed<T>(
   return { values: result, duplicates: [...duplicates].sort() };
 }
 
+/**
+ * Declaration order can only move files when two layers share one pattern:
+ * every path that pattern matches scores the same for both layers.
+ */
+function hasSharedLayerPattern(layers: readonly ArkConfigLayer[]): boolean {
+  const owner = new Map<string, string>();
+  for (const layer of layers) {
+    for (const pattern of layer.patterns ?? []) {
+      const previous = owner.get(pattern);
+      if (previous !== undefined && previous !== layer.name) return true;
+      owner.set(pattern, layer.name);
+    }
+  }
+  return false;
+}
+
 function compareLayers(
   findings: PolicyDeltaFinding[],
   beforeLayers: readonly ArkConfigLayer[],
   afterLayers: readonly ArkConfigLayer[]
 ): void {
+  const beforeOrder = beforeLayers.map((layer) => layer.name);
+  const afterOrder = afterLayers.map((layer) => layer.name);
+  const orderChanged =
+    beforeOrder.length === afterOrder.length &&
+    beforeOrder.some((name, index) => name !== afterOrder[index]);
+  if (orderChanged && (hasSharedLayerPattern(beforeLayers) || hasSharedLayerPattern(afterLayers))) {
+    addFinding(findings, {
+      kind: 'layer-order-changed',
+      path: '$.layers',
+      classification: 'judgment-required',
+      message:
+        'Layer declaration order changed while two layers share a pattern. Equal specificity makes declaration order decide ownership, so files can move between layers.',
+      nextAction:
+        'Keep the previous order, or disambiguate the shared pattern. Then write a short note under docs/adr/ (or docs/decisions/) and put that file path in --policy-ack as adrPath.',
+      before: beforeOrder,
+      after: afterOrder,
+    });
+  }
   const before = keyed(beforeLayers, (layer) => layer.name);
   const after = keyed(afterLayers, (layer) => layer.name);
   if (before.duplicates.length > 0 || after.duplicates.length > 0) {

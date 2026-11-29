@@ -674,11 +674,18 @@ export const ARCHITECTURE_PRESETS = {
     const applicationLibraryGlobs = libraryGlobs('ApplicationOrchestration');
     const presentationLibraryGlobs = libraryGlobs('PresentationAdapters');
     const persistenceLibraryGlobs = libraryGlobs('PersistenceAdapters');
-    const applicationSourcePatterns = monorepoRoleSourceGlobs(units, ['application', 'cli'], {
+    // An app shell with `main`/`exports` is a library by packageRole, but its
+    // source roots still belong to the app surface (#414). Library globs stay
+    // package-scoped, so include app-rooted units here or their files are
+    // unclassified.
+    const shellUnits = units.filter(
+      (unit) => unit.role !== 'library' || /^apps\//.test(unit.root)
+    );
+    const applicationSourcePatterns = monorepoRoleSourceGlobs(shellUnits, ['application', 'cli', 'library'], {
       root,
       uiMode: 'not-ui',
     });
-    const uiApplicationSourcePatterns = monorepoRoleSourceGlobs(units, ['application', 'cli'], {
+    const uiApplicationSourcePatterns = monorepoRoleSourceGlobs(shellUnits, ['application', 'cli', 'library'], {
       root,
       uiMode: 'ui',
     });

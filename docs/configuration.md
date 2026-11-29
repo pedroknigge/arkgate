@@ -760,7 +760,9 @@ The additive JSON result includes `policyDelta`: both policy hashes, the overall
 stable findings, and `blockingFindingIds`. Supported comparisons cover governed include/exclude
 roots, layer patterns/exclusions/forbidden globals, deny rules, same-layer peer isolation,
 cycle policy, dynamic-import allowlists, and safety thresholds. Ambiguous ownership changes are
-`judgment-required` rather than guessed.
+`judgment-required` rather than guessed. Reordering layers is neutral only when no two layers
+share a pattern; with a shared pattern the same path scores equal for both, so declaration order
+decides ownership and the reorder is `judgment-required`.
 
 Weakening and judgment-required transitions fail closed. An intentional exception is an explicit
 JSON artifact passed with `--policy-ack`:

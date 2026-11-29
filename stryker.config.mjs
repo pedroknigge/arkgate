@@ -97,7 +97,7 @@ const config = {
     // sliceFolders parse cache moved it to 923-950; 4.8.27 entrypoints moved it to 965-992.
     // The layer classification resolver was inserted above the same function.
     // @cliMirror JSDoc on the resolver helpers moved it to 1295-1322.
-    'src/domain/layerMatch.ts:1295-1322',
+    'src/domain/layerMatch.ts:1300-1332',
     // AP02 (#264) shifted the helper; sharedImportsSlice and #308 sliceIdentity
     // compares shifted it again. Same policyDeltaAcknowledgementMatches body.
     // #326 compareChildSlices shifted the same function by 93 lines.
@@ -107,7 +107,7 @@ const config = {
     // #335 stopAt and #336 ratchet compares shifted it to 1298-1327.
     // #341 arkRules path compare shifted it to 1345-1374; the stringListDelta
     // helper (jscpd dedupe) shifted it to 1354-1383; 4.8.27 entrypoints shifted it to 1382-1411.
-    'src/domain/policyDelta.ts:1382-1411',
+    'src/domain/policyDelta.ts:1415-1445',
     // #291 declaration witness shifted formatCoverageDiscards / budgetDetail /
     // canPromoteInvariant. #307/#310 classifyCoverage shifted them again.
     // #322 declaration-miss shifted them once more.
