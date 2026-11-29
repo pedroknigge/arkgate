@@ -4,7 +4,7 @@
 - **Date:** 2026-08-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase RN / RN01 — kernel package home vs gate extra
-  ([plan](../plans/arkrun/README.md))
+  ([plan](../plans/README.md))
 - **Clarifies:** [ADR 0004](0004-runtime-package-isolation.md) — factory, brand, no
   singleton; durability honesty
 - **Npm identity:** D1 import/`@arkgate/runtime` **package** is superseded by

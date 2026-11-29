@@ -442,6 +442,11 @@ jobs:
           ARK_CACHE_DIR: .ark/cache
           ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
 
+      # Release truth: a released head CHANGELOG block without a Status line would
+      # drift the npm-latest label silently. Fails CI on generated-block drift.
+      - name: Release truth (generated blocks match CHANGELOG + npm latest)
+        run: npm run check:release-truth
+
   node-compat:
     name: Node ${{ matrix.node }}
     needs: ci-profile

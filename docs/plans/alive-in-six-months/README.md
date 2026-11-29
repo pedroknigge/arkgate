@@ -3,8 +3,8 @@
 > **Plan (not SSOT implementation docs).** Hub: [AGENTS.md](../../../AGENTS.md)<br>
 > Related: [ROADMAP Phase AL](../../../ROADMAP.md#phase-al--alive-in-six-months) ·
 > [enforcement truth at speed](../enforcement-truth-at-speed/README.md) ·
-> [team parliament](../team-parliament/README.md) ·
-> [field kit](../../field/README.md) ·
+> [team parliament (shipped; plan index)](../README.md) ·
+> [field kit (retired; note)](../../audit/claims-matrix.md) ·
 > [product voice](../../product-voice.md)
 
 **Status:** Engineering `AL01`–`AL04` **done** on `main` (#147). `AL05` parked field. Does not close Z09.<br>
@@ -251,5 +251,5 @@ The implementation IDs are tracked in [ROADMAP Phase AL](../../../ROADMAP.md#pha
 - Scout briefs (authoring inputs, 2026-08-22): D0 adopted, Propia created-path, Stewards or
   Adapt, first-run noun cut
 - Prior false-green / completeness: [enforcement-truth-at-speed](../enforcement-truth-at-speed/README.md)
-- Parliament shipped surface: [team-parliament](../team-parliament/README.md)
-- Field scaffolding: [docs/field/README.md](../../field/README.md)
+- Parliament shipped surface: [team-parliament (shipped; plan index)](../README.md)
+- Field scaffolding: retired — see [claims-matrix note](../../audit/claims-matrix.md)

@@ -5,7 +5,7 @@
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase OM / OM01 — list governed source files that nothing
   imports and that no known entry point covers, as a doctor / report advisory
-  ([plan](../plans/orphan-module-advisory/README.md))
+  ([plan](../plans/README.md))
 - **Amends:** none. Uses the ADR 0026 D2 door ("advisory projects existing
   facts"): the resolved import edges already exist; doctor stopped receiving
   them when the scan dropped `facts` to save memory
@@ -144,4 +144,4 @@ percentage or score, an islands / reachability tier in v1, auto-delete,
 - Waist: [ADR 0026](0026-gate-waist-facts-in-verdict-out.md)
 - Physical cohesion (advisory, one move at a time): [ADR 0010](0010-reshape-copilot-boundary.md)
 - Skills: [ADR 0015](0015-arkrules-migration-skills.md)
-- Plan: [orphan-module-advisory](../plans/orphan-module-advisory/README.md)
+- Plan: [orphan-module-advisory](../plans/README.md)

@@ -7,6 +7,8 @@ in the immutable pre-2.0 archive linked below.
 
 Patch release — **3.5×–25× `ark-check` speedup**, opt-in gzipped per-file fact cache (`ARK_CACHE_DIR`), incremental GitHub Actions CI, and native **Vercel CI** (`turbo.json`) support. No `schemaVersion` bump. No required config migration.
 
+**Status: released.** `npm view arkgate@4.9.5 version`.
+
 ### Added
 
 - **Opt-in compressed per-file facts cache (`ARK_CACHE_DIR`).** `bin/lib/facts-disk-cache.mjs` persists `{ mtimeMs, size, contentHash, parsed, slices }` in `facts-v1.json.gz` (32 MB cap), keyed globally by `(arkgateVersion, evidenceHash, compilerOptionsHash, tsconfigHash)`. Hits on `(mtimeMs, size)` locally (0 file reads, 0 TS parses) and falls back to `contentHash` on fresh CI checkouts. `--no-cache` and `ARK_NO_CACHE=1` bypass cleanly.

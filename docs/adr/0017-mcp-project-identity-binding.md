@@ -4,7 +4,7 @@
 - **Date:** 2026-07-30
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** MCP project binding, runtime activation, Layers and ArkRules evidence
-  ([plan](../plans/workspace-identity-activation-truth/README.md))
+  ([plan](../plans/README.md))
 
 ## Context
 
@@ -56,4 +56,4 @@ architecture policy.
 
 - [ADR 0008 — enforcement evidence ladder](0008-enforcement-evidence-ladder.md)
 - [ADR 0011 — resolved candidate facts](0011-resolved-candidate-facts-boundary.md)
-- [Workspace identity plan](../plans/workspace-identity-activation-truth/README.md)
+- [Workspace identity plan](../plans/README.md)

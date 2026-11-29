@@ -6,7 +6,7 @@
 - **Decision scope:** Phase LD / LD01 — project existing
   `layers[].description` as an app-context caption; strip it from
   `policyHash`; do not enforce absence
-  ([plan](../plans/layer-description-projection/README.md))
+  ([plan](../plans/README.md))
 - **Amends:** none. Extends the `stewards` strip in
   `effectiveContractPolicyPayload` to `layers[].description` (LD02
   implements). Does not add a schema key
@@ -135,4 +135,4 @@ caption-only edit as a policy change.
 
 - Waist: [ADR 0026](0026-gate-waist-facts-in-verdict-out.md)
 - Skills: [ADR 0015](0015-arkrules-migration-skills.md)
-- Plan: [layer-description-projection](../plans/layer-description-projection/README.md)
+- Plan: [layer-description-projection](../plans/README.md)

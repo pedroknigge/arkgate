@@ -4,7 +4,7 @@
 - **Date:** 2026-08-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase RN / RN01 — ArkRun as an opt-in extra on the existing write/CI
-  plane ([plan](../plans/arkrun/README.md))
+  plane ([plan](../plans/README.md))
 - **Refines:** [ADR 0012](0012-arkrules-contract-composition.md) (silent-when-absent extra),
   [ADR 0002](0002-analysis-engine-ownership.md) (one verdict authority)
 

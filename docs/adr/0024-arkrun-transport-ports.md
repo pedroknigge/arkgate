@@ -4,7 +4,7 @@
 - **Date:** 2026-08-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase RN / RN01 — kernel send ports vs shipped adapters
-  ([plan](../plans/arkrun/README.md))
+  ([plan](../plans/README.md))
 - **Refines:** [ADR 0021](0021-arkrun-companion-isolation.md)
 
 ## Context

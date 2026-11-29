@@ -5,7 +5,7 @@
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase DU / DU01 — list near-identical code whose copies sit
   on two sides of a wall, or in two layers, as a doctor Details / report
-  advisory ([plan](../plans/cross-wall-duplication/README.md))
+  advisory ([plan](../plans/README.md))
 - **Refines:** [ADR 0026](0026-gate-waist-facts-in-verdict-out.md) D2
   ("a new advisory section requires an existing evidence source"), **narrowly**:
   one new evidence source — AST-token fingerprints — computed in Tooling at
@@ -180,4 +180,4 @@ A field tree that lists noise is the evidence that reopens D3.
 - Fixed calibrated constants: [ADR 0010](0010-reshape-copilot-boundary.md)
 - Slice walls: [configuration — peerIsolation / childSlices](../configuration.md)
 - Files nothing imports (same Details-only pattern): [ADR 0037](0037-orphan-module-advisory.md)
-- Plan: [cross-wall-duplication](../plans/cross-wall-duplication/README.md)
+- Plan: [cross-wall-duplication](../plans/README.md)

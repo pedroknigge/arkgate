@@ -6,7 +6,7 @@
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase AR / AR01 — declarative intra-layer ArkRules composition,
   reference syntax, fail-closed loading, and Effective Contract provenance
-  ([plan](../plans/arkrules-evolution/README.md))
+  ([plan](../plans/README.md))
 - **Refines:** [ADR 0002](0002-analysis-engine-ownership.md) (one verdict authority),
   config contract discipline from C01
 
@@ -99,4 +99,4 @@ rules is demotion/ack through policy-delta, not a free-form severity enum in v1.
 - Packaged schemas exported via `package.json` `./schema/*`.
 - `1.0` configs load through migration with content other than `schemaVersion` unchanged.
 - Missing / invalid referenced ArkRules files fail closed with path-precise diagnostics.
-- Plan authority: [arkrules-evolution](../plans/arkrules-evolution/README.md) Phase AR0.
+- Plan authority: [arkrules-evolution](../plans/README.md) Phase AR0.

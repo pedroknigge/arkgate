@@ -36,6 +36,6 @@ agent skipped MCP, or branch protection did not require the CI status.
 ## Related
 
 - Project hub: [AGENTS.md](../../AGENTS.md)
-- Phase T plan: [change-integrity-loop](../plans/change-integrity-loop/README.md)
+- Phase T plan: [change-integrity-loop](../plans/README.md)
 - Atomic preflight: [ADR 0005](0005-atomic-change-preflight.md)
 - Explicit convergence candidate: [ADR 0007](0007-convergence-uses-explicit-candidate.md)

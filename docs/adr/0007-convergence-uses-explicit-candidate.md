@@ -37,6 +37,6 @@ would duplicate the atomic preflight scanner.
 ## Related
 
 - Project hub: [AGENTS.md](../../AGENTS.md)
-- Phase T plan: [change-integrity-loop](../plans/change-integrity-loop/README.md)
+- Phase T plan: [change-integrity-loop](../plans/README.md)
 - Atomic preflight: [ADR 0005](0005-atomic-change-preflight.md)
 - Optional change map: [ADR 0006](0006-optional-architecture-change-map.md)

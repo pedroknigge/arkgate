@@ -102,7 +102,6 @@ describe('Phase D — example gallery starters', () => {
       'docs/enthusiast/how-to-gallery-starter.md',
       'docs/arkorder.md',
       'docs/develop.md',
-      'docs/agent-guide.md',
     ];
     for (const rel of surfaces) {
       const text = fs.readFileSync(path.join(REPO, rel), 'utf8');

@@ -55,7 +55,7 @@ Product site: [arkgate.online](https://www.arkgate.online/) · npm: [`arkgate`](
 | Doc | What it is |
 |-----|------------|
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, rules, thin publish |
-| [ROADMAP.md](../ROADMAP.md) | Live implementation queue (one `doing` at a time). History: [archive/roadmap-history.md](archive/roadmap-history.md) |
+| [ROADMAP.md](../ROADMAP.md) | Live implementation queue (one `doing` at a time). Superseded history: git + [CHANGELOG.md](../CHANGELOG.md) |
 | [adr/](adr/README.md) | Architecture decisions ([0032](adr/0032-writes-via-aggregate-sensor.md) writes-via-aggregate · [0033](adr/0033-arkorder-runtime-half-is-arkrun.md) ArkOrder runtime half · [0034](adr/0034-arkorder-valved-loop.md) valved loop · [0036](adr/0036-skill-catalog-product-capacity.md) skill catalog capacity) |
 | [SECURITY.md](../SECURITY.md) · [threat-model.md](threat-model.md) | Security |
 
@@ -68,12 +68,13 @@ These are **not** the day-to-day product path. They stay in the repo for evidenc
 | Area | Path |
 |------|------|
 | Release notes (by version) | [releases/](releases/) · npm [CHANGELOG.md](../CHANGELOG.md) (Unreleased + 4.6.x) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md) |
-| Epic plans | [plans/](plans/) — maintainer seeds, not required to use the package. Live: [alive-in-six-months](plans/alive-in-six-months/README.md) (`AL01`–`AL04` done; `AL05` parked). [arkrun](plans/arkrun/README.md) (Phase RN; `RN01`–`RN17` done; shipped **4.7.0** + companion **4.7.4**; ADRs [0020](adr/0020-arkrun-gated-extra-plane.md)–[0024](adr/0024-arkrun-transport-ports.md) accepted). [one-catalog-one-root](plans/one-catalog-one-root/README.md) (Phase HS; `HS01`–`HS05` done; shipped **4.7.1**). [arkorder](plans/arkorder/README.md) (Phase OR; `OR01`–`OR07` done; shipped **4.8.0**; extra **inside** package `arkgate` as `arkgate/order`; ADRs [0027](adr/0027-arkorder-gated-extra-plane.md)–[0031](adr/0031-one-package-extras-deprecate-companion.md)). [arkorder-arkrun](plans/arkorder-arkrun/README.md) (Phase XP; `XP01`–`XP08` done; shipped **4.8.5**; ADR [0033](adr/0033-arkorder-runtime-half-is-arkrun.md)). [arkorder-valve-loop](plans/arkorder-valve-loop/README.md) (Phase LV; `LV01`–`LV09` done; shipped **4.8.6**; [ADR 0034](adr/0034-arkorder-valved-loop.md); does not close K01). [layer-description-projection](plans/layer-description-projection/README.md) (Phase LD; `LD01`–`LD06` done; shipped **4.8.7**; [ADR 0035](adr/0035-layer-description-projection.md); project `layers[].description`; no schema bump). [observability-tui](plans/observability-tui/README.md) (`OD01`–`OD04` done; shipped **4.8.8**; in-memory honesty retained). |
-| Claims audit | [audit/claims-matrix.md](audit/claims-matrix.md) |
-| Field adoption kit (scaffolding, not closed) | [field/](field/) |
+| Epic plans | [plans/ index](plans/README.md) — one page for plan status; active plan bodies kept, shipped/superseded bodies retired to git history. Live: [alive-in-six-months](plans/alive-in-six-months/README.md) (`AL01`–`AL04` done; `AL05` parked). |
+| Claims audit | [audit/claims-matrix.md](audit/claims-matrix.md) (retirement note; full matrix in git history) |
 | Runtime hardening (experimental) | [production-hardening.md](production-hardening.md) |
 
-Current release: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.4`; confirm npm with `npm view arkgate@4.9.4 version`; does not close `K01`).
+<!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
+Current release: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.5`; confirm npm with `npm view arkgate@4.9.5 version`; does not close `K01`).
+<!-- END GENERATED: release-truth -->
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.3`, `arkgate@4.9.2`, `arkgate@4.9.1`, `arkgate@4.9.0`, `arkgate@4.8.33`, `arkgate@4.8.32`, `arkgate@4.8.31`, `arkgate@4.8.30`).
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.29`).
 Prior published: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.8.28`).

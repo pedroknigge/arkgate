@@ -1,7 +1,11 @@
 {
   "$schema": "https://unpkg.com/arkgate@2/schemas/ark.config.schema.json",
   "schemaVersion": "1.0",
-  "include": ["src", "bin", "scripts"],
+  "include": [
+    "src",
+    "bin",
+    "scripts"
+  ],
   "dynamicImportAllowlist": [
     "bin/ark-mcp.mjs",
     "scripts/generate-cli-pure.mjs",
@@ -47,8 +51,15 @@
         "bin/lib/stable-hash.mjs",
         "bin/lib/persistence-write-hint.mjs"
       ],
-      "intentPrefixes": ["Domain."],
-      "forbiddenGlobals": ["fetch", "process", "Date.now", "Math.random"]
+      "intentPrefixes": [
+        "Domain."
+      ],
+      "forbiddenGlobals": [
+        "fetch",
+        "process",
+        "Date.now",
+        "Math.random"
+      ]
     },
     {
       "name": "Kernel",
@@ -59,27 +70,75 @@
         "src/index.ts",
         "src/version.ts"
       ],
-      "intentPrefixes": ["Kernel."]
+      "intentPrefixes": [
+        "Kernel."
+      ]
     },
     {
       "name": "Tooling",
-      "patterns": ["src/eslint/**", "bin/**", "scripts/**"]
+      "patterns": [
+        "src/eslint/**",
+        "bin/**",
+        "scripts/**"
+      ]
     },
     {
       "name": "FrameworkAdapters",
-      "patterns": ["src/nestjs/**"]
+      "patterns": [
+        "src/nestjs/**"
+      ]
     }
   ],
   "rules": [
-    { "from": "FrameworkAdapters", "to": "Tooling", "allowed": false },
-    { "from": "FrameworkAdapters", "to": "DomainModel", "allowed": false },
-    { "from": "DomainModel", "to": "FrameworkAdapters", "allowed": false },
-    { "from": "Kernel", "to": "FrameworkAdapters", "allowed": false },
-    { "from": "Tooling", "to": "FrameworkAdapters", "allowed": false },
-    { "from": "DomainModel", "to": "Kernel", "allowed": false },
-    { "from": "DomainModel", "to": "Tooling", "allowed": false },
-    { "from": "Kernel", "to": "Tooling", "allowed": false },
-    { "from": "Tooling", "to": "Kernel", "allowed": false },
-    { "from": "Tooling", "to": "DomainModel", "allowed": true }
+    {
+      "from": "FrameworkAdapters",
+      "to": "Tooling",
+      "allowed": false
+    },
+    {
+      "from": "FrameworkAdapters",
+      "to": "DomainModel",
+      "allowed": false
+    },
+    {
+      "from": "DomainModel",
+      "to": "FrameworkAdapters",
+      "allowed": false
+    },
+    {
+      "from": "Kernel",
+      "to": "FrameworkAdapters",
+      "allowed": false
+    },
+    {
+      "from": "Tooling",
+      "to": "FrameworkAdapters",
+      "allowed": false
+    },
+    {
+      "from": "DomainModel",
+      "to": "Kernel",
+      "allowed": false
+    },
+    {
+      "from": "DomainModel",
+      "to": "Tooling",
+      "allowed": false
+    },
+    {
+      "from": "Kernel",
+      "to": "Tooling",
+      "allowed": false
+    },
+    {
+      "from": "Tooling",
+      "to": "Kernel",
+      "allowed": false
+    },
+    {
+      "from": "Tooling",
+      "to": "DomainModel",
+      "allowed": true
+    }
   ]
 }

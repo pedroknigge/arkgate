@@ -172,39 +172,23 @@ Details: [docs/use.md](docs/use.md).
 
 ## Start in one minute
 
+Preview the plan, apply it, then run status and do the one next action it names.
+
 ```bash
-npx arkgate start                 # preview files + commands
-npx arkgate start --apply         # compact config + host router + CI plan
-npx --package=arkgate arkgate-check --doctor        # status — one next step
-npx --package=arkgate arkgate-check --doctor --all  # full details
+npx arkgate start
+npx arkgate start --apply
+npx --package=arkgate arkgate-check --doctor
 ```
 
-`start --apply` pins arkgate with this repo's package manager (`pnpm add -w` / `yarn add -W` at a workspace root). Do not run `npm install -D arkgate` at a `workspace:*` root — npm rejects that protocol. After a local install, `npx arkgate-check --doctor` also works. `arkgate-check` is a command in the `arkgate` package, not its own npm package. If pnpm Age (`minimumReleaseAge`) blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
+---
 
-`start --apply` refuses when projected governed coverage is below 50% or
-shape confidence is weak (below 0.6 with coverage under 80%), or when the
-planned write is too big for compact start (more than 8 gate files or 32 KB).
-That lock is deliberate. Coverage/shape: lock with `--archetype <id>`,
-`--preset <name>`, or `--force`. Size: `--force` does not unlock. Next:
-`npx arkgate-check --init`. Or inspect ranked shapes with
-`npx arkgate-check --recommend`.
+## Start caveats
 
-That is the fuller path. Stuck? Run status (`--doctor`) and do action **#1**.
+**pnpm `minimumReleaseAge`:** `start --apply` pins arkgate with this repo's package manager (`pnpm add -w` / `yarn add -W` at a workspace root; do not run `npm install -D arkgate` at a `workspace:*` root). If pnpm Age blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
 
-```text
-start → doctor → new files in the right folder
-              ↘ leftover mess: map, then one small refactor
-```
+**Coverage lock:** `start --apply` refuses when projected governed coverage is below 50% or shape confidence is weak (below 0.6 with coverage under 80%), or when the planned write is too big for compact start (more than 8 gate files or 32 KB). That lock is deliberate. Coverage/shape: lock with `--archetype <id>`, `--preset <name>`, or `--force`. Size: `--force` does not unlock. Next: `npx arkgate-check --init`. Or inspect ranked shapes with `npx arkgate-check --recommend`.
 
-Keep the rules file out of product PRs. Local check:
-`ark-check --local --base origin/dev` (same as `--changed`; refused with
-`--strict-merge`). Changing the rules themselves uses `--contract-session`.
-
-Aliases `ark` / `ark-check` / `ark-mcp` still work. npm / pnpm / yarn. No install lifecycle scripts
-— and none on pack or prepare either, so `pnpm add git+https://github.com/pedroknigge/arkgate`
-installs at a pinned commit with no `allowBuilds` entry. A git install gives you the CLIs and the
-schemas; the library, MCP and ESLint entry points live in the built `dist/` and come from npm.
-See [docs/package-surface.md](docs/package-surface.md#installing-from-git).
+**Rules file out of product PRs:** Local check: `ark-check --local --base origin/dev` (same as `--changed`; refused with `--strict-merge`). Changing the rules themselves uses `--contract-session`.
 
 ---
 

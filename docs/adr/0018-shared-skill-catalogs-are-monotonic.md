@@ -4,7 +4,7 @@
 - **Date:** 2026-07-30
 - **Owner:** ArkGate maintainers
 - **Decision scope:** multi-repository skill installation on one machine
-  ([plan](../plans/workspace-identity-activation-truth/README.md))
+  ([plan](../plans/README.md))
 
 ## Context
 
@@ -75,5 +75,5 @@ root or architecture contract.
 ## Related
 
 - [ADR 0017 — MCP verdicts require explicit project identity](0017-mcp-project-identity-binding.md)
-- [Workspace identity and activation truth](../plans/workspace-identity-activation-truth/README.md)
+- [Workspace identity and activation truth](../plans/README.md)
 - [AI gates — Codex skill catalog](../ai-gates.md#codex-skill-catalog-skillmd-not-flat-prompts)

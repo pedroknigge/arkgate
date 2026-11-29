@@ -4,7 +4,7 @@
 - **Date:** 2026-08-29
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase OR / OR01 — ArkOrder as an opt-in extra on the existing write/CI
-  plane ([plan](../plans/arkorder/README.md))
+  plane ([plan](../plans/README.md))
 - **Refines:** [ADR 0012](0012-arkrules-contract-composition.md) (silent-when-absent extra),
   [ADR 0020](0020-arkrun-gated-extra-plane.md) (third extra precedent),
   [ADR 0002](0002-analysis-engine-ownership.md) (one verdict authority),

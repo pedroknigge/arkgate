@@ -8,7 +8,7 @@
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase X/X04 plus Phase Y/Y01 — the physicalCohesion sensor, reshape plan,
   explicit verdict memory, execution model, and hard lines
-  ([plan](../plans/reshape-copilot/README.md))
+  ([plan](../plans/README.md))
 
 ## Context
 

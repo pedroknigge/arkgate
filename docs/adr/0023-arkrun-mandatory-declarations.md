@@ -4,7 +4,7 @@
 - **Date:** 2026-08-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase RN / RN01 — interaction declarations required by the gate
-  ([plan](../plans/arkrun/README.md))
+  ([plan](../plans/README.md))
 - **Refines:** [ADR 0020](0020-arkrun-gated-extra-plane.md),
   [ADR 0022](0022-arkrun-anti-skip-facts.md)
 

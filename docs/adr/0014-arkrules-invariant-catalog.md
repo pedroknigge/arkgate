@@ -4,7 +4,7 @@
 - **Date:** 2026-07-24
 - **Owner:** product (Pedro) + ArkGate maintainers
 - **Decision scope:** Phase AR / AR09–AR11 — Domain invariant catalog, coverage evidence,
-  promotion ladder ([plan](../plans/arkrules-evolution/README.md))
+  promotion ladder ([plan](../plans/README.md))
 - **Refines:** [ADR 0012](0012-arkrules-contract-composition.md)
 
 ## Decisions
