@@ -284,11 +284,14 @@ function contentViolations(
     });
   }
 
-  const dependencyKindByUse = new Map<string, (typeof facts.dependencies)[number]['kind']>();
-  for (const dependency of facts.dependencies) {
-    if (dependency.typeOnly || !dependency.specifier) continue;
-    const key = `${dependency.from}\0${dependency.line}\0${dependency.specifier}`;
-    if (!dependencyKindByUse.has(key)) dependencyKindByUse.set(key, dependency.kind);
+  let dependencyKindByUse: Map<string, (typeof facts.dependencies)[number]['kind']> | null = null;
+  if (facts.capabilityUses.some((use) => use.source === 'import-based')) {
+    dependencyKindByUse = new Map();
+    for (const dependency of facts.dependencies) {
+      if (dependency.typeOnly || !dependency.specifier) continue;
+      const key = `${dependency.from}\0${dependency.line}\0${dependency.specifier}`;
+      if (!dependencyKindByUse.has(key)) dependencyKindByUse.set(key, dependency.kind);
+    }
   }
 
   for (const use of facts.capabilityUses) {
@@ -298,7 +301,7 @@ function contentViolations(
     const forbiddenGlobals = layer?.forbiddenGlobals ?? [];
     const dependencyKind =
       use.source === 'import-based'
-        ? dependencyKindByUse.get(`${use.file}\0${use.line}\0${use.symbol}`)
+        ? dependencyKindByUse?.get(`${use.file}\0${use.line}\0${use.symbol}`)
         : undefined;
     if (
       use.source === 'ambient-global' &&
