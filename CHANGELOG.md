@@ -7,7 +7,7 @@ in the immutable pre-2.0 archive linked below.
 
 Patch release — **people-ease minimization**: one generated release truth, a one-minute quickstart, a −29% documentation cut, and verification ratchets. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
 
-**Status: prepared.** `npm view arkgate@4.9.6 version`.
+**Status: released.** `npm view arkgate@4.9.6 version`.
 
 ### Changed
 
