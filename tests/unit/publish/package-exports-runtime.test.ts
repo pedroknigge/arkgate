@@ -4,20 +4,14 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawnSync } from 'node:child_process';
-import { withDistLock } from '../../helpers/distLock';
+import { ensureBuiltDist } from '../../helpers/ensureDist';
 
 const root = process.cwd();
 const runtimeRoot = path.join(root, 'packages/runtime');
 const require = createRequire(path.join(runtimeRoot, 'package.json'));
 
 function buildBoth() {
-  withDistLock(() => {
-    for (const script of ['build', 'build:runtime']) {
-      const result = spawnSync('npm', ['run', script], { cwd: root, encoding: 'utf8' });
-      if (result.status !== 0) throw new Error(result.stderr || result.stdout);
-    }
-  });
+  ensureBuiltDist({ runtime: true });
 }
 
 describe('isolated runtime distribution', () => {

@@ -5,12 +5,13 @@
  * fails project tools closed; ark_status honors the server's --config.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { spawn, spawnSync, execSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { withDistLock } from '../../helpers/distLock';
+import { ensureBuiltDist } from '../../helpers/ensureDist';
 
 const repo = process.cwd();
 let runtimeDir: string | undefined;
@@ -19,8 +20,8 @@ const checkBin = path.join(repo, 'bin', 'ark-check.mjs');
 
 function prepareRuntime() {
   if (runtimeDir) return;
+  ensureBuiltDist();
   withDistLock(() => {
-    execSync('npm run build', { stdio: 'ignore' });
     runtimeDir = fs.mkdtempSync(path.join(repo, '.ark-mcp-contract-'));
     fs.cpSync(path.join(repo, 'bin'), path.join(runtimeDir, 'bin'), { recursive: true });
     fs.cpSync(path.join(repo, 'dist'), path.join(runtimeDir, 'dist'), { recursive: true });

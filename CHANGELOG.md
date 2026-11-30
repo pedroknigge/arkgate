@@ -3,6 +3,33 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.9.7 — 2026-11-29
+
+Patch release — audit actions from the 2026-11-29 Musk pass: a cache-key correctness fix, a sharded test loop, one release command, and three new invariant properties. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared.** Not yet published to npm.
+
+### Fixed
+
+- **Facts cache key ignored the extra planes (false green).** `resolvedFactsEvidenceRequirementsHash` hashed `arkRun` as a hand-picked subset and omitted `arkRules` and `arkOrder`, but both gate extraction (class shapes, ArkOrder plane calls). A warm `ARK_CACHE_DIR` cache built with an extra off was reused after the extra was turned on, so its facts (and verdicts) depended on cache history. The hash now carries the whole declared `arkRun` / `arkOrder` / `arkRules` objects. Reproduced with a real resolver: `classShapes` 0 vs 1 and `arkOrderPlaneCalls` 0 vs 1 at the same evidence hash before the fix.
+- **App-rooted packages with `main`/`exports` were unclassified.** `packageRole` treats an app shell with `main` as a library, and library globs stay under `packages/` or `libs/`. The monorepo preset now includes app-rooted units in the application/presentation source globs, so `apps/web/src/index.ts` has an owner. Found by the new P02 property.
+- **Two functions disagreed on an equal-specificity layer tie.** Enforcement used declaration order; reporting sorted by name. Both now use score, then name. A layer reorder that can move files is `judgment-required` in policy delta when two layers share a pattern.
+- **All 45 open Dependabot alerts are fixed.** 32 Next.js advisories in the two eval fixtures move from `16.3.6` to `16.4.5`. The 13 root dev/transitive alerts move to patched lines: `vite` `8.3.3` (via the allowed override, `vitest` 4.1.12 declares `^8`), `@vitest/mocker` `4.1.12`, `fast-uri` `3.1.9`, `minimatch` `11.0.1`, `qs` `6.16.1`, and `zod` `4.6.7`. `npm audit` reports 0 vulnerabilities and `npm run security:audit` (production only) reports 0.
+
+### Added
+
+- **`npm run release:prepare -- <X.Y.Z>`.** Updates package/lock/server/`src/version.ts`/the pinned Action example, refuses a missing CHANGELOG block or Status line, and regenerates release truth. A release bump is one command instead of eight hand edits.
+- **P01 facts-cache invariance.** Warm facts after config A equal no-cache facts for config B, for every pair of extra-plane configs.
+- **P02 monorepo partition.** Every generated source file has one owner and no equal-specificity tie across random workspace shapes.
+- **P04/P05 layer tie + policy reorder.** A declared reorder that can move files needs an acknowledgement.
+
+### Changed
+
+- **Test suite in 8 shards.** `test-suite` runs `vitest --shard=i/8` on separate runners; the required `build` job needs every shard. Each job builds `dist/` once, and `tests/helpers/ensureDist.ts` rebuilds only when it is stale, so no test file rebuilds `dist/` concurrently. The coverage floor runs on the full matrix (`main` / explicit label) and on every publish path.
+- Measured locally: 8 shards, 71–232 s per shard, 613 + 483 + 574 + 420 + 392 + 460 + 480 + 691 tests. The earlier serial run on the same machine exceeded 45 min.
+
+
+
 ## 4.9.6 — 2026-11-29
 
 Patch release — **people-ease minimization**: one generated release truth, a one-minute quickstart, a −29% documentation cut, and verification ratchets. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.

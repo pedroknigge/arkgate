@@ -180,12 +180,13 @@ describe('confidence gate wiring', () => {
     const releaseScript = read('scripts/release-npm.mjs');
     const publishWorkflow = read('.github/workflows/publish-npm.yml');
 
-    // Single source: ci-profile.confidence_cmd (test:confidence | test:coverage) via allowlisted case.
-    expect(ci).toContain('confidence_cmd:');
-    expect(ci).toContain('CONFIDENCE_CMD: ${{ needs.ci-profile.outputs.confidence_cmd }}');
-    expect(ci).toContain("'npm run test:confidence') npm run test:confidence");
-    expect(ci).toContain("'npm run test:coverage') npm run test:coverage");
-    expect(ci).toContain('unexpected confidence_cmd from ci-profile');
+    // Sharded suite: every shard gates the required "build" job; the coverage
+    // floor runs on the full matrix. Mutation stays on the release path.
+    expect(ci).toContain('npx vitest run --shard=${{ matrix.shard }}/8');
+    expect(ci).toContain('needs: [ci-profile, test-suite]');
+    expect(ci).toContain("needs.test-suite.result != 'success'");
+    expect(ci).toContain("if: needs.ci-profile.outputs.full_matrix == 'true'");
+    expect(ci).toContain('run: npm run test:coverage');
 
     const localConfidence = releaseScript.indexOf("run('npm', ['run', 'test:confidence']");
     const localPublish = releaseScript.indexOf('publishPackage({ label:');

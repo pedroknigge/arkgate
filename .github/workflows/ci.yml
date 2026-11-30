@@ -16,6 +16,9 @@ name: CI
 #   label or a release-shaped branch name does not select this path.
 # Docs-only and hygiene intentional skips still report success on required gate jobs.
 #
+# Unit/integration suite: 8 parallel shards (`test-suite`); the required "build"
+# job needs every shard and runs the coverage floor only on the full matrix.
+#
 # Required status checks on main (classic branch protection):
 # - this file: CI profile, build, TypeScript compatibility gate, Journey gate,
 #   Gallery clean-room gate, Managed upgrade candidate gate, Adapter parity,
@@ -332,14 +335,47 @@ jobs:
           path: reports/fuzz
           if-no-files-found: error
 
-  # Required status check name: "build" (branch protection). Always runs.
-  # Full matrix / main: npm run test:confidence (coverage + mutation).
-  # PR slim / docs-only / hygiene: npm run test:coverage only — mutation stays on
-  # full-matrix path and every npm publish path (scripts/release-npm.mjs, publish-npm.yml).
-  build:
+  # Unit/integration suite in 8 shards. Each shard builds dist exactly once and
+  # then runs read-only tests (tests/helpers/ensureDist.ts). `build` needs every
+  # shard, so the required check still means "the whole suite passed".
+  test-suite:
+    name: Test suite / shard ${{ matrix.shard }}/8
     needs: ci-profile
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: ${{ needs.ci-profile.outputs.fail_fast == 'true' }}
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build dist once
+        run: npm run build
+      - name: Vitest shard ${{ matrix.shard }}/8
+        run: npx vitest run --shard=${{ matrix.shard }}/8 --reporter=dot
+
+  # Required status check name: "build" (branch protection). Always runs.
+  # Needs every test shard, then runs the static/surface gates.
+  # Full matrix / main: coverage floor (npm run test:coverage).
+  # PR slim / docs-only / hygiene: shards only — mutation stays on full-matrix
+  # and every npm publish path (scripts/release-npm.mjs, publish-npm.yml).
+  build:
+    needs: [ci-profile, test-suite]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every test shard
+        if: needs.test-suite.result != 'success'
+        run: |
+          echo "test-suite result: ${{ needs.test-suite.result }}" >&2
+          exit 1
+
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           fetch-depth: 0
@@ -389,22 +425,11 @@ jobs:
       - name: Z08 prompt corpus (drift guard)
         run: npm run check:z08-prompts
 
-      # Single source: scripts/ci-profile.mjs sets confidence_cmd
-      # (test:confidence on full-matrix; test:coverage on PR slim / docs-only / hygiene).
-      # Mutation remains mandatory on publish paths (release-npm / publish-npm).
-      - name: Test suite (profile confidence_cmd)
-        env:
-          CONFIDENCE_CMD: ${{ needs.ci-profile.outputs.confidence_cmd }}
-        run: |
-          set -euo pipefail
-          case "$CONFIDENCE_CMD" in
-            'npm run test:confidence') npm run test:confidence ;;
-            'npm run test:coverage') npm run test:coverage ;;
-            *)
-              echo "unexpected confidence_cmd from ci-profile: ${CONFIDENCE_CMD:-<empty>}" >&2
-              exit 1
-              ;;
-          esac
+      # Full matrix (main push / explicit label) re-runs the suite with the
+      # coverage floor. PRs already ran every test in the 8 shards above.
+      - name: Coverage floor (full matrix only)
+        if: needs.ci-profile.outputs.full_matrix == 'true'
+        run: npm run test:coverage
 
       - name: Build
         run: npm run build

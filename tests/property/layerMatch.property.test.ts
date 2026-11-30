@@ -5,6 +5,7 @@ import {
   globToRegExp,
   isEdgeDenied,
   layerForRelativePath,
+  matchingLayersForRelativePath,
   peerIsolationMustDeny,
 } from '../../src/domain/layerMatch';
 import { runFuzz } from '../helpers/fuzz';
@@ -15,6 +16,16 @@ const peerDeny = [
 ];
 
 describe('layer matching properties', () => {
+  it('uses one owner for equal-specificity ties in any declaration order', () => {
+    const layers = [
+      { name: 'Zeta', patterns: ['**/*.ts'] },
+      { name: 'Alpha', patterns: ['**/*.ts'] },
+    ];
+    expect(layerForRelativePath('src/a.ts', layers)).toBe('Alpha');
+    expect(layerForRelativePath('src/a.ts', [...layers].reverse())).toBe('Alpha');
+    expect(matchingLayersForRelativePath('src/a.ts', layers)[0]?.layer).toBe('Alpha');
+  });
+
   it('keeps a concrete feature path in its most specific layer', () => {
     runFuzz(
       'layer-match',

@@ -1,6 +1,6 @@
 {
   "name": "arkgate",
-  "version": "4.9.6",
+  "version": "4.9.7",
   "description": "When the agent writes a bad import, the write doesn’t land. The same check fails the pull request.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -206,6 +206,7 @@
     "check:release-artifacts": "node scripts/verify-release-artifacts.mjs",
     "generate:release-truth": "node scripts/generate-release-truth.mjs",
     "check:release-truth": "node scripts/check-release-truth.mjs",
+    "release:prepare": "node scripts/prepare-release.mjs",
     "test:release-artifacts": "vitest run tests/unit/scripts/verifyReleaseArtifacts.test.ts",
     "test:field-dogfood-smoke": "node scripts/field-dogfood/smoke.mjs",
     "audit:beta-exit": "node scripts/beta-exit-audit.mjs",
@@ -231,11 +232,14 @@
     }
   },
   "overrides": {
-    "qs": "6.15.3",
-    "vite": "6.4.3",
+    "qs": "6.16.1",
+    "vite": "8.3.3",
     "postcss": "8.5.23",
-    "fast-uri": "3.1.7",
+    "fast-uri": "3.1.9",
     "browserslist": "4.28.8",
+    "minimatch": "11.0.1",
+    "launch-editor": "2.14.2",
+    "zod": "4.6.7",
     "nanoid": "3.3.18",
     "brace-expansion@2": "2.1.4",
     "brace-expansion@5": "5.0.12",
@@ -252,7 +256,7 @@
     "@stryker-mutator/core": "^9.6.1",
     "@stryker-mutator/vitest-runner": "^9.6.1",
     "@types/node": "^20.14.0",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "acorn": "8.17.0",
     "ajv": "8.18.0",
     "esbuild": "0.28.1",
@@ -263,7 +267,7 @@
     "rxjs": "^7.8.2",
     "tsup": "^8.1.0",
     "typescript": "5.9.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "engines": {
     "node": ">=18"
