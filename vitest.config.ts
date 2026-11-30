@@ -68,9 +68,13 @@ export default defineConfig({
         functions: 76.4,
         lines: 79.5,
         'bin/lib/write-path-detect.mjs': {
-          // Vitest 4 remap: 69.56% statements (32/46), 69.04% lines (29/42).
-          statements: 69,
-          lines: 68.5,
+          // 4.9.7 vitest 4.1.12 + vite 8.3.3 V8 remap: the full-suite run measures
+          // 67.39% statements (31/46) and 66.66% lines (28/42); the direct
+          // writePathDetect.test.ts (26 tests) covers 100% in isolation. Floor keeps
+          // ~0.4 pt headroom under the full-suite measurement. Branches/functions
+          // still measure above their ceilings.
+          statements: 67,
+          lines: 66,
           branches: 70,
           functions: 55,
         },

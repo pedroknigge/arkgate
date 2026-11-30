@@ -15,6 +15,7 @@ Patch release — audit actions from the 2026-11-29 Musk pass: a cache-key corre
 - **App-rooted packages with `main`/`exports` were unclassified.** `packageRole` treats an app shell with `main` as a library, and library globs stay under `packages/` or `libs/`. The monorepo preset now includes app-rooted units in the application/presentation source globs, so `apps/web/src/index.ts` has an owner. Found by the new P02 property.
 - **Two functions disagreed on an equal-specificity layer tie.** Enforcement used declaration order; reporting sorted by name. Both now use score, then name. A layer reorder that can move files is `judgment-required` in policy delta when two layers share a pattern.
 - **All 45 open Dependabot alerts are fixed.** 32 Next.js advisories in the two eval fixtures move from `16.3.6` to `16.4.5`. The 13 root dev/transitive alerts move to patched lines: `vite` `8.3.3` (via the allowed override, `vitest` 4.1.12 declares `^8`), `@vitest/mocker` `4.1.12`, `fast-uri` `3.1.9`, `minimatch` `11.0.1`, `qs` `6.16.1`, and `zod` `4.6.7`. `npm audit` reports 0 vulnerabilities and `npm run security:audit` (production only) reports 0.
+- **`write-path-detect.mjs` per-file coverage floor recalibrated for the V8 remap.** The full suite measures 67.39% statements / 66.66% lines under vitest 4.1.12 + vite 8.3.3; the 26-test direct file still covers 100% in isolation. The floor moves from 69/68.5 to 67/66; global floors are unchanged and still above their limits.
 
 ### Added
 
