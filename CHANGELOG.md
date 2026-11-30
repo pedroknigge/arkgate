@@ -7,7 +7,7 @@ in the immutable pre-2.0 archive linked below.
 
 Patch release — audit actions from the 2026-11-29 Musk pass: a cache-key correctness fix, a sharded test loop, one release command, and three new invariant properties. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
 
-**Status: prepared.** Not yet published to npm.
+**Status: released.** `npm view arkgate@4.9.7 version`.
 
 ### Fixed
 
