@@ -1,5 +1,7 @@
 # ArkGate audit — 2026-11-29 (Musk algorithm, read-only)
 
+> **Status:** actions 1–5 are applied in **4.9.7** (PR #432). The numbers below are the **4.9.6 baseline** this audit measured. The applied state is in `CHANGELOG.md` §4.9.7.
+
 Tree: `/Users/pedroknigge/Desktop/ARK/v1` @ `3fb6e708` (main, clean).
 Mode: **Audit**. No code, test, schema, or config change.
 Target: 4 asks — 100× speed, delete 50%, property test every fixed bug, prove or falsify implicit invariants.
