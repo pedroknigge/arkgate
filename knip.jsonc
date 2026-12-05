@@ -88,5 +88,5 @@
   // canonical -> mirror, so the tag records that edge instead of silencing the whole module.
   "tags": ["-cliMirror"],
   // Plain OS tools spawned by tests (rg has an in-test fallback; mkfifo is POSIX).
-  "ignoreBinaries": ["rg", "mkfifo"]
+  "ignoreBinaries": ["mkfifo"]
 }
