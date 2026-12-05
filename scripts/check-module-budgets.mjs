@@ -115,7 +115,8 @@ const BUDGETS = [
   // Musk audit 2026-12: the three largest hand-written modules had no ceiling.
   // Tight ceilings force a split instead of silent growth.
   { path: 'src/domain/layerMatch.ts', max: 2900 },
-  { path: 'bin/ark-shared.mjs', max: 2200 },
+  { path: 'bin/ark-shared.mjs', max: 2000 },
+  { path: 'bin/lib/workspace-detect.mjs', max: 280 },
   { path: 'bin/ark-mcp-runtime.mjs', max: 3450 },
   { path: 'bin/lib/duplication-io.mjs', max: 575 },
   // ADR 0039 invariant mutation probe. Measured at landing; ceilings are that plus a few lines.
