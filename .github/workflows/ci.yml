@@ -387,8 +387,11 @@ jobs:
 
       - run: npm ci
 
-      - name: Security audit
+      - name: Security audit (production)
         run: npm run security:audit
+
+      - name: Security audit (all dependencies, high and above)
+        run: npm run security:audit:all
 
       - name: Typecheck
         run: npm run typecheck

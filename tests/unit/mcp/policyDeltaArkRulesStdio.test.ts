@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withDistLock } from '../../helpers/distLock';
 import { ensureBuiltDist } from '../../helpers/ensureDist';
+import { prepareMcpRuntimeCopy } from '../../helpers/mcpRuntime';
 
 const repo = process.cwd();
 let runtimeDir: string | undefined;
@@ -40,9 +41,7 @@ function request(method: string, params?: unknown): Promise<any> {
 beforeAll(() => {
   ensureBuiltDist();
   withDistLock(() => {
-    runtimeDir = fs.mkdtempSync(path.join(repo, '.ark-mcp-runtime-'));
-    fs.cpSync(path.join(repo, 'bin'), path.join(runtimeDir, 'bin'), { recursive: true });
-    fs.cpSync(path.join(repo, 'dist'), path.join(runtimeDir, 'dist'), { recursive: true });
+    runtimeDir = prepareMcpRuntimeCopy(repo);
   });
   projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-mcp-policy-stdio-'));
   fs.mkdirSync(path.join(projectRoot, 'arkrules'), { recursive: true });
