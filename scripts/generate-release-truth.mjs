@@ -67,7 +67,7 @@ function stampBodies({ current, publishedLatest }) {
       `npm \`latest\`: ${publishedLatest} — newest CHANGELOG block with \`Status: released\`/\`published\`; truth: CHANGELOG.md + package.json`,
     ]),
     'docs/README.md': [
-      `Current release: [CHANGELOG](../CHANGELOG.md) (\`arkgate@${publishedLatest}\`; confirm npm with \`npm view arkgate@${publishedLatest} version\`; does not close \`K01\`).`,
+      `Current release: [CHANGELOG](https://github.com/pedroknigge/arkgate/blob/main/CHANGELOG.md) (\`arkgate@${publishedLatest}\`; confirm npm with \`npm view arkgate@${publishedLatest} version\`; does not close \`K01\`).`,
     ].join('\n'),
   };
 }
