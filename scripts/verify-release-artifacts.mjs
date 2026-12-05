@@ -76,7 +76,8 @@ function pack(name, policy, work) {
         version: pkg.version,
         readme: readme ?? '',
         docsReadme: packedEntry(tarball, 'package/docs/README.md') ?? '',
-        changelog: packedEntry(tarball, 'package/CHANGELOG.md') ?? '',
+        // The full history is repo-only; the tarball ships README + docs, not a 160 KB changelog.
+        changelog: undefined,
       })
     );
   }

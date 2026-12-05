@@ -133,10 +133,9 @@ the branch. Never commit screenshots or recordings.
 
 ## CI (this repo)
 
-Everyday PRs stay on **slim** CI (8 test shards, no mutation; the coverage
-floor runs on the full matrix). That is the path for a version-bump / prepare PR.
+Everyday PRs stay on **slim** CI (8 test shards, no mutation). That is the path for a version-bump / prepare PR.
 
-**Full matrix** (mutation + every packed / gallery / onboarding cell) runs on
+**Full matrix** (every packed / gallery / onboarding cell plus merged coverage) runs on
 `push` to `main`, or when you add the `full-matrix` label. Nothing else selects
 it — not a `release` label, not a branch name.
 

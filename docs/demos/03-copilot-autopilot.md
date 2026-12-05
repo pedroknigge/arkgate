@@ -94,4 +94,4 @@ npx ark-check --root . --config ark.config.json --strict-config
 - **field honesty** (2.0): framework overlays + no false-green at 0% governed.
 
 The classifier's precision (only provably-safe changes are ever `mechanical-safe`) is guarded
-by the classifier corpus test in `tests/unit/static-check/arkCheck.test.ts`.
+by the classifier corpus test in `tests/unit/static-check/arkCheckPlan.test.ts`.

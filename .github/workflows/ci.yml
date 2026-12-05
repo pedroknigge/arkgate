@@ -11,8 +11,8 @@ name: CI
 #   gallery, OS portability, packed consumer matrices (package.json alone stays code)
 # - code (PR slim default): coverage-only build, 1 packed-TS cell, 1 gallery PM, onboarding
 #   */small only, fail-fast on product matrices, perf only when gate/hook/analysis paths change
-# - full_matrix: push to main, or an explicit PR label `full-matrix`. Mutation +
-#   complete packed/gallery/onboarding cells with fail-fast: false. A `release`
+# - full_matrix: push to main, or an explicit PR label `full-matrix`. Merged
+#   coverage + complete packed/gallery/onboarding cells with fail-fast: false. A `release`
 #   label or a release-shaped branch name does not select this path.
 # Docs-only and hygiene intentional skips still report success on required gate jobs.
 #
@@ -53,7 +53,6 @@ jobs:
       run_perf: ${{ steps.decide.outputs.run_perf }}
       run_packed: ${{ steps.decide.outputs.run_packed }}
       run_onboarding: ${{ steps.decide.outputs.run_onboarding }}
-      confidence_cmd: ${{ steps.decide.outputs.confidence_cmd }}
       fail_fast: ${{ steps.decide.outputs.fail_fast }}
       ts_compat_include: ${{ steps.decide.outputs.ts_compat_include }}
       gallery_include: ${{ steps.decide.outputs.gallery_include }}
@@ -116,7 +115,7 @@ jobs:
             }
             fs.appendFileSync(out, body);
             console.log(
-              `CI profile: profile=${profile.profile} full_matrix=${profile.full_matrix} code=${profile.code} docs_only=${profile.docs_only} hygiene=${profile.hygiene} run_perf=${profile.run_perf} run_packed=${profile.run_packed} confidence=${profile.confidence_cmd} fail_fast=${profile.fail_fast} branch=${profile.branch}`
+              `CI profile: profile=${profile.profile} full_matrix=${profile.full_matrix} code=${profile.code} docs_only=${profile.docs_only} hygiene=${profile.hygiene} run_perf=${profile.run_perf} run_packed=${profile.run_packed} fail_fast=${profile.fail_fast} branch=${profile.branch}`
             );
           ' "$PROFILE_JSON"
 
@@ -358,12 +357,28 @@ jobs:
       - name: Build dist once
         run: npm run build
       - name: Vitest shard ${{ matrix.shard }}/8
-        run: npx vitest run --shard=${{ matrix.shard }}/8 --reporter=dot
+        env:
+          FULL_MATRIX: ${{ needs.ci-profile.outputs.full_matrix }}
+        run: |
+          set -euo pipefail
+          args=(run --shard=${{ matrix.shard }}/8 --reporter=dot --reporter=blob)
+          if [ "$FULL_MATRIX" = "true" ]; then
+            args+=(--coverage --coverage.reportsDirectory=".vitest-coverage/shard-${{ matrix.shard }}")
+          fi
+          npx vitest "${args[@]}"
+
+      - name: Upload Vitest blob (full matrix only)
+        if: needs.ci-profile.outputs.full_matrix == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: vitest-blob-${{ matrix.shard }}
+          path: .vitest-reports
+          if-no-files-found: error
 
   # Required status check name: "build" (branch protection). Always runs.
   # Needs every test shard, then runs the static/surface gates.
   # Full matrix / main: coverage floor (npm run test:coverage).
-  # PR slim / docs-only / hygiene: shards only — mutation stays on full-matrix
+  # PR slim / docs-only / hygiene: shards only. Mutation stays on the release path.
   # and every npm publish path (scripts/release-npm.mjs, publish-npm.yml).
   build:
     needs: [ci-profile, test-suite]
@@ -428,11 +443,22 @@ jobs:
       - name: Z08 prompt corpus (drift guard)
         run: npm run check:z08-prompts
 
-      # Full matrix (main push / explicit label) re-runs the suite with the
-      # coverage floor. PRs already ran every test in the 8 shards above.
-      - name: Coverage floor (full matrix only)
+      # Full matrix (main push / explicit label): the 8 shards already ran every
+      # test with coverage. Merge their blobs and enforce the floors once. No
+      # second suite.
+      - name: Download Vitest shard blobs
         if: needs.ci-profile.outputs.full_matrix == 'true'
-        run: npm run test:coverage
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: vitest-blob-*
+          path: .vitest-reports
+          merge-multiple: true
+
+      - name: Coverage merge (full matrix only)
+        if: needs.ci-profile.outputs.full_matrix == 'true'
+        run: >-
+          npx vitest --mergeReports .vitest-reports --coverage
+          --coverage.reporter=text-summary --coverage.reporter=json-summary
 
       - name: Build
         run: npm run build
@@ -547,32 +573,16 @@ jobs:
     needs: [ci-profile, build, ts-compat]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every packed compatibility cell when scheduled
-        env:
-          MATRIX_RESULT: ${{ needs.ts-compat.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          PROFILE_RESULT: ${{ needs.ci-profile.result }}
-          RUN_PACKED: ${{ needs.ci-profile.outputs.run_packed }}
-        run: |
-          set -euo pipefail
-          if [ "$PROFILE_RESULT" != "success" ]; then
-            echo "ci-profile did not succeed (result=$PROFILE_RESULT)" >&2
-            exit 1
-          fi
-          # Only explicit false is an intentional docs-only/hygiene skip; empty/unset must fail closed.
-          if [ "$RUN_PACKED" = "false" ]; then
-            echo "Packed TS matrix intentionally not scheduled (docs_only or hygiene)."
-            exit 0
-          fi
-          if [ "$RUN_PACKED" != "true" ]; then
-            echo "run_packed missing/invalid: ${RUN_PACKED:-<empty>}" >&2
-            exit 1
-          fi
-          if [ "$BUILD_RESULT" != "success" ]; then
-            echo "build did not succeed; packed matrix cannot run" >&2
-            exit 1
-          fi
-          test "$MATRIX_RESULT" = success
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: ./.github/actions/require-scheduled
+        with:
+          label: Packed TypeScript matrix
+          profile_result: ${{ needs.ci-profile.result }}
+          scheduled: ${{ needs.ci-profile.outputs.run_packed }}
+          matrix_result: ${{ needs.ts-compat.result }}
+          build_result: ${{ needs.build.result }}
+          skip_message: Packed TS matrix intentionally not scheduled (docs_only or hygiene).
+          build_failure: build did not succeed; packed matrix cannot run
 
   # Z05 clean-room journey: full = all PMs; PR slim = npm only.
   gallery-clean-room:
@@ -621,31 +631,16 @@ jobs:
     needs: [ci-profile, build, gallery-clean-room]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every packed gallery cell when scheduled
-        env:
-          MATRIX_RESULT: ${{ needs.gallery-clean-room.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          PROFILE_RESULT: ${{ needs.ci-profile.result }}
-          RUN_PACKED: ${{ needs.ci-profile.outputs.run_packed }}
-        run: |
-          set -euo pipefail
-          if [ "$PROFILE_RESULT" != "success" ]; then
-            echo "ci-profile did not succeed (result=$PROFILE_RESULT)" >&2
-            exit 1
-          fi
-          if [ "$RUN_PACKED" = "false" ]; then
-            echo "Gallery matrix intentionally not scheduled (docs_only or hygiene)."
-            exit 0
-          fi
-          if [ "$RUN_PACKED" != "true" ]; then
-            echo "run_packed missing/invalid: ${RUN_PACKED:-<empty>}" >&2
-            exit 1
-          fi
-          if [ "$BUILD_RESULT" != "success" ]; then
-            echo "build did not succeed; gallery matrix cannot run" >&2
-            exit 1
-          fi
-          test "$MATRIX_RESULT" = success
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: ./.github/actions/require-scheduled
+        with:
+          label: Gallery matrix
+          profile_result: ${{ needs.ci-profile.result }}
+          scheduled: ${{ needs.ci-profile.outputs.run_packed }}
+          matrix_result: ${{ needs.gallery-clean-room.result }}
+          build_result: ${{ needs.build.result }}
+          skip_message: Gallery matrix intentionally not scheduled (docs_only or hygiene).
+          build_failure: build did not succeed; gallery matrix cannot run
 
   # Z06 managed-upgrade truth: every supported host installs and executes the exact
   # checksummed candidate produced by build. Checkout code only orchestrates the run.
@@ -689,31 +684,16 @@ jobs:
     needs: [ci-profile, build, managed-upgrade-candidate]
     runs-on: ubuntu-latest
     steps:
-      - name: Require the complete packed-host matrix when scheduled
-        env:
-          MATRIX_RESULT: ${{ needs.managed-upgrade-candidate.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          PROFILE_RESULT: ${{ needs.ci-profile.result }}
-          RUN_PACKED: ${{ needs.ci-profile.outputs.run_packed }}
-        run: |
-          set -euo pipefail
-          if [ "$PROFILE_RESULT" != "success" ]; then
-            echo "ci-profile did not succeed (result=$PROFILE_RESULT)" >&2
-            exit 1
-          fi
-          if [ "$RUN_PACKED" = "false" ]; then
-            echo "Managed-upgrade matrix intentionally not scheduled (docs_only or hygiene)."
-            exit 0
-          fi
-          if [ "$RUN_PACKED" != "true" ]; then
-            echo "run_packed missing/invalid: ${RUN_PACKED:-<empty>}" >&2
-            exit 1
-          fi
-          if [ "$BUILD_RESULT" != "success" ]; then
-            echo "build did not succeed; managed-upgrade cannot run" >&2
-            exit 1
-          fi
-          test "$MATRIX_RESULT" = success
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: ./.github/actions/require-scheduled
+        with:
+          label: Managed-upgrade matrix
+          profile_result: ${{ needs.ci-profile.result }}
+          scheduled: ${{ needs.ci-profile.outputs.run_packed }}
+          matrix_result: ${{ needs.managed-upgrade-candidate.result }}
+          build_result: ${{ needs.build.result }}
+          skip_message: Managed-upgrade matrix intentionally not scheduled (docs_only or hygiene).
+          build_failure: build did not succeed; managed-upgrade cannot run
 
   journey:
     name: Journey / ${{ matrix.fixture }}
@@ -760,28 +740,13 @@ jobs:
     needs: [ci-profile, build, journey]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every journey fixture when scheduled
-        env:
-          MATRIX_RESULT: ${{ needs.journey.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
-          PROFILE_RESULT: ${{ needs.ci-profile.result }}
-          RUN_PACKED: ${{ needs.ci-profile.outputs.run_packed }}
-        run: |
-          set -euo pipefail
-          if [ "$PROFILE_RESULT" != "success" ]; then
-            echo "ci-profile did not succeed (result=$PROFILE_RESULT)" >&2
-            exit 1
-          fi
-          if [ "$RUN_PACKED" = "false" ]; then
-            echo "Journey matrix intentionally not scheduled (docs_only or hygiene)."
-            exit 0
-          fi
-          if [ "$RUN_PACKED" != "true" ]; then
-            echo "run_packed missing/invalid: ${RUN_PACKED:-<empty>}" >&2
-            exit 1
-          fi
-          if [ "$BUILD_RESULT" != "success" ]; then
-            echo "build did not succeed; journeys cannot run" >&2
-            exit 1
-          fi
-          test "$MATRIX_RESULT" = success
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: ./.github/actions/require-scheduled
+        with:
+          label: Journey matrix
+          profile_result: ${{ needs.ci-profile.result }}
+          scheduled: ${{ needs.ci-profile.outputs.run_packed }}
+          matrix_result: ${{ needs.journey.result }}
+          build_result: ${{ needs.build.result }}
+          skip_message: Journey matrix intentionally not scheduled (docs_only or hygiene).
+          build_failure: build did not succeed; journeys cannot run

@@ -180,13 +180,17 @@ describe('confidence gate wiring', () => {
     const releaseScript = read('scripts/release-npm.mjs');
     const publishWorkflow = read('.github/workflows/publish-npm.yml');
 
-    // Sharded suite: every shard gates the required "build" job; the coverage
-    // floor runs on the full matrix. Mutation stays on the release path.
-    expect(ci).toContain('npx vitest run --shard=${{ matrix.shard }}/8');
+    // Sharded suite: every shard gates the required "build" job. On the full
+    // matrix the shards emit blobs with coverage, and one merge job enforces the
+    // floors. There is no second full suite. Mutation stays on the release path.
+    expect(ci).toContain('--shard=${{ matrix.shard }}/8');
+    expect(ci).toContain('--reporter=blob');
+    expect(ci).toContain('--coverage');
+    expect(ci).toContain('--mergeReports .vitest-reports');
+    expect(ci).not.toContain('run: npm run test:coverage');
     expect(ci).toContain('needs: [ci-profile, test-suite]');
     expect(ci).toContain("needs.test-suite.result != 'success'");
     expect(ci).toContain("if: needs.ci-profile.outputs.full_matrix == 'true'");
-    expect(ci).toContain('run: npm run test:coverage');
 
     const localConfidence = releaseScript.indexOf("run('npm', ['run', 'test:confidence']");
     const localPublish = releaseScript.indexOf('publishPackage({ label:');

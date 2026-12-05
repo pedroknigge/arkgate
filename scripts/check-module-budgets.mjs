@@ -112,6 +112,11 @@ const BUDGETS = [
   { path: 'bin/lib/outside-importers.mjs', max: 205 },
   // ADR 0038 copies across a wall. Measured at landing; ceilings are that plus a few lines.
   { path: 'src/domain/cloneDetection.ts', max: 645 },
+  // Musk audit 2026-12: the three largest hand-written modules had no ceiling.
+  // Tight ceilings force a split instead of silent growth.
+  { path: 'src/domain/layerMatch.ts', max: 2900 },
+  { path: 'bin/ark-shared.mjs', max: 2200 },
+  { path: 'bin/ark-mcp-runtime.mjs', max: 3450 },
   { path: 'bin/lib/duplication-io.mjs', max: 575 },
   // ADR 0039 invariant mutation probe. Measured at landing; ceilings are that plus a few lines.
   { path: 'src/domain/invariantProbe.ts', max: 640 },

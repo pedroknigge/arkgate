@@ -141,7 +141,6 @@
     "!templates/skills",
     "server.json",
     "README.md",
-    "CHANGELOG.md",
     "SECURITY.md",
     "LICENSE"
   ],
