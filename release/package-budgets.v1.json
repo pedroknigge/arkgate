@@ -3,14 +3,14 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1636803,
-      "maxUnpackedBytes": 5754670,
-      "maxFiles": 324,
+      "maxPackedBytes": 1637380,
+      "maxUnpackedBytes": 5755316,
+      "maxFiles": 325,
       "measuredCandidate": {
         "version": "4.9.7",
-        "packedBytes": 1558860,
-        "unpackedBytes": 5480638,
-        "files": 308
+        "packedBytes": 1559409,
+        "unpackedBytes": 5481253,
+        "files": 309
       },
       "approvals": []
     }
