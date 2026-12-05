@@ -29,7 +29,7 @@ imports, one small change at a time. Skills never enforce — CLI / hooks / CI d
 
 The CLI is a **sensor and gate**. **CLI budget:** one doctor / `--plan`; open files; **write**;
 re-check. Forbidden as the result: “4 safe / 4 judgment — approve?”, dumping `--plan` JSON,
-or `STOP — invoke /ark-fix` / `/ark-loop` / `/ark-contract`. Do that work **here**.
+or a `STOP` that defers the same apply job. Do that work **here**.
 
 Apply plan A (`mechanical-safe` **and** judgment). If leftover design work remains, apply
 **one** small refactor this turn, then re-doctor. Never batch every Shape bet.
@@ -123,6 +123,8 @@ retain `projectIdentity.projectId`, then pass both `expectedRoot` and `expectedP
 `project` on every later MCP call. If identity is missing, mismatched, unverified, or the root is
 uncertain, do not consume MCP analysis: use the workspace-local CLI and report that MCP
 restart/retargeting is required. `ark://manifest` never satisfies this preflight.
+For an atomic write batch, call `ark_prepare_change` and treat the result as authoritative
+only when the `project` envelope is `matched`.
 
 ## Dual plane — layers + extras (mandatory, except /ark-runtime)
 
@@ -257,7 +259,7 @@ Status lights from doctor — not settings you choose. Rank residual honestly:
 5. **Concentrated edge?** — if one edge dominates A:
    **STOP — do not continue this skill as complete.** **STOP — concentrated edge:** rewrite `ark.config.json` **in this turn** with source evidence (do not freeze a wrong config or grind N freezes).
 6. **Worktree preferred** — discardable git worktree when possible.
-7. **Mechanical-safe (A only)** — kinds from `/ark-loop` table; one step, validate, rollback.
+7. **Mechanical-safe (A only)** — kinds from the mechanical-safe table; one step, validate, rollback.
 8. **Judgment (A)** — implement with full “así te lo re-soluciono” (use the deterministic `blueprint` / `judgmentBrief.blueprint` TypeScript skeleton when present for `FORBIDDEN_GLOBAL`, `CAPABILITY_VIOLATION`, `LAYER_IMPORT_VIOLATION`, `ARKORDER_*`, or `ARKRUN_DIRECT_NEW`); validate; rollback on fail.
 9. **Pattern bets (B)** — apply **one** extraction-card pilot this turn; leave the rest queued. Never weaken the gate to clear B.
 10. **Manifiesto** — loose business rules → Domain placement + `intentPrefixes` / intents; write config here if the path is still dishonest.

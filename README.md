@@ -91,7 +91,7 @@ is just documentation.
 
 ArkGate is not a web framework, ORM, or job runner. The npm package is `arkgate` — not affiliated with the separate Archgate CLI project.
 
-ArkRun is an optional experimental runtime. In-memory. Not Postgres. `@arkgate/runtime` is deprecated. ArkOrder does not replace import rules: layers can be green while the agent still rewrites the billing plan like a seat count.
+ArkRun is an optional experimental runtime. In-memory. Not Postgres. Use `arkgate/runtime`; the old `@arkgate/runtime` companion is retired. ArkOrder does not replace import rules: layers can be green while the agent still rewrites the billing plan like a seat count.
 
 ## What it is
 
@@ -293,7 +293,7 @@ for decoupling.
 **ArkRun** (`arkgate/runtime`, same npm package) is that runtime. Each
 `createStrictArkKernel()` call is a new instance — no process singleton. Data
 lives in memory and **dies on restart**. Fine for local. Not Postgres, not an
-outbox, not Temporal. `@arkgate/runtime` is deprecated.
+outbox, not Temporal. Use `arkgate/runtime`; the old `@arkgate/runtime` companion is retired.
 
 ### Dev inspector and observability dashboard
 

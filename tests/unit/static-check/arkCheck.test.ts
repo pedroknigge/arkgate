@@ -763,7 +763,7 @@ jobs:
 
     const result = runInstallAgentGates(root, ['--tools', 'claude']);
     expect(result.status).toBe(0);
-    expect(fs.existsSync(path.join(root, '.claude/skills/ark-fix/SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(root, '.claude/skills/ark-place/SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(root, '.cursor/commands'))).toBe(false);
     expect(fs.existsSync(path.join(root, '.codex'))).toBe(false);
   });
@@ -3101,8 +3101,8 @@ describe('ark-check --install-agent-gates instruction-tier tools', () => {
     expect(fs.existsSync(path.join(root, '.claude/settings.json'))).toBe(false);
     expect(fs.existsSync(path.join(root, '.cursor/rules/ark.mdc'))).toBe(false);
     // Rule-only tools get no /ark-* skill files (like kiro).
-    expect(fs.existsSync(path.join(root, '.roo/rules/ark-fix.md'))).toBe(false);
-    expect(fs.existsSync(path.join(root, '.continue/rules/ark-fix.md'))).toBe(false);
+    expect(fs.existsSync(path.join(root, '.roo/rules/ark-place.md'))).toBe(false);
+    expect(fs.existsSync(path.join(root, '.continue/rules/ark-place.md'))).toBe(false);
   });
 
   it('auto-detects instruction-tier tools from their config directories', () => {
@@ -3416,9 +3416,9 @@ describe('ark-check monorepo tsconfig resolution', () => {
     expect(output).toContain('requires every shared-catalog writer to use ArkGate 4.2.0+');
     expect(output).toContain('pre-4.2 --codex-home ignores this catalog');
     expect(output).toContain('Skip home write');
-    expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-fix', 'SKILL.md'))).toBe(true);
-    expect(fs.existsSync(path.join(codexHome, 'skills', 'ark-fix', 'SKILL.md'))).toBe(false);
-    expect(fs.existsSync(path.join(codexHome, 'prompts', 'ark-fix.md'))).toBe(false);
+    expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-place', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(codexHome, 'skills', 'ark-place', 'SKILL.md'))).toBe(false);
+    expect(fs.existsSync(path.join(codexHome, 'prompts', 'ark-place.md'))).toBe(false);
   });
 
   it('--tools codex writes a project-scoped MCP config and leaves $CODEX_HOME unchanged', () => {
@@ -3487,10 +3487,10 @@ describe('ark-check monorepo tsconfig resolution', () => {
       JSON.stringify({ include: ['src'], layers: [{ name: 'DomainModel', patterns: ['src/domain/**'] }], rules: [] })
     );
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-cxghome-'));
-    fs.mkdirSync(path.join(codexHome, 'skills', 'ark-fix'), { recursive: true });
+    fs.mkdirSync(path.join(codexHome, 'skills', 'ark-place'), { recursive: true });
     fs.writeFileSync(
-      path.join(codexHome, 'skills', 'ark-fix', 'SKILL.md'),
-      '---\nname: ark-fix\narkVersion: 1.0.0\n---\nbody\n'
+      path.join(codexHome, 'skills', 'ark-place', 'SKILL.md'),
+      '---\nname: ark-place\narkVersion: 1.0.0\n---\nbody\n'
     );
     const out = execFileSync(
       'node',

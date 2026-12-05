@@ -13,7 +13,7 @@ fixes and proposing the rest, always validated by `ark-check`.
 ## Prerequisites
 
 - Ark built or installed from this repository
-- An agent CLI (Claude, Cursor, Codex, Grok, …) for the `/ark-autopilot` and `/ark-loop` steps
+- An agent CLI (Claude, Cursor, Codex, Grok, …) for the `/ark-autopilot` and `/ark-autopilot` steps
 
 ## Steps
 
@@ -63,14 +63,14 @@ In your agent, run:
 ```
 
 It runs the whole flow (newbie tier): **explore first** (map + dual plan), hands off to
-`/ark-loop` for plan **A** `mechanical-safe` steps one at a time — **validating each with
+`/ark-autopilot` for plan **A** `mechanical-safe` steps one at a time — **validating each with
 `ark-check` and rolling back any regression** — proposes each A `judgment` and each B
 pattern/Shape bet for a yes/no, and reports what was auto-applied vs proposed vs deferred.
 Nothing lands until you review the diff. Empty A with open B is **not** “architecture healthy
 finished.”
 
-Expert entry: skip the autopilot and use the pieces — `ark init` / `/ark-contract` to shape the
-contract, `ark-check --plan` for the work, `/ark-fix` for targeted fixes, `ark-check
+Expert entry: skip the autopilot and use the pieces — `ark init` / `/ark-adopt` to shape the
+contract, `ark-check --plan` for the work, `/ark-autopilot` for targeted fixes, `ark-check
 --strict-config` as the gate. Same contract, same gates; same suggest/adapt/enforce modes.
 
 ### 4. It stays clean
@@ -89,7 +89,7 @@ npx ark-check --root . --config ark.config.json --strict-config
   governed% honesty).
 - **guided setup** (Phase G): `ark start` — no preset or skill name required; modes
   suggest / adapt / enforce.
-- **loop** (Phase H): `/ark-loop` — safe, reversible, validated apply.
+- **loop** (Phase H): `/ark-autopilot` — safe, reversible, validated apply.
 - **autopilot** (Phase I): `/ark-autopilot` — the whole thing, with newbie/expert entry styles.
 - **field honesty** (2.0): framework overlays + no false-green at 0% governed.
 

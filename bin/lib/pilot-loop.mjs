@@ -269,9 +269,9 @@ function extractionCardFromCandidate(candidate) {
     reDoctor: 'ark-check --doctor --json',
     rePlan: 'ark-check --plan --json',
     next: flatParent
-      ? '/ark-loop (one flat-parent suggestion) | re-doctor after the move'
+      ? '/ark-autopilot (one flat-parent suggestion) | re-doctor after the move'
       : reshape
-        ? '/ark-loop (one reshape pilot) | re-doctor after pilot'
+        ? '/ark-autopilot (one reshape pilot) | re-doctor after pilot'
         : '/ark-autopilot (one cluster / one B pilot) | re-doctor after pilot',
   };
 }

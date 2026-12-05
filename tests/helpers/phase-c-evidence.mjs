@@ -212,18 +212,17 @@ export function captureSessionContextHint(scratchDir) {
 }
 
 export function capturePhaseCDocs(scratchDir) {
-  const skillPath = path.join(REPO_ROOT, 'templates/skills/ark-architect.md');
+  const skillPath = path.join(REPO_ROOT, 'templates/skills/ark-adopt.md');
   const guidePath = path.join(REPO_ROOT, 'docs/agent-guide.md');
-  assertOk(fs.existsSync(skillPath), 'templates/skills/ark-architect.md missing');
+  assertOk(fs.existsSync(skillPath), 'templates/skills/ark-adopt.md missing');
 
   const grep = spawnSync(
     'grep',
-    ['-n', '-E', 'ark_recommend|ark-architect|New to Ark', guidePath, skillPath],
+    ['-n', '-E', 'ark_recommend|New to Ark', guidePath, skillPath],
     { encoding: 'utf8' }
   );
   const output = grep.stdout || '';
   assertOk(output.includes('ark_recommend'), 'phase-c-docs grep missing ark_recommend');
-  assertOk(output.includes('ark-architect'), 'phase-c-docs grep missing ark-architect');
 
   writeScratch(scratchDir, 'phase-c-docs.txt', output);
   return output;

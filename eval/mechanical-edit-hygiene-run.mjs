@@ -8,11 +8,7 @@ import ts from 'typescript';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
 const FIXTURE = path.join(HERE, 'mechanical-edit-hygiene', 'fixtures.v1.json');
-const EXPECTED_SKILLS = Object.freeze([
-  'templates/skills/ark-fix.md',
-  'templates/skills/ark-autopilot.md',
-  'templates/skills/ark-loop.md',
-]);
+const EXPECTED_SKILLS = Object.freeze(['templates/skills/ark-autopilot.md']);
 const EXPECTED_OUTCOMES = Object.freeze([
   'merge into the existing doc comment',
   'preserve the original typed `defineRoute<…>(opts, handler)` call',
@@ -107,7 +103,7 @@ function main() {
   const fixture = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   requireOutcome(fixture.schemaVersion === '1.0', 'unsupported fixture schema');
   requireOutcome(Array.isArray(fixture.cases) && fixture.cases.length === 3, 'fixture must retain exactly the three field defects');
-  requireOutcome(JSON.stringify(fixture.skillPaths) === JSON.stringify(EXPECTED_SKILLS), 'fixture must retain the three mechanical-edit skills');
+  requireOutcome(JSON.stringify(fixture.skillPaths) === JSON.stringify(EXPECTED_SKILLS), 'fixture must retain the mechanical-edit skill');
   requireOutcome(JSON.stringify(fixture.requiredSkillOutcomes) === JSON.stringify(EXPECTED_OUTCOMES), 'fixture must retain the four required outcomes');
   const cases = fixture.cases.map(validateCase);
   for (const relativePath of EXPECTED_SKILLS) {

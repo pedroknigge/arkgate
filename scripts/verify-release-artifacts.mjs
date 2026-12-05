@@ -41,11 +41,33 @@ function pack(name, policy, work) {
   const cwd = path.join(root, policy.path);
   const report = parseNpmPackReport(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work], cwd));
   const tarball = path.join(work, report.filename);
+  const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
   const errors = [];
   if (report.size > policy.maxPackedBytes) errors.push(`packed ${report.size} exceeds ${policy.maxPackedBytes}`);
   if (report.unpackedSize > policy.maxUnpackedBytes) errors.push(`unpacked ${report.unpackedSize} exceeds ${policy.maxUnpackedBytes}`);
   if (report.files.length > policy.maxFiles) errors.push(`files ${report.files.length} exceeds ${policy.maxFiles}`);
-  const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
+  const candidate = policy.measuredCandidate;
+  if (!candidate || typeof candidate.packedBytes !== 'number' || typeof candidate.unpackedBytes !== 'number' || typeof candidate.files !== 'number') {
+    errors.push('measuredCandidate must record packedBytes, unpackedBytes, and files');
+  } else {
+    if (candidate.version !== pkg.version) {
+      errors.push(`measuredCandidate.version ${candidate.version} is not the current package version ${pkg.version}`);
+    }
+    if (policy.maxPackedBytes < candidate.packedBytes) errors.push('maxPackedBytes is below the measured candidate');
+    if (policy.maxUnpackedBytes < candidate.unpackedBytes) errors.push('maxUnpackedBytes is below the measured candidate');
+    if (policy.maxFiles < candidate.files) errors.push('maxFiles is below the measured candidate');
+    const approved = Array.isArray(policy.approvals) && policy.approvals.some((approval) => approval && approval.version === pkg.version);
+    const headroom = 1.05;
+    if (policy.maxPackedBytes > Math.ceil(candidate.packedBytes * headroom) && !approved) {
+      errors.push(`maxPackedBytes exceeds 5% headroom over the candidate; record an approval for ${pkg.version}`);
+    }
+    if (policy.maxUnpackedBytes > Math.ceil(candidate.unpackedBytes * headroom) && !approved) {
+      errors.push(`maxUnpackedBytes exceeds 5% headroom over the candidate; record an approval for ${pkg.version}`);
+    }
+    if (policy.maxFiles > Math.ceil(candidate.files * headroom) && !approved) {
+      errors.push(`maxFiles exceeds 5% headroom over the candidate; record an approval for ${pkg.version}`);
+    }
+  }
   if (name === 'gate') {
     const readme = packedEntry(tarball, 'package/README.md');
     if (readme == null) errors.push('packed tarball missing package/README.md');
@@ -70,7 +92,6 @@ function pack(name, policy, work) {
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-release-artifacts-'));
 try {
   run('npm', ['run', 'build']);
-  run('npm', ['run', 'build:runtime']);
   output = prepareReleaseOutput(output, root);
   const results = Object.entries(budgets.packages).map(([name, policy]) => pack(name, policy, work));
   const report = { schemaVersion: 1, candidateSha: run('git', ['rev-parse', 'HEAD']).trim(), budgets: 'release/package-budgets.v1.json', results, ok: results.every((result) => result.errors.length === 0) };

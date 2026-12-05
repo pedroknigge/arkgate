@@ -31,9 +31,7 @@ function pack(cwd) {
 
 try {
   run('npm', ['run', 'build'], root);
-  run('npm', ['run', 'build:runtime'], root);
   const gateTarball = pack(root);
-  const runtimeTarball = pack(path.join(root, 'packages/runtime'));
 
   const gateInstall = path.join(temp, 'gate');
   fs.mkdirSync(gateInstall);
@@ -84,24 +82,7 @@ try {
   if (!fs.existsSync(path.join(gateInstall, 'node_modules/arkgate/dist/runtime/index.js'))) {
     throw new Error('arkgate tarball is missing the runtime subpath');
   }
-
-  const runtimeInstall = path.join(temp, 'runtime');
-  fs.mkdirSync(runtimeInstall);
-  run('npm', ['init', '-y'], runtimeInstall);
-  run(
-    'npm',
-    ['install', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', runtimeTarball],
-    runtimeInstall
-  );
-  const runtime = await import(
-    pathToFileURL(
-      path.join(runtimeInstall, 'node_modules/@arkgate/runtime/dist/index.js')
-    ).href
-  );
-  if (typeof runtime.createStrictArkKernel !== 'function') {
-    throw new Error('independent runtime install did not expose createStrictArkKernel');
-  }
-  console.log('✔ arkgate tarball is gate-root plus opt-in runtime/order subpaths; deprecated companion still installs.');
+  console.log('✔ arkgate tarball is gate-root plus opt-in runtime/order subpaths; no separate companion.');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

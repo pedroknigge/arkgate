@@ -22,8 +22,8 @@ function tempRoot(prefix: string) {
 
 describe('agent home catalogs (Claude / Grok)', () => {
   it('planSkillInstall home scope never downgrades a newer stamp', () => {
-    const newer = '---\nname: ark-fix\narkVersion: 4.6.0\n---\n# newer\n';
-    const older = '---\nname: ark-fix\narkVersion: 4.5.0\n---\n# older body\n';
+    const newer = '---\nname: ark-place\narkVersion: 4.6.0\n---\n# newer\n';
+    const older = '---\nname: ark-place\narkVersion: 4.5.0\n---\n# older body\n';
     const plan = planSkillInstall({
       existingContent: newer,
       targetContent: older,
@@ -66,11 +66,11 @@ describe('agent home catalogs (Claude / Grok)', () => {
     const root = tempRoot('ark-stale-home-proj-');
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# x\n');
     const claudeHome = tempRoot('ark-stale-claude-');
-    const skillDir = path.join(claudeHome, 'skills', 'ark-fix');
+    const skillDir = path.join(claudeHome, 'skills', 'ark-place');
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillDir, 'SKILL.md'),
-      '---\nname: ark-fix\narkVersion: 2.6.1\n---\n# ancient body that will not match the template\n'
+      '---\nname: ark-place\narkVersion: 2.6.1\n---\n# ancient body that will not match the template\n'
     );
     const gaps = detectAgentHomeGaps(root, {
       ...process.env,
@@ -144,11 +144,11 @@ describe('agent home catalogs (Claude / Grok)', () => {
     const root = tempRoot('ark-stale-agy-proj-');
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# x\n');
     const agyHome = tempRoot('ark-stale-agy-');
-    const skillDir = path.join(agyHome, 'skills', 'ark-fix');
+    const skillDir = path.join(agyHome, 'skills', 'ark-place');
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillDir, 'SKILL.md'),
-      '---\nname: ark-fix\narkVersion: 2.6.1\n---\n# ancient body that will not match the template\n'
+      '---\nname: ark-place\narkVersion: 2.6.1\n---\n# ancient body that will not match the template\n'
     );
     const gaps = detectAgentHomeGaps(root, {
       ...process.env,

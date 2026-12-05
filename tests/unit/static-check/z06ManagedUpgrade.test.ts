@@ -283,9 +283,9 @@ describe('Z06 managed-content upgrade', () => {
     expect(gaps.some((gap) => gap.tool === 'claude' && gap.stale > 0)).toBe(false);
   });
 
-  it('metadata-refreshes unchanged redirect-stub stamps to the installed package version', () => {
+  it('metadata-refreshes unchanged first-class stamps to the installed package version', () => {
     const root = fixture();
-    const stubs = ['ark-architect', 'ark-contract', 'ark-fix', 'ark-loop', 'ark-think'] as const;
+    const stubs = ['ark-place', 'ark-autopilot', 'ark-explore'] as const;
     const packageVersion = JSON.parse(fs.readFileSync('package.json', 'utf8')).version as string;
     const bodies = new Map<string, string>();
     for (const name of stubs) {

@@ -97,12 +97,11 @@ describe('docs truth', () => {
     expect(config).toContain('`CONFIG_CHILD_SLICE_EXTENDS`');
   });
 
-  it('the deprecated companion points at arkgate/runtime', () => {
-    const runtime = JSON.parse(read('packages/runtime/package.json'));
-    expect(runtime.description).toMatch(/^DEPRECATED/);
-    expect(runtime.description).toContain('"arkgate/runtime"');
-    expect(runtime.description).toContain('"arkgate/nestjs"');
-    expect(read('packages/runtime/README.md')).toContain("from 'arkgate/runtime'");
-    expect(read('CONTRIBUTING.md')).toContain("npm deprecate '@arkgate/runtime@*'");
+  it('the retired companion points at arkgate/runtime', () => {
+    expect(fs.existsSync('packages/runtime')).toBe(false);
+    expect(fs.existsSync('.github/workflows/publish-runtime.yml')).toBe(false);
+    expect(read('docs/package-surface.md')).toContain('arkgate/runtime');
+    expect(read('docs/package-surface.md')).toMatch(/retired|deprecated/i);
+    expect(read('CONTRIBUTING.md')).toContain('arkgate/runtime');
   });
 });

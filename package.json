@@ -147,7 +147,6 @@
   ],
   "scripts": {
     "build": "node scripts/clean-gate-dist.mjs && tsup",
-    "build:runtime": "tsup --config packages/runtime/tsup.config.ts",
     "dev": "tsup --watch",
     "test": "vitest",
     "test:run": "vitest run",

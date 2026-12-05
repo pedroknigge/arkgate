@@ -52,11 +52,11 @@ function runInstall(root: string, codexHome: string, extra: string[] = []) {
   );
 }
 
-function homeSkill(codexHome: string, name = 'ark-fix') {
+function homeSkill(codexHome: string, name = 'ark-place') {
   return path.join(codexHome, 'skills', name, 'SKILL.md');
 }
 
-function repoSkill(root: string, name = 'ark-fix') {
+function repoSkill(root: string, name = 'ark-place') {
   return path.join(root, '.agents', 'skills', name, 'SKILL.md');
 }
 
@@ -173,7 +173,7 @@ describe('multi-repo skill installation', () => {
     const templates = Object.fromEntries(skillTemplates());
     const file = homeSkill(codexHome);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const future = stampSkill(`${templates['ark-fix']}\n# future home capability\n`, '99.0.0');
+    const future = stampSkill(`${templates['ark-place']}\n# future home capability\n`, '99.0.0');
     fs.writeFileSync(file, future);
 
     const result = runInstall(root, codexHome, ['--force']);
@@ -187,7 +187,7 @@ describe('multi-repo skill installation', () => {
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-multi-custom-home-'));
     const file = homeSkill(codexHome);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const custom = `---\nname: ark-fix\narkVersion: ${PACKAGE_VERSION}\n---\ncustom operator workflow\n`;
+    const custom = `---\nname: ark-place\narkVersion: ${PACKAGE_VERSION}\n---\ncustom operator workflow\n`;
     fs.writeFileSync(file, custom);
 
     const result = runInstall(root, codexHome);

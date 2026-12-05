@@ -56,8 +56,8 @@ order leftover mess.
   plan, not seat counts).
 
 The skill *set* must cover Layers + ArkRules + ArkRun + ArkOrder and say when /
-not when / handoff. First-class `/ark-order`; leftover `/ark-*` names are
-one-release stubs. ACS05 freeze was opened for that door
+not when / handoff. First-class `/ark-order`; the old redirect names are
+retired. ACS05 freeze was opened for that door
 ([ADR 0036](adr/0036-skill-catalog-product-capacity.md)); Domain `ARK_SKILL_NAMES`
 still closes the list. See [agent guide — skills](agent-guide.md#install-skills-ark-and-ecosystem).
 Skills never enforce. ξ / Haken stay below the fold.
@@ -207,7 +207,7 @@ a product PR — that is an owner `--contract-session` (config change).
 - Emoji rain, crush-it, fake amigo, “you don’t need to understand”
 - Auto-fix-everything / magic codemod
 - Suggest / Adapt / Enforce as settings you pick — they are lights (Setup / In progress / Ready)
-- Skill-shopping leftover shortcut names as onboarding
+- Skill-shopping retired shortcut names as onboarding
 - “Healthy / done” while leftover design work remains
 - “MCP is active” because a file exists
 - Package AI decided pass/fail
@@ -230,8 +230,8 @@ npx arkgate start → start --apply → arkgate-check
 ```
 
 Five commands, not a menu exam: adopt · place · autopilot · explore · upgrade.
-First-class extras: runtime (ArkRun) · **order** (ArkOrder). Other `/ark-*` names
-are one-release shortcuts. Invoking a command **is** the approval. CLI checks; it
+First-class extras: runtime (ArkRun) · **order** (ArkOrder). The old redirect
+names are retired. Invoking a command **is** the approval. CLI checks; it
 does not silently rewrite.
 
 ---

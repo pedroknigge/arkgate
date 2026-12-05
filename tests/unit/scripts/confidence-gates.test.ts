@@ -192,9 +192,6 @@ describe('confidence gate wiring', () => {
     const localPublish = releaseScript.indexOf('publishPackage({ label:');
     expect(localConfidence).toBeGreaterThanOrEqual(0);
     expect(localPublish).toBeGreaterThan(localConfidence);
-    expect(releaseScript.indexOf("run('npm', ['run', 'build:runtime']")).toBeGreaterThan(
-      localConfidence
-    );
 
     expect(publishWorkflow).toContain('npm run release:npm');
     expect(publishWorkflow).not.toMatch(/npm publish --access public --provenance/);
