@@ -89,6 +89,7 @@ if (!dry && gatePublished) {
 run('npm', ['run', 'typecheck']);
 run('npm', ['run', 'test:confidence']);
 run('npm', ['run', 'security:audit']);
+run('npm', ['run', 'security:audit:all']);
 run('npm', ['run', 'check:architecture']);
 const releaseArtifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'arkgate-release-'));
 try {
