@@ -255,4 +255,3 @@ export function resolveIncludeRoots(root) {
   }
   return [...merged].filter((entry) => !isNonProductRelativePath(entry));
 }
-

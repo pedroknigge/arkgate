@@ -890,4 +890,3 @@ describe('ark-check forbiddenGlobals', () => {
     expect(runArkCheck(root, ['--baseline']).ok).toBe(true);
   });
 });
-

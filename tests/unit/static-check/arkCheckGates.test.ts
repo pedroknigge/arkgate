@@ -814,4 +814,3 @@ describe('ark-check --install-agent-gates instruction-tier tools', () => {
     expect(fs.existsSync(path.join(root, RULE_FILES.copilot))).toBe(false);
   });
 });
-

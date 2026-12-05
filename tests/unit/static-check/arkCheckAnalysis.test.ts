@@ -643,4 +643,3 @@ describe('ark-check violation diagnosis', () => {
     expect(fs.existsSync(path.join(root, '.ark-baseline.json'))).toBe(true);
   });
 });
-

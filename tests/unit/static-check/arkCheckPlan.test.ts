@@ -692,4 +692,3 @@ describe('ark-check overlapping-glob layer resolution', () => {
     );
   });
 });
-
