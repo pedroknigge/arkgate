@@ -203,14 +203,13 @@ describe('confidence gate wiring', () => {
 
   it('packed matrix gates fail closed unless run_packed is explicit false', () => {
     const ci = read('.github/workflows/ci.yml');
-    // Three gates: ts-compat, gallery, managed-upgrade — each must require profile success
-    // and treat only run_packed=false as intentional skip (not empty/unset).
-    const intentionalSkip = (ci.match(/RUN_PACKED" = "false"/g) ?? []).length;
-    const missingInvalid = (ci.match(/run_packed missing\/invalid/g) ?? []).length;
-    const profileRequired = (ci.match(/ci-profile did not succeed/g) ?? []).length;
-    expect(intentionalSkip).toBeGreaterThanOrEqual(3);
-    expect(missingInvalid).toBeGreaterThanOrEqual(3);
-    expect(profileRequired).toBeGreaterThanOrEqual(3);
+    const action = read('.github/actions/require-scheduled/action.yml');
+    // One shared action owns the fail-closed logic; every packed matrix gate uses it.
+    expect(action).toContain('SCHEDULED" = "false"');
+    expect(action).toContain('missing/invalid schedule flag');
+    expect(action).toContain('ci-profile did not succeed');
+    const gates = (ci.match(/uses: \.\/\.github\/actions\/require-scheduled/g) ?? []).length;
+    expect(gates).toBeGreaterThanOrEqual(4);
   });
 
   it('every docs_only skip gate also requires hygiene skip (paired light tiers)', () => {

@@ -377,9 +377,8 @@ jobs:
 
   # Required status check name: "build" (branch protection). Always runs.
   # Needs every test shard, then runs the static/surface gates.
-  # Full matrix / main: coverage floor (npm run test:coverage).
+  # Full matrix / main: merge the shard blobs and enforce the coverage floors once.
   # PR slim / docs-only / hygiene: shards only. Mutation stays on the release path.
-  # and every npm publish path (scripts/release-npm.mjs, publish-npm.yml).
   build:
     needs: [ci-profile, test-suite]
     if: ${{ always() }}
