@@ -14,7 +14,7 @@ Call tool **`ark_recommend`** — same JSON as `--recommend --json`.
 
 ## Skill
 
-Run **`/ark-adopt`** on a greenfield or early-adoption repo (leftover `/ark-adopt` is a shortcut).
+Run **`/ark-adopt`** on a greenfield or early-adoption repo (the old `/ark-architect` name is retired).
 
 ## What to read in the output
 

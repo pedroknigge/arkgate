@@ -3,7 +3,7 @@
   "id": "acs07-placement-ab",
   "description": "Maintainer A/B: agent placement with Ark gates+skills available vs without. Dry mode is CI-safe (no live LLM). Not a product score.",
   "notAProductScore": true,
-  "skillsExpectedOnWithGates": ["ark-place", "ark-architect"],
+  "skillsExpectedOnWithGates": ["ark-place", "ark-adopt"],
   "tasks": [
     {
       "id": "domain-port-not-db",

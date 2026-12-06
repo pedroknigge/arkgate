@@ -580,7 +580,7 @@ describe('P0–P5 First-Principles Architectural Improvements — End-to-End QA'
       const repoRoot = path.resolve(__dirname, '../../..');
       const rootTsup = fs.readFileSync(path.join(repoRoot, 'tsup.config.ts'), 'utf8');
       expect(rootTsup).toContain('treeshake: true');
-      expect(rootTsup).toContain("'./runtime/index.ts'");
+      expect(rootTsup).toContain("'runtime/index': 'src/runtime/index.ts'");
 
       const distIndexEsm = path.join(repoRoot, 'dist/index.js');
       const distIndexCjs = path.join(repoRoot, 'dist/index.cjs');

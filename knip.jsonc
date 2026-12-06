@@ -24,9 +24,8 @@
     "tests/**/*.{ts,mjs}",
     "*.{ts,mjs}"
   ],
-  // `project` leaves out examples/ (gallery starters with their own manifests), templates/
-  // (assets copied into consumer repos, never imported here) and packages/runtime (the
-  // deprecated @arkgate/runtime companion, built from src/ by its own tsup config).
+  // `project` leaves out examples/ (gallery starters with their own manifests) and
+  // templates/ (assets copied into consumer repos, never imported here).
   // tests/fixtures holds dogfood sample trees the suite analyses as data; vitest excludes
   // them, but the vitest plugin's include glob would still pick up their *.test.ts.
   "ignore": ["tests/fixtures/**"],

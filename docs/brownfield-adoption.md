@@ -107,7 +107,7 @@ structure candidate is under contract when its layer declares a rule on the sugg
 **sensor** (the rule id is yours to name); an invariant candidate by its id. Frozen counts the
 ArkRules-plane keys (`ARKRULE_*` / `INVARIANT_*`) in `.ark-baseline.json`. `--doctor` shows the
 same counts as `rulesMigration` (JSON and human line), and the MCP payload matches the CLI. Route
-extraction through `/ark-autopilot` or `/ark-autopilot` (one pilot card at a time) and declaration
+extraction through `/ark-autopilot` (one pilot card at a time) and declaration
 through `/ark-adopt` editing `arkrules/<Layer>.json` (ADR 0015 — no new skill names).
 Report residual as **`[Layer]`** (import edges / baseline) vs **`[ArkRules]`** (inventory /
 structure / invariants). Case study shape:
@@ -221,7 +221,7 @@ Do not:
   - big-bang the whole monorepo
 Success: <falsifiable signal, e.g. 0 routes import @prisma/client>
 Kill-switch: <when to stop, e.g. if 2 PRs still confuse ownership → stop layer add>
-Next: /ark-autopilot (one cluster) | /ark-autopilot (user ok on B) | /ark-explore shape-focus
+Next: /ark-autopilot (one cluster or user-approved plan B) | /ark-explore shape-focus
 ```
 
 CLI sensors:

@@ -1,5 +1,12 @@
 import { defineConfig } from 'vitest/config';
 
+/**
+ * A single shard has partial coverage by design. The CI shard jobs collect
+ * coverage for the merge step, but must not enforce the global/per-file floors;
+ * only the merged run does.
+ */
+const coverageShard = process.env.ARK_COVERAGE_SHARD === '1';
+
 export default defineConfig({
   test: {
     globals: true,
@@ -50,7 +57,7 @@ export default defineConfig({
         'bin/ark-mcp-runtime.mjs',
         'bin/ark.mjs',
       ],
-      thresholds: {
+      thresholds: coverageShard ? {} : {
         // 4.1.0 field gap (start gate, monorepo walk-up, type-edge honesty, packageInstalled):
         // measured clean candidate ~79.95% statements/lines, ~82.3% branches, ~77.0% functions.
         // Recalibrate floors with modest headroom under measured (same honesty as 4.0.x).

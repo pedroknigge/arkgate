@@ -359,6 +359,8 @@ jobs:
       - name: Vitest shard ${{ matrix.shard }}/8
         env:
           FULL_MATRIX: ${{ needs.ci-profile.outputs.full_matrix }}
+          # Shards collect coverage for the merge; only the merged run enforces floors.
+          ARK_COVERAGE_SHARD: '1'
         run: |
           set -euo pipefail
           args=(run --shard=${{ matrix.shard }}/8 --reporter=dot --reporter=blob)

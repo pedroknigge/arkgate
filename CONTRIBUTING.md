@@ -160,6 +160,10 @@ Boring path. No extra labels. No extra notes file.
 regenerates the release-truth blocks, and it refuses a missing block or
 `Status:` line.
 
+**Budget:** after the version bump, run `npm run build && npm run budget:update`.
+It records the real pack. If the ceiling must rise, it refuses unless you re-run
+with `--approve "<reason>"`. Commit the budget file with the release.
+
 **Must write:** a [CHANGELOG.md](CHANGELOG.md) line for the version.
 
 Packed front doors (`README.md`, `docs/README.md`) and this version's

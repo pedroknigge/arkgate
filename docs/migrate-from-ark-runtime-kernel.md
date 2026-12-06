@@ -159,8 +159,8 @@ instance; no process-wide singleton). Static CLI/MCP enforcement remains the sup
 + import ark from 'arkgate/eslint';
 ```
 
-From **4.8.0**, install `arkgate` and import `arkgate/runtime`. `@arkgate/runtime` is retired:
-deprecated. The `arkgate/eslint` migration is available now.
+From **4.8.0**, install `arkgate` and import `arkgate/runtime`. `@arkgate/runtime` is retired.
+The `arkgate/eslint` migration is available now.
 
 ### ArkGate 4 / AR04 — root runtime forwarders removed
 

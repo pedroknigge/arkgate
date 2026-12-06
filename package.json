@@ -201,6 +201,7 @@
     "test:z07:pr": "node scripts/z07-feedback-run.mjs --mode pr",
     "test:z07:nonmutation": "node scripts/z07-feedback-run.mjs --mode full",
     "check:module-budgets": "node scripts/check-module-budgets.mjs",
+    "budget:update": "node scripts/update-package-budget.mjs",
     "check:package-files": "node scripts/verify-package-files.mjs",
     "check:release-artifacts": "node scripts/verify-release-artifacts.mjs",
     "generate:release-truth": "node scripts/generate-release-truth.mjs",

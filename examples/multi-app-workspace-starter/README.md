@@ -28,7 +28,7 @@ packages/
 ## Three rules for your AI agent
 
 1. **Apps do not import another app's internal folders.** Share via `packages/`.
-2. **Classify every new top-level directory** with `/ark-contract` before codegen spreads files.
+2. **Classify every new top-level directory** with `/ark-adopt` before codegen spreads files.
 3. **Do not weaken `ark.config.json` to pass.** Extend `include` and layer patterns instead.
 
 ## Optional ArkRules (4.0)

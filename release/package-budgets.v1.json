@@ -3,16 +3,25 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1637380,
-      "maxUnpackedBytes": 5755316,
+      "maxPackedBytes": 1637409,
+      "maxUnpackedBytes": 5755682,
       "maxFiles": 325,
       "measuredCandidate": {
         "version": "4.9.7",
-        "packedBytes": 1559409,
-        "unpackedBytes": 5481253,
+        "packedBytes": 1559437,
+        "unpackedBytes": 5481601,
         "files": 309
       },
-      "approvals": []
+      "approvals": [
+        {
+          "version": "4.9.7",
+          "reason": "2026-12 audit: runtime/skill retirement docs and workspace split",
+          "owner": "maintainer",
+          "packedBytes": 1559437,
+          "unpackedBytes": 5481601,
+          "files": 309
+        }
+      ]
     }
   }
 }

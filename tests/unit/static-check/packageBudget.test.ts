@@ -26,6 +26,14 @@ describe('package budget is a current, real ratchet', () => {
     expect(gate.measuredCandidate.files).toBeGreaterThan(0);
   });
 
+  it('has a documented update path that refuses a silent ceiling raise', () => {
+    const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+    expect(pkg.scripts['budget:update']).toBe('node scripts/update-package-budget.mjs');
+    const script = fs.readFileSync('scripts/update-package-budget.mjs', 'utf8');
+    expect(script).toContain('--approve');
+    expect(script).toContain('Refusing a silent ceiling raise');
+  });
+
   it('keeps the ceiling at or above the candidate and within 5% unless approved', () => {
     const approved = gate.approvals.some((approval) => approval.version === version);
     expect(gate.maxPackedBytes).toBeGreaterThanOrEqual(gate.measuredCandidate.packedBytes);

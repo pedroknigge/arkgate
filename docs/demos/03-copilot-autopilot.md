@@ -13,7 +13,7 @@ fixes and proposing the rest, always validated by `ark-check`.
 ## Prerequisites
 
 - Ark built or installed from this repository
-- An agent CLI (Claude, Cursor, Codex, Grok, …) for the `/ark-autopilot` and `/ark-autopilot` steps
+- An agent CLI (Claude, Cursor, Codex, Grok, …) for the `/ark-autopilot` steps
 
 ## Steps
 

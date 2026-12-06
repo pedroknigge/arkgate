@@ -59,13 +59,13 @@ function pack(name, policy, work) {
     const approved = Array.isArray(policy.approvals) && policy.approvals.some((approval) => approval && approval.version === pkg.version);
     const headroom = 1.05;
     if (policy.maxPackedBytes > Math.ceil(candidate.packedBytes * headroom) && !approved) {
-      errors.push(`maxPackedBytes exceeds 5% headroom over the candidate; record an approval for ${pkg.version}`);
+      errors.push(`maxPackedBytes exceeds 5% headroom over the candidate; run npm run budget:update -- --approve "<reason>" for ${pkg.version}`);
     }
     if (policy.maxUnpackedBytes > Math.ceil(candidate.unpackedBytes * headroom) && !approved) {
-      errors.push(`maxUnpackedBytes exceeds 5% headroom over the candidate; record an approval for ${pkg.version}`);
+      errors.push(`maxUnpackedBytes exceeds 5% headroom over the candidate; run npm run budget:update -- --approve "<reason>" for ${pkg.version}`);
     }
     if (policy.maxFiles > Math.ceil(candidate.files * headroom) && !approved) {
-      errors.push(`maxFiles exceeds 5% headroom over the candidate; record an approval for ${pkg.version}`);
+      errors.push(`maxFiles exceeds 5% headroom over the candidate; run npm run budget:update -- --approve "<reason>" for ${pkg.version}`);
     }
   }
   if (name === 'gate') {

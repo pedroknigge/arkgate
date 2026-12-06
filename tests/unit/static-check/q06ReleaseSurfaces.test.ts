@@ -28,11 +28,6 @@ function read(rel: string) {
   return fs.readFileSync(path.join(REPO, rel), 'utf8');
 }
 
-/** npm CHANGELOG (4.6.x) plus maintainer archive (pre-4.6). */
-function changelogText() {
-  return `${read('CHANGELOG.md')}\n${read('docs/archive/CHANGELOG-pre-4.6.md')}`;
-}
-
 /** Headings are `## X.Y.Z — …`. Bare `indexOf('## 4.8.1')` matches `## 4.8.10`. */
 function changelogHeading(changelog: string, target: string): number {
   return changelog.indexOf(`## ${target} —`);

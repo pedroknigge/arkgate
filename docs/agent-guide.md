@@ -251,7 +251,7 @@ npx ark-check --install-agent-gates --skills-only --force      # Ark expert pack
 npx skills add ./node_modules/arkgate/templates/agent-skills   # ecosystem
 ```
 
-First-class names: `ark-adopt`, `ark-autopilot`, `ark-coverage`, `ark-explain`, `ark-explore`, `ark-order`, `ark-place`, `ark-runtime`, `ark-upgrade`. The old redirect names (`ark-adopt`, `ark-adopt`, `ark-autopilot`, `ark-autopilot`, `ark-explore`) are retired. Root API: `ARK_SKILL_NAMES` / `ARK_FIRST_CLASS_SKILL_NAMES` / `validateAgentSkillsPackage`.
+First-class names: `ark-adopt`, `ark-autopilot`, `ark-coverage`, `ark-explain`, `ark-explore`, `ark-order`, `ark-place`, `ark-runtime`, `ark-upgrade`. The old redirect names (`ark-architect`, `ark-contract`, `ark-fix`, `ark-loop`, `ark-think`) are retired. Root API: `ARK_SKILL_NAMES` / `ARK_FIRST_CLASS_SKILL_NAMES` / `validateAgentSkillsPackage`.
 
 ## ArkRun kernel: contract discovery
 
