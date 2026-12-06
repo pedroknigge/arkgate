@@ -376,6 +376,8 @@ jobs:
           name: vitest-blob-${{ matrix.shard }}
           path: .vitest-reports
           if-no-files-found: error
+          # `.vitest-reports` is a dot directory; upload-artifact skips hidden files by default.
+          include-hidden-files: true
 
   # Required status check name: "build" (branch protection). Always runs.
   # Needs every test shard, then runs the static/surface gates.
