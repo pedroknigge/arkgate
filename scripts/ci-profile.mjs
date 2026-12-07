@@ -153,12 +153,12 @@ const LAW_COMPANION = /^docs\/(adr|decisions)\//;
 const LAW_ACK = 'docs/adr/policy-ack.json';
 
 /** @param {string} f */
-export function isLawPath(f) {
+function isLawPath(f) {
   return LAW_PATH.test(f);
 }
 
 /** @param {string} f */
-export function isLawCompanionPath(f) {
+function isLawCompanionPath(f) {
   return LAW_COMPANION.test(f) || f === LAW_ACK;
 }
 
@@ -167,7 +167,7 @@ export function isLawCompanionPath(f) {
  * Product code in the same PR keeps the normal architecture gate.
  * @param {string[]} changed
  */
-export function isLawOnlyChange(changed) {
+function isLawOnlyChange(changed) {
   return (
     changed.length > 0 &&
     changed.some((f) => isLawPath(f)) &&
