@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "1.0",
+  "basePolicyHash": "fnv1a-e951cddd",
+  "candidatePolicyHash": "fnv1a-2201c5e2",
+  "findingIds": ["weakening:$.layers[DomainModel].patterns:removed"],
+  "reason": "Retire three generated patterns that match no included file; ADR 0040 records the decision.",
+  "adrPath": "docs/adr/0040-retire-dead-generated-patterns.md"
+}
