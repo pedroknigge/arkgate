@@ -370,3 +370,47 @@ describe('decideCiProfile', () => {
     expect(profile.run_packed).toBe(false);
   });
 });
+
+describe('law-only contract sessions', () => {
+  const base = {
+    eventName: 'pull_request',
+    refName: 'law/dead-patterns',
+    headRef: 'law/dead-patterns',
+    labels: [],
+  };
+
+  it('marks a law change plus its ADR note and ack as law-only', () => {
+    const profile = decideCiProfile({
+      ...base,
+      changed: [
+        'ark.config.json',
+        'docs/adr/0040-retire-dead-generated-patterns.md',
+        'docs/adr/README.md',
+        'docs/adr/policy-ack.json',
+      ],
+    });
+    expect(profile.law_only).toBe(true);
+    expect(profile.profile).toBe('code');
+  });
+
+  it('marks an ArkRules change plus ack as law-only', () => {
+    const profile = decideCiProfile({
+      ...base,
+      changed: ['arkrules/Domain.json', 'docs/adr/policy-ack.json'],
+    });
+    expect(profile.law_only).toBe(true);
+  });
+
+  it('never marks a mixed law + product PR as law-only', () => {
+    const profile = decideCiProfile({
+      ...base,
+      changed: ['ark.config.json', 'src/gate.ts'],
+    });
+    expect(profile.law_only).toBe(false);
+  });
+
+  it('does not mark docs-only or empty changes as law-only', () => {
+    expect(decideCiProfile({ ...base, changed: ['docs/README.md'] }).law_only).toBe(false);
+    expect(decideCiProfile({ ...base, changed: [] }).law_only).toBe(false);
+  });
+});
