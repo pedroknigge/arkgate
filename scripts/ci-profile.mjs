@@ -146,6 +146,35 @@ export function isPerfPath(f) {
   );
 }
 
+/** Constitutional files: changing them is a law change, not a product change. */
+const LAW_PATH = /^(ark\.config\.json|\.ark-baseline\.json|arkrules\/[^/]+\.json)$/;
+/** A law-only PR may carry its decision note, ADR index, and hash-bound ack. */
+const LAW_COMPANION = /^docs\/(adr|decisions)\//;
+const LAW_ACK = 'docs/adr/policy-ack.json';
+
+/** @param {string} f */
+export function isLawPath(f) {
+  return LAW_PATH.test(f);
+}
+
+/** @param {string} f */
+export function isLawCompanionPath(f) {
+  return LAW_COMPANION.test(f) || f === LAW_ACK;
+}
+
+/**
+ * True when the change set is a law change plus its decision note and ack only.
+ * Product code in the same PR keeps the normal architecture gate.
+ * @param {string[]} changed
+ */
+export function isLawOnlyChange(changed) {
+  return (
+    changed.length > 0 &&
+    changed.some((f) => isLawPath(f)) &&
+    changed.every((f) => isLawPath(f) || isLawCompanionPath(f))
+  );
+}
+
 /**
  * @param {{
  *   eventName: string;
@@ -169,6 +198,7 @@ export function decideCiProfile(input) {
   if (labels.includes('full-matrix')) fullMatrix = true;
 
   const branch = headRef || refName;
+  const lawOnly = isLawOnlyChange(changed);
 
   let code = false;
   let docsSeen = false;
@@ -237,6 +267,7 @@ export function decideCiProfile(input) {
     code,
     docs_only: docsOnly,
     hygiene,
+    law_only: lawOnly,
     profile,
     run_perf: perf,
     run_packed: runPacked,
