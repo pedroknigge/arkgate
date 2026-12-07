@@ -9,7 +9,7 @@
     "Informational maintainer A/B only — never a package trust score or release blocker.",
     "Dry mode verifies fixture pairs with real ark-check and skills-presence markers.",
     "Live mode (optional, offline) may use an external agent; absent API keys must not fail CI.",
-    "withGates arm: ark.config contract + Agent Skills markers (ark-place, ark-architect).",
+    "withGates arm: ark.config contract + Agent Skills markers (ark-place, ark-adopt).",
     "withoutGates arm: same contract shape for measurement, but wrong placement and no skills."
   ],
   "resultsPath": {

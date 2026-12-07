@@ -15,7 +15,6 @@ const ROOT = process.cwd();
 const SKIP_BUILD = process.env.ARK_TEST_SKIP_BUILD === '1';
 
 let rootReady = false;
-let runtimeReady = false;
 
 function newestMtime(target: string): number {
   const stat = fs.statSync(target);
@@ -49,7 +48,7 @@ function build(script: string): void {
   });
 }
 
-export function ensureBuiltDist({ runtime = false }: { runtime?: boolean } = {}): void {
+export function ensureBuiltDist(): void {
   if (!rootReady) {
     if (
       isStale(path.join(ROOT, 'dist/index.js'), [
@@ -63,27 +62,8 @@ export function ensureBuiltDist({ runtime = false }: { runtime?: boolean } = {})
     }
     rootReady = true;
   }
-  if (runtime && !runtimeReady) {
-    if (
-      isStale(path.join(ROOT, 'packages/runtime/dist/index.js'), [
-        path.join(ROOT, 'src/runtime'),
-        path.join(ROOT, 'src/nestjs'),
-        path.join(ROOT, 'packages/runtime/tsup.config.ts'),
-        path.join(ROOT, 'tsconfig.json'),
-      ])
-    ) {
-      build('build:runtime');
-    }
-    runtimeReady = true;
-  }
-
-  const required = [
-    path.join(ROOT, 'dist/index.js'),
-    ...(runtime ? [path.join(ROOT, 'packages/runtime/dist/index.js')] : []),
-  ];
-  for (const file of required) {
-    if (!fs.existsSync(file)) {
-      throw new Error(`missing ${path.relative(ROOT, file)} after test build`);
-    }
+  const required = path.join(ROOT, 'dist/index.js');
+  if (!fs.existsSync(required)) {
+    throw new Error(`missing ${path.relative(ROOT, required)} after test build`);
   }
 }

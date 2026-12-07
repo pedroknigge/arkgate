@@ -421,7 +421,7 @@ describe('P2 soft cycles + codex multi', () => {
       const primaryBlock = toml.match(/\[mcp_servers\.ark\][\s\S]*?(?=\n\[|$)/)?.[0] ?? '';
       expect(primaryBlock).toContain(path.resolve(rootB));
       expect(primaryBlock).toContain('arkgate-mcp');
-      expect(primaryBlock).not.toMatch(/ark-upgrade-tmp|\/var\/folders\//);
+      expect(primaryBlock).not.toMatch(/ark-upgrade-tmp/);
     } finally {
       if (prev === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = prev;

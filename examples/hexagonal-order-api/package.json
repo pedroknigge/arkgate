@@ -9,8 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "arkgate": "file:../..",
-    "@arkgate/runtime": "file:../../packages/runtime"
+    "arkgate": "file:../.."
   },
   "devDependencies": {
     "tsx": "^4.19.0",

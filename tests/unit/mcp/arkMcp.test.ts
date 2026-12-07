@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { withDistLock } from '../../helpers/distLock';
 import { ensureBuiltDist } from '../../helpers/ensureDist';
+import { prepareMcpRuntimeCopy } from '../../helpers/mcpRuntime';
 
 const root = process.cwd();
 let mcpRuntimeDir: string | undefined;
@@ -17,9 +18,7 @@ function prepareMcpRuntime() {
   // `npm pack` test can't clobber dist/ mid-copy.
   ensureBuiltDist();
   withDistLock(() => {
-    mcpRuntimeDir = fs.mkdtempSync(path.join(root, '.ark-mcp-runtime-'));
-    fs.cpSync(path.join(root, 'bin'), path.join(mcpRuntimeDir, 'bin'), { recursive: true });
-    fs.cpSync(path.join(root, 'dist'), path.join(mcpRuntimeDir, 'dist'), { recursive: true });
+    mcpRuntimeDir = prepareMcpRuntimeCopy(root);
   });
   mcpBin = path.join(mcpRuntimeDir!, 'bin', 'ark-mcp.mjs');
 }

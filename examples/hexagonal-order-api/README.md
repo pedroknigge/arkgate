@@ -3,9 +3,8 @@
 A runnable order API you can break on purpose. Layers stop a bad import. The same
 check fails the pull request.
 
-This is a teaching demo, not a starter. New apps use **`arkgate/runtime`**. This
-folder still installs the leftover local companion (`@arkgate/runtime`) for the
-exercise. In-memory only — not Postgres.
+This is a teaching demo, not a starter. It uses **`arkgate/runtime`** from the
+local package. In-memory only — not Postgres.
 
 - **ark-check** — the same import rules as CI
 - **ark-mcp** — the same rules for agents
@@ -32,15 +31,13 @@ architecture forbids (domain → adapters, application → adapters, adapter →
 
 ## Run it
 
-The companion is not currently published to npm, so this repository example installs the built
-local source package. From the ArkGate repository root:
+This repository example installs the local `arkgate` package. From the ArkGate
+repository root:
 
 ```bash
 npm install
-npm run build:runtime
 cd examples/hexagonal-order-api
 npm install
-npm install --no-save ../../packages/runtime
 npm start
 ```
 

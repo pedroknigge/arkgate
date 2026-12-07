@@ -6,7 +6,7 @@
  *
  * The set must exercise 100% of product capacity (Layers + ArkRules + ArkRun +
  * ArkOrder + north star Contener · Guiar · Ordenar). First-class doors do the
- * work; leftover names stay as one-release redirect stubs. Add a name only with
+ * work; the retired redirect names no longer ship. Add a name only with
  * a live ROADMAP item. Packaging is distribution only; enforcement remains
  * ark-check / hooks / CI, never skills alone.
  *
@@ -61,16 +61,10 @@ export const ARK_FIRST_CLASS_SKILL_NAMES = Object.freeze([
 export type ArkFirstClassSkillName = (typeof ARK_FIRST_CLASS_SKILL_NAMES)[number];
 
 /**
- * One-release redirect stubs. Muscle memory / old docs still resolve.
- * Values are first-class doors. Capability surface must stay zero-loss.
+ * Retired redirect names. The one-release window is closed; the constant stays
+ * empty for API compatibility so old callers do not crash on import.
  */
-export const ARK_SKILL_STUB_REDIRECTS = Object.freeze({
-  'ark-architect': 'ark-adopt',
-  'ark-contract': 'ark-adopt',
-  'ark-fix': 'ark-autopilot',
-  'ark-loop': 'ark-autopilot',
-  'ark-think': 'ark-explore',
-} as const);
+export const ARK_SKILL_STUB_REDIRECTS = Object.freeze({} as Record<string, never>);
 
 export type ArkSkillStubName = keyof typeof ARK_SKILL_STUB_REDIRECTS;
 
@@ -121,29 +115,24 @@ const NORTH_STAR_PHRASE = 'Contener · Guiar · Ordenar';
 const FORBIDDEN_ORDER_FREEZE = 'Do not invent `/ark-order`';
 
 /**
- * Closed shipped catalog (first-class + one-release stubs).
+ * Closed shipped catalog (first-class doors only).
  * Sorted alphabetically for deterministic inventory diffs.
  */
 export const ARK_SKILL_NAMES = Object.freeze([
   'ark-adopt',
-  'ark-architect',
   'ark-autopilot',
-  'ark-contract',
   'ark-coverage',
   'ark-explain',
   'ark-explore',
-  'ark-fix',
-  'ark-loop',
   'ark-order',
   'ark-place',
   'ark-runtime',
-  'ark-think',
   'ark-upgrade',
 ] as const);
 
 export type ArkSkillName = (typeof ARK_SKILL_NAMES)[number];
 
-/** Count of shipped skill names (first-class + stubs). */
+/** Count of shipped skill names (first-class doors only). */
 export const ARK_SKILL_NAME_COUNT = ARK_SKILL_NAMES.length;
 
 const AGENT_SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -164,12 +153,12 @@ export function isArkSkillName(name: string): name is ArkSkillName {
   return (ARK_SKILL_NAMES as readonly string[]).includes(name);
 }
 
-/** True when `name` is a first-class door (not a redirect stub). */
+/** True when `name` is a first-class door. */
 export function isFirstClassArkSkillName(name: string): name is ArkFirstClassSkillName {
   return (ARK_FIRST_CLASS_SKILL_NAMES as readonly string[]).includes(name);
 }
 
-/** First-class door a leftover name redirects to, or null. */
+/** Retired names have no redirect; kept for API compatibility. */
 export function arkSkillStubRedirect(name: string): ArkFirstClassSkillName | null {
   if (!(name in ARK_SKILL_STUB_REDIRECTS)) return null;
   return ARK_SKILL_STUB_REDIRECTS[name as ArkSkillStubName];
@@ -570,7 +559,7 @@ export function validateSkillProductCapacity(
         skillName: door,
         message:
           `/${door} is the first-class door for ${surface}. Keep it on that surface. ` +
-          `Leftover names like /ark-think are shortcuts, not a replacement.`,
+          `Retired names are not a replacement.`,
       });
       continue;
     }

@@ -17,7 +17,7 @@ Paste the report under `## Evidence` in the pull request.
 | doctor | `arkgate-check --doctor` | Same fixture. Exit 0. Output contains `Ark doctor` and `Governed:`. |
 | coverage | `arkgate-check --coverage`, `/ark-coverage` | `--coverage --json` exits 0 and contains `"percent": 100`. |
 | recommend | `arkgate-check --recommend`, `/ark-adopt` | `--recommend --json` exits 0 and contains `"archetype":`. |
-| arkrules | `arkgate-check`, `/ark-contract` | `tests/fixtures/arkrules-poc-enforcement` with `Order.bad.ts` renamed to `Order.ts` exits 1 with `ARKRULE_STRUCTURE` and `aggregate-private-state`. |
+| arkrules | `arkgate-check`, `/ark-autopilot` | `tests/fixtures/arkrules-poc-enforcement` with `Order.bad.ts` renamed to `Order.ts` exits 1 with `ARKRULE_STRUCTURE` and `aggregate-private-state`. |
 | arkrun | `arkgate-check`, `/ark-runtime` | `tests/fixtures/arkrun-sensors/kernel-in-domain` exits 1 with `ARKRUN_KERNEL_IN_DOMAIN`. |
 | arkorder | `arkgate-check`, `/ark-order` | `tests/fixtures/arkorder-skip-corpus/trees/xi-field-write` plus the enforced contract exits 1 with `ARKORDER_XI_FIELD_WRITE`. |
 | host-hooks | `arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode` | Temp copy. Claude, Cursor, Codex, Grok, and Antigravity files contain `--hook`. Cursor has `"failClosed": true`. `opencode.json` contains `arkgate-mcp` and no `--hook`. |

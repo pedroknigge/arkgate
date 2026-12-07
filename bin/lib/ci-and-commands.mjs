@@ -275,7 +275,7 @@ ${projectionBlock}
 1. Status anytime: \`${doctorCmd}\` — what's wrong and what to do first (not a mode picker).
 2. If \`ark.config.json\` is missing: run \`${startCmd}\` once (preview), then \`${startCmd} --apply\`.
 3. Guided end-to-end work (“make architecture sound”): **\`/ark-autopilot\`** — explore → dual plan A (edges) + B (shape) → write mechanical-safe and judgment; one Shape refactor. Day-zero origin is frozen by \`ark start\`/\`ark init\` (or adopt if missing) **before** agent docs.
-4. After ordinary feature edits: run \`${checkCmd}\` (teams: \`ark-check --changed --base origin/dev\`). On violations → **\`/ark-autopilot\`** (or \`/ark-place\` for new files). **Do not edit** \`ark.config.json\` / \`.ark-baseline.json\` in a product PR — that is a steward \`--contract-session\`. If doctor shows **Stewards (advisory)**, ask who owns the law — do not invent \`stewards[]\`. Leftover names \`/ark-fix\` / \`/ark-loop\` / \`/ark-contract\` are shortcuts to those doors.
+4. After ordinary feature edits: run \`${checkCmd}\` (teams: \`ark-check --changed --base origin/dev\`). On violations → **\`/ark-autopilot\`** (or \`/ark-place\` for new files). **Do not edit** \`ark.config.json\` / \`.ark-baseline.json\` in a product PR — that is a steward \`--contract-session\`. If doctor shows **Stewards (advisory)**, ask who owns the law — do not invent \`stewards[]\`.
 
 Do **not** skill-shop the full table for routine work. When unsure, do doctor top action #1 only
 (re-run doctor after). Do **not** jump to \`/ark-autopilot\` unless #1 or a STOP handoff names it.
@@ -303,19 +303,19 @@ Filter: **Contener · Guiar · Ordenar** — contain the write, guide the next s
 |------|--------|----------|
 | Unsure what to do next | **Doctor top action #1** (\`${doctorCmd}\`), then re-run doctor | skill-shopping, defaulting to autopilot |
 | Make architecture sound (guided apply path) | **/ark-autopilot** | explore-only, coverage-only |
-| **Messy / leftover design work after green** | **Single path:** \`/ark-explore\` shape-focus → plan B, then \`/ark-autopilot\` applies one pilot | coverage, think, loop-as-done, skill-shopping |
+| **Messy / leftover design work after green** | **Single path:** \`/ark-explore\` shape-focus → plan B, then \`/ark-autopilot\` applies one pilot | coverage, explore-only, skill-shopping |
 | Map / residual / dual-plan seed only (no apply, already know you want recon) | \`/ark-explore\` | coverage (fitness only) |
-| Greenfield shape / empty tree | \`/ark-adopt\` | leftover \`/ark-architect\` |
-| Brownfield / wrong config / false-green | \`/ark-adopt\` | leftover architect |
-| Edit \`ark.config.json\` layers/rules/intents | \`/ark-adopt\` (session 0) or \`/ark-autopilot\` | leftover \`/ark-contract\` |
+| Greenfield shape / empty tree | \`/ark-adopt\` | explore-only |
+| Brownfield / wrong config / false-green | \`/ark-adopt\` | explore-only |
+| Edit \`ark.config.json\` layers/rules/intents | \`/ark-adopt\` (session 0) or \`/ark-autopilot\` | coverage |
 | New file “where does this go?” | \`/ark-place\` | adopt if the path is missing |
-| Gate violation on a change (small cluster) | \`/ark-autopilot\` | leftover \`/ark-fix\` |
-| Drive plan **A** to goal.met | \`/ark-autopilot\` | leftover \`/ark-loop\` |
+| Gate violation on a change (small cluster) | \`/ark-autopilot\` | explore-only |
+| Drive plan **A** to goal.met | \`/ark-autopilot\` | coverage |
 | Ark **fitness** only (governed%, gates, baseline, install gaps) | \`/ark-coverage\` | leftover design work (use single path above) |
-| One design decision, 2–3 options | \`/ark-explore\` (one decision) | leftover \`/ark-think\`; apply → autopilot |
+| One design decision, 2–3 options | \`/ark-explore\` (one decision) | coverage; apply → autopilot |
 | Explain / HTML report tour | \`/ark-explain\` | explore |
 | Bump arkgate + refresh hosts | \`/ark-upgrade\` | — |
-| Optional runtime kernel evaluate | \`/ark-runtime\` | leftover \`/ark-run\` (not a skill); order plane → \`/ark-order\` |
+| Optional runtime kernel evaluate | \`/ark-runtime\` | order plane → \`/ark-order\` |
 | Optional ArkOrder evaluate / wire | \`/ark-order\` | extra off → \`/ark-adopt\`; skip grind → \`/ark-autopilot\` |
 
 **Post-green door:** when doctor reports ENFORCE · leftover design work, the **primary** next action is the single Shape path above — not a choice among explore / coverage / think. Doctor JSON: \`postGreenPath\` / \`primaryNextAction\`.

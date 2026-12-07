@@ -440,7 +440,7 @@ describe('detectContractFalseGreenRisk', () => {
     expect(risk).not.toBeNull();
     expect(risk!.risk).toBe(true);
     expect(risk!.ioPaths.some((p) => p.includes('airtable'))).toBe(true);
-    expect(risk!.fix).toMatch(/ark-adopt|ark-contract/i);
+    expect(risk!.fix).toMatch(/ark-adopt|ark-autopilot/i);
   });
 
   it('doctor surfaces false-green adoption gap (real CLI)', () => {
@@ -491,7 +491,7 @@ describe('detectSkillGaps reports missing skills for this package', () => {
     const root = tempRoot('ark-skill-gap-');
     write(root, 'AGENTS.md', '# ArkGate Enforcement\n');
     // Create .claude with only one skill so others are missing
-    write(root, '.claude/skills/ark-loop/SKILL.md', '---\nname: ark-loop\n---\n');
+    write(root, '.claude/skills/ark-autopilot/SKILL.md', '---\nname: ark-autopilot\n---\n');
     const gaps = detectSkillGaps(root);
     expect(gaps.length).toBeGreaterThan(0);
     expect(gaps[0].missing).toBeGreaterThan(0);

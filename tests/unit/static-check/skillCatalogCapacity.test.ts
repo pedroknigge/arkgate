@@ -11,6 +11,7 @@ import {
   ARK_SKILL_NAMES,
   ARK_SKILL_STUB_REDIRECTS,
   flatSkillTemplateFileRelativePath,
+  isArkSkillName,
   isFirstClassArkSkillName,
   validateSkillProductCapacity,
 } from '../../../src/domain/agentSkillsPackage.ts';
@@ -41,12 +42,15 @@ function loadShippedCapacityInput() {
 }
 
 describe('skill catalog product capacity (issue #216)', () => {
-  it('ships a first-class /ark-order door and keeps leftover names as stubs', () => {
+  it('ships a first-class /ark-order door and retires the redirect names', () => {
     expect(ARK_SKILL_NAMES).toContain('ark-order');
     expect(ARK_FIRST_CLASS_SKILL_NAMES).toContain('ark-order');
-    expect(ARK_SKILL_STUB_REDIRECTS['ark-think']).toBe('ark-explore');
-    expect(ARK_SKILL_STUB_REDIRECTS['ark-architect']).toBe('ark-adopt');
-    expect(ARK_SKILL_STUB_REDIRECTS['ark-fix']).toBe('ark-autopilot');
+    expect(Object.keys(ARK_SKILL_STUB_REDIRECTS)).toEqual([]);
+    for (const retired of ['ark-architect', 'ark-contract', 'ark-fix', 'ark-loop', 'ark-think']) {
+      expect(isArkSkillName(retired), retired).toBe(false);
+      expect(isFirstClassArkSkillName(retired), retired).toBe(false);
+      expect(fs.existsSync(path.join(ROOT, flatSkillTemplateFileRelativePath(retired))), retired).toBe(false);
+    }
   });
 
   it('observed skill bodies + living hubs cover 100% of the product', () => {
@@ -55,7 +59,7 @@ describe('skill catalog product capacity (issue #216)', () => {
     expect(result.ok).toBe(true);
     const hubs = loadShippedCapacityInput().hubs;
     expect(hubs['AGENTS.md']).not.toMatch(/freeze restated; no new skill names/);
-    expect(hubs['docs/agent-guide.md']).toMatch(/one-release stubs/);
+    expect(hubs['docs/agent-guide.md']).toMatch(/retired/);
     expect(hubs['docs/agent-guide.md']).toContain('Layers + ArkRules + ArkRun + ArkOrder');
     expect(hubs['docs/audit/claims-matrix.md']).toMatch(/ACS05 freeze was opened/);
     expect(hubs['docs/product-voice.md']).toMatch(/ACS05 freeze was opened/);
@@ -77,27 +81,16 @@ describe('skill catalog product capacity (issue #216)', () => {
     expect(order).toContain('/ark-autopilot');
   });
 
-  it('stubs redirect to a first-class door and do not invent a third job', () => {
-    for (const [stub, target] of Object.entries(ARK_SKILL_STUB_REDIRECTS)) {
-      const body = readSkill(stub);
-      expect(body).toMatch(/Shortcut|leftover|Not a first-class door/i);
-      expect(body).toContain(`/${target}`);
-      expect(isFirstClassArkSkillName(target)).toBe(true);
-    }
-  });
-
-  it('leftover mechanical-edit names keep the Y04 hygiene outcomes', () => {
+  it('keeps the Y04 mechanical-edit hygiene outcomes on the first-class autopilot door', () => {
     const outcomes = [
       'merge into the existing doc comment',
       'preserve the original typed `defineRoute<…>(opts, handler)` call',
       'leave the placeholder file uncreated',
       'previously clean file stays typecheck-clean',
     ];
-    for (const name of ['ark-fix', 'ark-loop'] as const) {
-      const body = readSkill(name);
-      for (const outcome of outcomes) {
-        expect(body, `${name} missing ${outcome}`).toContain(outcome);
-      }
+    const body = readSkill('ark-autopilot');
+    for (const outcome of outcomes) {
+      expect(body, `ark-autopilot missing ${outcome}`).toContain(outcome);
     }
   });
 });

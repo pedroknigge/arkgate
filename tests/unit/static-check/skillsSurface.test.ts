@@ -25,18 +25,13 @@ const SKILLS_DIR = path.join(REPO, 'templates/skills');
 /** Canonical shipped skill basenames (must match templates/skills/*.md). */
 const EXPECTED_SKILLS = [
   'ark-adopt',
-  'ark-architect',
   'ark-autopilot',
-  'ark-contract',
   'ark-coverage',
   'ark-explain',
   'ark-explore',
-  'ark-fix',
-  'ark-loop',
   'ark-order',
   'ark-place',
   'ark-runtime',
-  'ark-think',
   'ark-upgrade',
 ] as const;
 
@@ -65,8 +60,8 @@ describe('active agent host detection', () => {
   it('maps agy alias and skill targets for antigravity / opencode', () => {
     expect(normalizeToolsList('agy')).toEqual(['antigravity']);
     expect(normalizeToolsList('agy,opencode')).toEqual(['antigravity', 'opencode']);
-    expect(SKILL_TOOL_TARGETS.antigravity('ark-fix')).toBe('.agents/skills/ark-fix/SKILL.md');
-    expect(SKILL_TOOL_TARGETS.opencode('ark-fix')).toBe('.opencode/skills/ark-fix/SKILL.md');
+    expect(SKILL_TOOL_TARGETS.antigravity('ark-place')).toBe('.agents/skills/ark-place/SKILL.md');
+    expect(SKILL_TOOL_TARGETS.opencode('ark-place')).toBe('.opencode/skills/ark-place/SKILL.md');
   });
 
   it('codexConcernIsActive only when session host is Codex', () => {
@@ -135,7 +130,6 @@ describe('skill surface inventory', () => {
   it('autopilot/explore rank ENFORCE · design-weak Shape door (no false-done)', () => {
     const autopilot = fs.readFileSync(path.join(SKILLS_DIR, 'ark-autopilot.md'), 'utf8');
     const explore = fs.readFileSync(path.join(SKILLS_DIR, 'ark-explore.md'), 'utf8');
-    const fix = fs.readFileSync(path.join(SKILLS_DIR, 'ark-fix.md'), 'utf8');
     expect(autopilot).toMatch(/Enforce · (design-weak|leftover design work)/i);
     expect(autopilot).toMatch(/Primary Shape door|shape-focus/i);
     expect(autopilot).toMatch(/False-done forbidden|never claim healthy finished|Empty plan A/i);
@@ -149,9 +143,6 @@ describe('skill surface inventory', () => {
     expect(explore).toMatch(/Plan B one-pilot checklist/i);
     expect(explore).toMatch(/killSwitch|Kill-switch/i);
     expect(explore).toMatch(/multiPilotBatchForbidden|never multi-batch|never multi-batch/i);
-    expect(fix).toMatch(/Plan B one-pilot checklist/i);
-    expect(fix).toMatch(/Kill-switch/i);
-    expect(fix).toMatch(/multi-pilot batch|never multi-batch|multiPilotBatchForbidden/i);
   });
 
   it('skillTemplates returns non-empty body for each expected skill', () => {
@@ -206,20 +197,17 @@ describe('skill dual-engine + completion contract', () => {
       }
     }
 
-    const architect = fs.readFileSync(path.join(SKILLS_DIR, 'ark-architect.md'), 'utf8');
     const place = fs.readFileSync(path.join(SKILLS_DIR, 'ark-place.md'), 'utf8');
-    const loop = fs.readFileSync(path.join(SKILLS_DIR, 'ark-loop.md'), 'utf8');
-    expect(architect).toMatch(/ark_identity[\s\S]*then[\s\S]*ark_recommend/i);
-    expect(place).toMatch(/ark_identity[\s\S]*then[\s\S]*ark_place/i);
-    expect(loop).toMatch(/ark_prepare_change[\s\S]*matched `project` envelope/i);
+    const autopilot = fs.readFileSync(path.join(SKILLS_DIR, 'ark-autopilot.md'), 'utf8');
+    expect(place).toMatch(/ark_identity[\s\S]*ark_recommend/i);
+    expect(place).toMatch(/ark_identity[\s\S]*ark_place/i);
+    expect(autopilot).toMatch(/ark_prepare_change[\s\S]*matched/i);
   });
 
   it('critical skills include hard STOP handoff phrases', () => {
     const needStop = [
       'ark-autopilot',
       'ark-adopt',
-      'ark-loop',
-      'ark-fix',
       'ark-coverage',
       'ark-explore',
     ];
@@ -248,7 +236,7 @@ describe('agentInstructions routing table', () => {
     expect(text).toContain('/ark-explore');
     expect(text).toContain('/ark-adopt');
     expect(text).toContain('/ark-place');
-    expect(text).toContain('/ark-fix');
+    expect(text).toContain('/ark-order');
     expect(text).toContain('dual-engine');
     // when unsure → doctor #1 only (not a default hop to autopilot)
     expect(text).toMatch(/When unsure, do doctor top action #1 only/i);
@@ -282,26 +270,26 @@ describe('Codex skill catalog targets + AGENTS.md verification', () => {
     try {
       fs.writeFileSync(
         path.join(root, 'AGENTS.md'),
-        '# Ark\n\nUse `/ark-explore` and `/ark-loop`.\n'
+        '# Ark\n\nUse `/ark-explore` and `/ark-place`.\n'
       );
       const missing = verifyHostSkillCatalog(root, ['codex'], {
-        skillNames: ['ark-explore', 'ark-loop'],
+        skillNames: ['ark-explore', 'ark-place'],
       });
       expect(missing.ok).toBe(false);
       expect(missing.missing.map((m) => m.path).sort()).toEqual([
         '.agents/skills/ark-explore/SKILL.md',
-        '.agents/skills/ark-loop/SKILL.md',
+        '.agents/skills/ark-place/SKILL.md',
       ]);
 
       fs.mkdirSync(path.join(root, '.agents', 'skills', 'ark-explore'), { recursive: true });
-      fs.mkdirSync(path.join(root, '.agents', 'skills', 'ark-loop'), { recursive: true });
+      fs.mkdirSync(path.join(root, '.agents', 'skills', 'ark-place'), { recursive: true });
       fs.writeFileSync(path.join(root, '.agents/skills/ark-explore/SKILL.md'), '---\nname: ark-explore\n---\n');
-      fs.writeFileSync(path.join(root, '.agents/skills/ark-loop/SKILL.md'), '---\nname: ark-loop\n---\n');
+      fs.writeFileSync(path.join(root, '.agents/skills/ark-place/SKILL.md'), '---\nname: ark-place\n---\n');
       const ok = verifyHostSkillCatalog(root, ['codex'], {
-        skillNames: ['ark-explore', 'ark-loop'],
+        skillNames: ['ark-explore', 'ark-place'],
       });
       expect(ok.ok).toBe(true);
-      expect(ok.referenced).toEqual(['ark-explore', 'ark-loop']);
+      expect(ok.referenced).toEqual(['ark-explore', 'ark-place']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -323,9 +311,8 @@ describe('skill role clarity + exploratory depth (P01)', () => {
     expect(coverage).toMatch(/not `?\/ark-explore`|not \/ark-explore|This is not `/i);
     expect(coverage).toMatch(/handoff.*\/ark-explore|\/ark-explore.*shape/i);
 
-    const think = fs.readFileSync(path.join(SKILLS_DIR, 'ark-think.md'), 'utf8');
-    expect(think).toContain('## When / not when');
-    expect(think).toMatch(/ONE decision|One decision|one decision/i);
+    expect(explore).toContain('## When / not when');
+    expect(explore).toMatch(/ONE decision|One decision|one decision/i);
 
     const adopt = fs.readFileSync(path.join(SKILLS_DIR, 'ark-adopt.md'), 'utf8');
     expect(adopt).toContain('## When / not when');
@@ -476,13 +463,12 @@ describe('ArkOrder + four-plane skill deepen (first-class /ark-order)', () => {
     expect(body).toMatch(/always-on Layers/);
   });
 
-  it('ark-contract routes first arkOrder to adopt and grind to autopilot', () => {
-    const body = readSkill('ark-contract');
-    expect(body).toMatch(/first advisory `arkOrder`|first `arkOrder`/);
+  it('ark-explore maps ArkOrder and routes the grind to autopilot', () => {
+    const body = readSkill('ark-explore');
+    expect(body).toContain('ArkOrder');
     expect(body).toMatch(/\/ark-autopilot/);
     expect(body).not.toMatch(/Companion/);
     expect(body).toMatch(/`\/ark-order`/);
-    expect(body).toMatch(/Not a first-class door/);
   });
 
   it('ark-runtime prefers kernelRoots and does not treat companion README as the kernel guide', () => {

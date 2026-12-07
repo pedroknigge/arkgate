@@ -16,7 +16,7 @@ Installs:
   reject-only prose, or set `ARK_HOOK_REPAIR=0` and omit the flag.
 - MCP server entry (`.mcp.json`, Cursor/Codex/Grok equivalents)
 - `/ark-*` skills: five doors **`/ark-adopt`**, **`/ark-place`**, **`/ark-autopilot`**,
-  **`/ark-explore`**, **`/ark-upgrade`** (other names are shortcuts)
+  **`/ark-explore`**, **`/ark-upgrade`** (these are the only shipped names)
 
 | Host | Extra paths |
 |------|-------------|

@@ -180,21 +180,22 @@ describe('confidence gate wiring', () => {
     const releaseScript = read('scripts/release-npm.mjs');
     const publishWorkflow = read('.github/workflows/publish-npm.yml');
 
-    // Sharded suite: every shard gates the required "build" job; the coverage
-    // floor runs on the full matrix. Mutation stays on the release path.
-    expect(ci).toContain('npx vitest run --shard=${{ matrix.shard }}/8');
+    // Sharded suite: every shard gates the required "build" job. On the full
+    // matrix the shards emit blobs with coverage, and one merge job enforces the
+    // floors. There is no second full suite. Mutation stays on the release path.
+    expect(ci).toContain('--shard=${{ matrix.shard }}/8');
+    expect(ci).toContain('--reporter=blob');
+    expect(ci).toContain('--coverage');
+    expect(ci).toContain('--mergeReports .vitest-reports');
+    expect(ci).not.toContain('run: npm run test:coverage');
     expect(ci).toContain('needs: [ci-profile, test-suite]');
     expect(ci).toContain("needs.test-suite.result != 'success'");
     expect(ci).toContain("if: needs.ci-profile.outputs.full_matrix == 'true'");
-    expect(ci).toContain('run: npm run test:coverage');
 
     const localConfidence = releaseScript.indexOf("run('npm', ['run', 'test:confidence']");
     const localPublish = releaseScript.indexOf('publishPackage({ label:');
     expect(localConfidence).toBeGreaterThanOrEqual(0);
     expect(localPublish).toBeGreaterThan(localConfidence);
-    expect(releaseScript.indexOf("run('npm', ['run', 'build:runtime']")).toBeGreaterThan(
-      localConfidence
-    );
 
     expect(publishWorkflow).toContain('npm run release:npm');
     expect(publishWorkflow).not.toMatch(/npm publish --access public --provenance/);
@@ -202,14 +203,13 @@ describe('confidence gate wiring', () => {
 
   it('packed matrix gates fail closed unless run_packed is explicit false', () => {
     const ci = read('.github/workflows/ci.yml');
-    // Three gates: ts-compat, gallery, managed-upgrade — each must require profile success
-    // and treat only run_packed=false as intentional skip (not empty/unset).
-    const intentionalSkip = (ci.match(/RUN_PACKED" = "false"/g) ?? []).length;
-    const missingInvalid = (ci.match(/run_packed missing\/invalid/g) ?? []).length;
-    const profileRequired = (ci.match(/ci-profile did not succeed/g) ?? []).length;
-    expect(intentionalSkip).toBeGreaterThanOrEqual(3);
-    expect(missingInvalid).toBeGreaterThanOrEqual(3);
-    expect(profileRequired).toBeGreaterThanOrEqual(3);
+    const action = read('.github/actions/require-scheduled/action.yml');
+    // One shared action owns the fail-closed logic; every packed matrix gate uses it.
+    expect(action).toContain('SCHEDULED" = "false"');
+    expect(action).toContain('missing/invalid schedule flag');
+    expect(action).toContain('ci-profile did not succeed');
+    const gates = (ci.match(/uses: \.\/\.github\/actions\/require-scheduled/g) ?? []).length;
+    expect(gates).toBeGreaterThanOrEqual(4);
   });
 
   it('every docs_only skip gate also requires hygiene skip (paired light tiers)', () => {

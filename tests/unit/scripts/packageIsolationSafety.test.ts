@@ -11,7 +11,8 @@ describe('Z01 package isolation cleanup', () => {
   it('preserves unrelated tarballs', () => {
     const nonce = randomUUID();
     const gateSentinel = path.join(root, `unrelated-gate-${nonce}.tgz`);
-    const runtimeSentinel = path.join(root, `packages/runtime/unrelated-runtime-${nonce}.tgz`);
+    const runtimeSentinel = path.join(root, `packages/unrelated-runtime-${nonce}.tgz`);
+    fs.mkdirSync(path.dirname(runtimeSentinel), { recursive: true });
     fs.writeFileSync(gateSentinel, 'gate sentinel', { flag: 'wx' });
     fs.writeFileSync(runtimeSentinel, 'runtime sentinel', { flag: 'wx' });
     try {

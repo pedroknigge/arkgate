@@ -1,6 +1,6 @@
 # Production Hardening
 
-The optional **ArkRun** kernel (`@arkgate/runtime`) is currently **experimental**. This page is a
+The optional **ArkRun** kernel (`arkgate/runtime`) is currently **experimental**. This page is a
 requirements checklist for teams evaluating it, not a claim that the runtime is production-ready.
 Branding ArkRun does not close `K01` or ship durable stores. Static ArkGate adoption does not
 require it. Construct a kernel with `createStrictArkKernel` (per instance; no process-wide

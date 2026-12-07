@@ -228,10 +228,11 @@ describe('RN11 ArkRun transport ports', () => {
     expect(finished).toBe(true);
   });
 
-  it('does not ship cloud broker SDKs in the companion package', () => {
-    const pkg = JSON.parse(
-      fs.readFileSync(path.join(ROOT, 'packages/runtime/package.json'), 'utf8')
-    ) as { dependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
+  it('does not ship cloud broker SDKs in the package', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    };
     const names = [
       ...Object.keys(pkg.dependencies ?? {}),
       ...Object.keys(pkg.peerDependencies ?? {}),

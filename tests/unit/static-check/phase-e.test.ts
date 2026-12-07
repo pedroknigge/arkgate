@@ -149,15 +149,15 @@ describe('Phase E — enthusiast policy packs', () => {
 describe('Phase E — skills and docs cross-references', () => {
   const SKILLS_DIR = path.join(REPO, 'templates/skills');
 
-  it('every installable skill references architect onboarding surfaces', () => {
+  it('every installable skill references onboarding surfaces', () => {
     const skills = fs.readdirSync(SKILLS_DIR).filter((name) => name.endsWith('.md'));
     // Keep in lockstep with templates/skills inventory (skillsSurface.test.ts).
-    expect(skills.length).toBeGreaterThanOrEqual(13);
+    expect(skills.length).toBeGreaterThanOrEqual(9);
     expect(skills).toContain('ark-explore.md');
     for (const file of skills) {
       const text = fs.readFileSync(path.join(SKILLS_DIR, file), 'utf8');
       const hasOnboarding =
-        text.includes('/ark-architect') ||
+        text.includes('/ark-adopt') ||
         text.includes('ark-check --recommend') ||
         text.includes('ark_recommend');
       expect(hasOnboarding, `${file} should mention onboarding`).toBe(true);
@@ -168,10 +168,9 @@ describe('Phase E — skills and docs cross-references', () => {
     const mustMentionBrownfield = [
       'ark-coverage.md',
       'ark-upgrade.md',
-      'ark-fix.md',
       'ark-place.md',
       'ark-explain.md',
-      'ark-contract.md',
+      'ark-autopilot.md',
       'ark-runtime.md',
     ];
     for (const file of mustMentionBrownfield) {

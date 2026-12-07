@@ -49,8 +49,7 @@ Clone the repo (or open the [GitHub tree](https://github.com/pedroknigge/arkgate
 ## Deeper demos (not starters)
 
 **[hexagonal-order-api](hexagonal-order-api/)** — a runnable order API you can break on
-purpose. New apps use `arkgate/runtime`. This folder still installs the leftover
-local companion for the exercise.
+purpose. It uses `arkgate/runtime` from the local package.
 
 **[basic/](basic/)** — maintainer demo of several kernel features together. Not a starter.
 

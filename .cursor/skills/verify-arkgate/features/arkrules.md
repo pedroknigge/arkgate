@@ -9,7 +9,7 @@ ArkRules checks structure inside a layer. The fixture's bad `Order` class fails 
 ## How to get to it (user POV)
 
 - `npx arkgate-check` on a project whose rules file points at `arkrules/DomainModel.json`.
-- `/ark-contract` edits those extra rules. The check is the proof.
+- `/ark-autopilot` edits those extra rules. The check is the proof.
 
 ## Driving it with verify.mjs
 

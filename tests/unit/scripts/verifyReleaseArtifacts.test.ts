@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 describe('V04 release artifacts', () => {
-  it('emits bounded gate/runtime tarballs with SBOMs, checksums, and manifests', () => {
+  it('emits a bounded gate tarball with an SBOM, checksum, and manifest', () => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-release-artifacts-test-'));
     const output = path.join(parent, 'artifacts');
     try {
@@ -13,8 +13,8 @@ describe('V04 release artifacts', () => {
       expect(result.status, result.stderr || result.stdout).toBe(0);
       const report = JSON.parse(result.stdout);
       expect(report.ok).toBe(true);
-      expect(report.results).toHaveLength(2);
-      for (const name of ['gate', 'runtime']) {
+      expect(report.results).toHaveLength(1);
+      for (const name of ['gate']) {
         expect(fs.existsSync(path.join(output, name, 'content-manifest.json'))).toBe(true);
         const sbom = JSON.parse(fs.readFileSync(path.join(output, name, 'sbom.cdx.json'), 'utf8'));
         expect(sbom.bomFormat).toBe('CycloneDX');

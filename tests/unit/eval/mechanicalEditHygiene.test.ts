@@ -24,11 +24,7 @@ describe('Y04 mechanical-edit hygiene eval', () => {
       mode: 'fixture-measured',
       passed: true,
       requiredOutcomes: 4,
-      skills: [
-        'templates/skills/ark-fix.md',
-        'templates/skills/ark-autopilot.md',
-        'templates/skills/ark-loop.md',
-      ],
+      skills: ['templates/skills/ark-autopilot.md'],
     });
     expect(report.cases).toEqual([
       { id: 'merge-existing-doc-comment', passed: true },

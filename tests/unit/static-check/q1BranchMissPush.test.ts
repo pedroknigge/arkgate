@@ -653,8 +653,8 @@ command = "x"
         path.join(root, '.cursor/mcp.json'),
         JSON.stringify({ mcpServers: { ark: { command: 'npx', args: ['arkgate-mcp'] } } })
       );
-      fs.mkdirSync(path.join(root, '.claude/skills/ark-fix'), { recursive: true });
-      fs.writeFileSync(path.join(root, '.claude/skills/ark-fix/SKILL.md'), '# skill\n');
+      fs.mkdirSync(path.join(root, '.claude/skills/ark-place'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.claude/skills/ark-place/SKILL.md'), '# skill\n');
       fs.mkdirSync(path.join(root, '.github/workflows'), { recursive: true });
       fs.writeFileSync(
         path.join(root, '.github/workflows/ci.yml'),

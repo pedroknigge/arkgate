@@ -145,7 +145,7 @@ description: Place new code under the contract.
     const mismatch = validateAgentSkillDocument({
       directoryName: 'ark-place',
       content: `---
-name: ark-fix
+name: ark-adopt
 description: Wrong name for directory.
 ---
 
@@ -245,14 +245,14 @@ description: Extra skill that must not ship.
     expect(cliIsValidName('Bad')).toBe(false);
 
     const sample = `---
-name: ark-loop
+name: ark-autopilot
 description: Drive plan to zero.
 ---
 
 # loop
 `;
-    expect(cliParse(sample).frontmatter?.name).toBe('ark-loop');
-    expect(parseSkillDocument(sample).frontmatter?.name).toBe('ark-loop');
+    expect(cliParse(sample).frontmatter?.name).toBe('ark-autopilot');
+    expect(parseSkillDocument(sample).frontmatter?.name).toBe('ark-autopilot');
 
     const entries = ARK_SKILL_NAMES.map((name) => ({
       name,

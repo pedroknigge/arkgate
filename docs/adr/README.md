@@ -59,7 +59,7 @@ Optional extra rules *inside* a layer. Off unless you turn them on.
 | [0014](0014-arkrules-invariant-catalog.md) | Invariants are data, not executable code. Advisory until promoted. |
 | [0039](0039-invariant-mutation-probe.md) | Owner-invoked mutation probe runs covering tests in a temp copy, outside the gate path (refines 0014 D3 / 0016). A fresh survived / not-reached artifact refuses promotion; nothing else changes. Not a score. |
 | [0040](0040-retire-dead-generated-patterns.md) | Retire three generated-domain patterns that match no file; law-only contract session. |
-| [0015](0015-arkrules-migration-skills.md) | Deepen, don't mint migration names. Amended by [0036](0036-skill-catalog-product-capacity.md): first-class doors + one-release stubs. |
+| [0015](0015-arkrules-migration-skills.md) | Deepen, don't mint migration names. Amended by [0036](0036-skill-catalog-product-capacity.md): first-class doors (the old stubs were retired). |
 | [0016](0016-arkrules-no-executable-core.md) | No user predicates in the gate. No LLM pass/fail. |
 
 ## ArkRun — experimental runtime

@@ -75,7 +75,7 @@
       "severity": "medium",
       "status": "closed",
       "check": "unit",
-      "evidence": "templates/skills ark-explore + ark-fix Plan B one-pilot checklist",
+      "evidence": "templates/skills ark-explore + ark-autopilot Plan B one-pilot checklist",
       "vitest": ["tests/unit/static-check/skillsSurface.test.ts"]
     },
     {

@@ -109,7 +109,7 @@ Non-interactive shape: `npx ark init --archetype crud-product --yes`; also `--wa
 
 **Package pin:** `start`/`init` pin `arkgate` in `devDependencies` before writing CI and hooks; without a pin, generated commands run `npx -y -p arkgate@<exact version> <bin>` and `--doctor` leads with `PACKAGE_PIN_ABSENT`. `--report` applies the committed baseline by default (never under `--strict`/`--strict-merge`). `--ratchet-cores` flips populated core layers to `optional: false` once the raw graph is clean and governed coverage ≥ 50%. `ark start --remove-host <host>` previews removal of exact compact artifacts only.
 
-**Five doors:** `/ark-adopt` (session 0) · `/ark-place` (place **and write**) · `/ark-autopilot` (plan A + one Shape refactor) · `/ark-explore` (map, no apply) · `/ark-upgrade` (preview then apply). Extras: `/ark-runtime` (ArkRun), **`/ark-order`** (ArkOrder). Other `/ark-*` names are one-release shortcuts.
+**Five doors:** `/ark-adopt` (session 0) · `/ark-place` (place **and write**) · `/ark-autopilot` (plan A + one Shape refactor) · `/ark-explore` (map, no apply) · `/ark-upgrade` (preview then apply). Extras: `/ark-runtime` (ArkRun), **`/ark-order`** (ArkOrder). The old redirect names are retired.
 
 **Team parliament:** feature work must not edit `ark.config.json` / `arkrules/*` / `.ark-baseline.json`; prefer `ark-check --local --base <ref>` locally, `--strict-merge` in CI.
 
@@ -242,7 +242,7 @@ A path reference, not a guarantee table — full setups: [ai-gates.md](ai-gates.
 
 ### Install skills — Ark and ecosystem {#install-skills-ark-and-ecosystem}
 
-**Closed catalog** (`ARK_SKILL_NAMES`): first-class doors plus one-release stubs. The *set* must exercise Layers + ArkRules + ArkRun + ArkOrder and route (when / not when / handoff). First-class **`/ark-order`**; the ACS05 freeze was opened for that door ([ADR 0036](adr/0036-skill-catalog-product-capacity.md)); Domain still closes the list — add a name only with a live ROADMAP item. Filter: **Contener · Guiar · Ordenar**. Skills never decide pass/fail.
+**Closed catalog** (`ARK_SKILL_NAMES`): first-class doors only. The *set* must exercise Layers + ArkRules + ArkRun + ArkOrder and route (when / not when / handoff). First-class **`/ark-order`**; the ACS05 freeze was opened for that door ([ADR 0036](adr/0036-skill-catalog-product-capacity.md)); Domain still closes the list — add a name only with a live ROADMAP item. Filter: **Contener · Guiar · Ordenar**. Skills never decide pass/fail.
 
 Two channels: **Ark install** (`--install-agent-gates`: catalogs + optional hooks/MCP/CI) and the **Agent Skills ecosystem** (`npx skills add`). Authoring source: flat `templates/skills/<name>.md`; generated 1:1 package root `templates/agent-skills/<name>/SKILL.md`; drift guard `npm run check:agent-skills`.
 
@@ -251,11 +251,11 @@ npx ark-check --install-agent-gates --skills-only --force      # Ark expert pack
 npx skills add ./node_modules/arkgate/templates/agent-skills   # ecosystem
 ```
 
-First-class names: `ark-adopt`, `ark-autopilot`, `ark-coverage`, `ark-explain`, `ark-explore`, `ark-order`, `ark-place`, `ark-runtime`, `ark-upgrade`. One-release stubs: `ark-architect`, `ark-contract`, `ark-fix`, `ark-loop`, `ark-think`. Root API: `ARK_SKILL_NAMES` / `ARK_FIRST_CLASS_SKILL_NAMES` / `validateAgentSkillsPackage`.
+First-class names: `ark-adopt`, `ark-autopilot`, `ark-coverage`, `ark-explain`, `ark-explore`, `ark-order`, `ark-place`, `ark-runtime`, `ark-upgrade`. The old redirect names (`ark-architect`, `ark-contract`, `ark-fix`, `ark-loop`, `ark-think`) are retired. Root API: `ARK_SKILL_NAMES` / `ARK_FIRST_CLASS_SKILL_NAMES` / `validateAgentSkillsPackage`.
 
 ## ArkRun kernel: contract discovery
 
-The **ArkRun** kernel (`arkgate/runtime`) is **experimental** and not required for static gate adoption; from 4.8.0 (ADR 0031) it lives in the same `arkgate` tarball. `@arkgate/runtime` is a **deprecated leftover** — do not install it for new work. Prefer `createStrictArkKernel()`; each call creates an isolated instance.
+The **ArkRun** kernel (`arkgate/runtime`) is **experimental** and not required for static gate adoption; from 4.8.0 (ADR 0031) it lives in the same `arkgate` tarball. `@arkgate/runtime` is **retired** — do not install it for new work. Prefer `createStrictArkKernel()`; each call creates an isolated instance.
 
 ```ts
 import { createStrictArkKernel } from 'arkgate/runtime';
