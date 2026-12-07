@@ -6,7 +6,7 @@
  * - docs_only  — only markdown/docs/license surfaces; skip heavy matrices
  * - hygiene    — docs + package-lock.json (± package.json only when lock also
  *                changes) + allowlisted release-surface tests; still runs required
- *                build (typecheck + test:coverage) but skips onboarding, gallery,
+ *                build (typecheck + static gates) but skips onboarding, gallery,
  *                OS portability, packed consumer matrices. Root package.json alone
  *                stays on the code path (packaging fields need packed matrices).
  * - code       — any other product path (src/bin/templates/workflows/…); PR slim
@@ -220,7 +220,6 @@ export function decideCiProfile(input) {
   }
 
   const failFast = !fullMatrix;
-  const confidenceCmd = fullMatrix ? 'npm run test:confidence' : 'npm run test:coverage';
   const tsCompatInclude = fullMatrix ? FULL_TS_INCLUDE : SLIM_TS_INCLUDE;
   const galleryInclude = fullMatrix ? FULL_GALLERY : SLIM_GALLERY;
   const onboardingFixtures = fullMatrix ? FULL_ONBOARDING : SLIM_ONBOARDING;
@@ -242,7 +241,6 @@ export function decideCiProfile(input) {
     run_perf: perf,
     run_packed: runPacked,
     run_onboarding: runOnboarding,
-    confidence_cmd: confidenceCmd,
     fail_fast: failFast,
     ts_compat_include: tsCompatInclude,
     gallery_include: galleryInclude,

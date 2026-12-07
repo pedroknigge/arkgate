@@ -21,7 +21,7 @@ governed. A passing check over 40% of files is not success — Ark says so expli
 
 Every suggestion traces to `templates/architecture-playbook.json`, named presets, or
 enthusiast policy packs. Agents must not invent `utils/` or `helpers/` as ungoverned dumping
-grounds — classify via `/ark-contract`.
+grounds — classify via `/ark-adopt`.
 
 ## When not to use enthusiast onboarding
 

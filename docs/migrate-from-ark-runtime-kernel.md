@@ -58,7 +58,7 @@ strict check. See [typescript-support.md](typescript-support.md) and
 
 Subpaths **`arkgate/runtime`** and **`arkgate/nestjs`** were **removed** in 4.0.0 (AR04).
 **4.8.0 restores them as real extras** of package `arkgate` ([ADR 0031](adr/0031-one-package-extras-deprecate-companion.md)).
-`@arkgate/runtime` is deprecated. Optional **ArkRules** (`arkRules` map + `arkrules/*.json`)
+`@arkgate/runtime` is retired. Optional **ArkRules** (`arkRules` map + `arkrules/*.json`)
 are additive and do not change inter-layer verdicts when absent.
 
 ### MCP args (avoid double binary)
@@ -159,8 +159,8 @@ instance; no process-wide singleton). Static CLI/MCP enforcement remains the sup
 + import ark from 'arkgate/eslint';
 ```
 
-From **4.8.0**, install `arkgate` and import `arkgate/runtime`. `@arkgate/runtime` is
-deprecated. The `arkgate/eslint` migration is available now.
+From **4.8.0**, install `arkgate` and import `arkgate/runtime`. `@arkgate/runtime` is retired.
+The `arkgate/eslint` migration is available now.
 
 ### ArkGate 4 / AR04 — root runtime forwarders removed
 
@@ -173,7 +173,7 @@ import { … } from 'arkgate/nestjs';
 
 those root subpaths were **gone in 4.0–4.7**. From **4.8.0** they are **real** extras of
 package `arkgate` again ([ADR 0031](adr/0031-one-package-extras-deprecate-companion.md)).
-`@arkgate/runtime` is deprecated:
+`@arkgate/runtime` is retired:
 
 ```ts
 import { … } from 'arkgate/runtime';

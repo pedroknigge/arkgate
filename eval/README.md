@@ -48,7 +48,7 @@ Writes `eval/report.json`; exits non-zero if any case is not `PASS`.
 ## Comparative eval (with-Ark vs without-Ark)
 
 Measures enthusiast prompts under two conditions: codegen **without** layer gates vs
-**with** Ark (`ark.config.json`, write-gate, `/ark-architect`). Default CI uses
+**with** Ark (`ark.config.json`, write-gate, `/ark-adopt`). Default CI uses
 **static oracle mode** — deterministic, no live agent:
 
 ```bash
@@ -69,7 +69,7 @@ blocker when live agents/API keys are absent.
 | Arm | What is present | Fixture-measured outcome |
 |-----|-----------------|--------------------------|
 | **without-gates** | Contract shape only (for measurement); **no** Agent Skills | Wrong placement → `ark-check` violations |
-| **with-gates** | Same contract + Agent Skills markers (`ark-place`, `ark-architect`) | Correct placement → green check |
+| **with-gates** | Same contract + Agent Skills markers (`ark-place`, `ark-adopt`) | Correct placement → green check |
 
 **CI-safe dry mode** (default) verifies every fixture pair with real `ark-check` and skills
 presence; no live LLM:
@@ -304,7 +304,7 @@ skill-driven mechanical edit must not reintroduce: stacked doc comments, a typed
 `server-only` placeholder module. The committed fixture contains each rejected and accepted
 shape; the runner proves the original and accepted source stay typecheck-clean under
 `noImplicitAny`, proves the route split fails, and requires the same outcome contract in
-`ark-fix`, `ark-autopilot`, and `ark-loop`. No live model or product-engine scanner is involved.
+`ark-autopilot`. No live model or product-engine scanner is involved.
 
 ```bash
 npm run eval:mechanical-edit-hygiene

@@ -6,27 +6,22 @@
 
 This directory is the **Agent Skills–compatible** packaging of the same
 closed `/ark-*` catalog shipped as flat templates for Ark install.
-**Closed catalog** (`ARK_SKILL_NAMES`) — first-class doors plus one-release
-redirect stubs. Add a name only with a live ROADMAP item.
+**Closed catalog** (`ARK_SKILL_NAMES`) — first-class doors only. Add a name
+only with a live ROADMAP item.
 
-Package version when last generated context: **arkgate@4.9.3**
+Package version when last generated context: **arkgate@4.9.7**
 Schema: agent-skills package contract `1.0`
 
 ## Skills (closed catalog)
 
 - `ark-adopt`
-- `ark-architect`
 - `ark-autopilot`
-- `ark-contract`
 - `ark-coverage`
 - `ark-explain`
 - `ark-explore`
-- `ark-fix`
-- `ark-loop`
 - `ark-order`
 - `ark-place`
 - `ark-runtime`
-- `ark-think`
 - `ark-upgrade`
 
 ## Install — Ark (host write path + skill catalogs)

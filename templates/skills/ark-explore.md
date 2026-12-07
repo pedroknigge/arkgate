@@ -62,7 +62,7 @@ one bounded decision needs 2–3 enforceable options.
   each file and no entry point covers it. Read `certainty` — `maybe-dynamic` and
   `maybe-unresolved` may still be loaded (open what the evidence names). A
   `partial` section is never a complete list. `--doctor --all` adds exports
-  nothing imports by name. Map only; deleting is `/ark-fix`, one file at a time.
+  nothing imports by name. Map only; deleting is `/ark-autopilot`, one file at a time.
   A framework or loader ArkGate does not know goes in `.ark/entry-points.json`
   with a reason. Never say "dead code". No new skill.
 - A doctor green / Healthy line must name a file, config key, or test.
@@ -153,7 +153,7 @@ If the consumer tree has a **domain glossary**, prefer its terms for layer/slice
 | **Primary post-green door:** messy / leftover design work / “clarify for AI” | Skill-shopping coverage or think for the same leftover work |
 | Spaghetti brownfield: patterns concurrent, design-weak under green check | Only “governed% + gates installed?” numbers → `/ark-coverage` |
 | Dual-plan **seed** (A remediation + B pattern bets) without applying | Apply the chosen option → `/ark-autopilot`; new file → `/ark-place` |
-| One bounded decision: 2–3 enforceable options (folded from leftover `/ark-think`) | Full apply → `/ark-autopilot`; extra off → `/ark-adopt`; one kernel candidate → `/ark-runtime`; one order-plane candidate → `/ark-order` |
+| One bounded decision: 2–3 enforceable options | Full apply → `/ark-autopilot`; extra off → `/ark-adopt`; one kernel candidate → `/ark-runtime`; one order-plane candidate → `/ark-order` |
 | Path-correct vs design-correct honesty | Plain-language tour / HTML report → `/ark-explain` |
 
 **Post-green single path:** when doctor `postGreenPath` / ENFORCE · leftover design work is active, **this skill
@@ -243,7 +243,7 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
 ## One decision (2–3 options)
 
 When the job is **one** bounded import-rule or ArkRules choice (not a full map), stay here.
-Leftover `/ark-think` redirects here. Do not invent a third door.
+One bounded decision lives here. Do not invent a third door.
 
 1. Open ≥5 source files on the decision surface. Name paths.
 2. Propose **2–3 options** that stay enforceable today. Label each by lens impact

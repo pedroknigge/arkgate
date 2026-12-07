@@ -34,7 +34,7 @@ describe('ACS07 placement A/B eval', () => {
     expect(bank.id).toBe('acs07-placement-ab');
     expect(bank.notAProductScore).toBe(true);
     expect(bank.skillsExpectedOnWithGates).toEqual(
-      expect.arrayContaining(['ark-place', 'ark-architect'])
+      expect.arrayContaining(['ark-place', 'ark-adopt'])
     );
     expect(bank.tasks.length).toBeGreaterThanOrEqual(4);
 
@@ -46,7 +46,7 @@ describe('ACS07 placement A/B eval', () => {
         fs.existsSync(path.join(base, 'with-gates', '.agents/skills/ark-place/SKILL.md'))
       ).toBe(true);
       expect(
-        fs.existsSync(path.join(base, 'with-gates', '.agents/skills/ark-architect/SKILL.md'))
+        fs.existsSync(path.join(base, 'with-gates', '.agents/skills/ark-adopt/SKILL.md'))
       ).toBe(true);
       expect(
         fs.existsSync(path.join(base, 'without-gates', '.agents/skills/ark-place/SKILL.md'))

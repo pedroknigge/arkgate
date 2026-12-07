@@ -107,8 +107,8 @@ structure candidate is under contract when its layer declares a rule on the sugg
 **sensor** (the rule id is yours to name); an invariant candidate by its id. Frozen counts the
 ArkRules-plane keys (`ARKRULE_*` / `INVARIANT_*`) in `.ark-baseline.json`. `--doctor` shows the
 same counts as `rulesMigration` (JSON and human line), and the MCP payload matches the CLI. Route
-extraction through `/ark-fix` or `/ark-loop` (one pilot card at a time) and declaration
-through `/ark-contract` editing `arkrules/<Layer>.json` (ADR 0015 — no new skill names).
+extraction through `/ark-autopilot` (one pilot card at a time) and declaration
+through `/ark-adopt` editing `arkrules/<Layer>.json` (ADR 0015 — no new skill names).
 Report residual as **`[Layer]`** (import edges / baseline) vs **`[ArkRules]`** (inventory /
 structure / invariants). Case study shape:
 [arkrules-migration-case-study.md](plans/README.md).
@@ -118,7 +118,7 @@ structure / invariants). Case study shape:
 Prefer project-local `npx arkgate upgrade …` over bare PATH `ark` — global **2.x** is mutative
 and unsafe next to 3.8+/4.0 ([field footgun](releases/4.0.0.md#field-footgun--global-arkgate-2x-on-path)).
 
-## 3. Make the contract real (via `/ark-contract`)
+## 3. Make the contract real (via `/ark-adopt`)
 
 - **Classify the ungoverned tree.** `ark-check --coverage` leads with `Governed: N%` and
   proposes a layer per ungoverned directory. Add the recognized ones; decide the layer for the
@@ -197,7 +197,7 @@ applicable) so new keys carry the sensor. Do not treat stale v1 rows as a wildca
   query. If CODEOWNERS reserves the data layer, migrate one route as a pattern and hand bulk
   work over; interleaved transactions aren't a pure relocation — flag them.
 
-`/ark-fix` resolves each cluster at the root cause; fixing a frozen violation shrinks the
+`/ark-autopilot` resolves each cluster at the root cause; fixing a frozen violation shrinks the
 baseline permanently. Re-freeze lower with `--update-baseline` as you go.
 
 ## 6. Shape residual — extraction cards (judgment assist, P05)
@@ -221,7 +221,7 @@ Do not:
   - big-bang the whole monorepo
 Success: <falsifiable signal, e.g. 0 routes import @prisma/client>
 Kill-switch: <when to stop, e.g. if 2 PRs still confuse ownership → stop layer add>
-Next: /ark-fix (one cluster) | /ark-autopilot (user ok on B) | /ark-explore shape-focus
+Next: /ark-autopilot (one cluster or user-approved plan B) | /ark-explore shape-focus
 ```
 
 CLI sensors:

@@ -205,7 +205,7 @@ function buildReport({ bank, results, failures, mode }) {
       'Informational maintainer A/B only — never a package trust score or release blocker.',
       'Dry mode verifies fixture pairs with real ark-check and skills-presence markers.',
       'Live mode is optional and offline; absent API keys must not fail CI.',
-      'withGates arm: ark.config contract + Agent Skills markers (ark-place, ark-architect).',
+      'withGates arm: ark.config contract + Agent Skills markers (ark-place, ark-adopt).',
       'withoutGates arm: same contract shape for measurement, wrong placement, no skills.',
     ],
     resultsPath: {
@@ -241,7 +241,7 @@ function runDry(bank) {
     throw new Error('placement-ab tasks.json has no tasks');
   }
 
-  const skillsExpected = bank.skillsExpectedOnWithGates ?? ['ark-place', 'ark-architect'];
+  const skillsExpected = bank.skillsExpectedOnWithGates ?? ['ark-place', 'ark-adopt'];
   const results = [];
   let failures = 0;
 

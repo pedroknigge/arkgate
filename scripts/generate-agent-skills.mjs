@@ -90,8 +90,8 @@ function packageReadme() {
 
 This directory is the **Agent Skills–compatible** packaging of the same
 closed \`/ark-*\` catalog shipped as flat templates for Ark install.
-**Closed catalog** (\`ARK_SKILL_NAMES\`) — first-class doors plus one-release
-redirect stubs. Add a name only with a live ROADMAP item.
+**Closed catalog** (\`ARK_SKILL_NAMES\`) — first-class doors only. Add a name
+only with a live ROADMAP item.
 
 Package version when last generated context: **arkgate@${version}**
 Schema: agent-skills package contract \`1.0\`

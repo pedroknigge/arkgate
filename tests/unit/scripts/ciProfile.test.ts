@@ -50,7 +50,6 @@ describe('decideCiProfile', () => {
     expect(profile.docs_only).toBe(false);
     expect(profile.hygiene).toBe(false);
     expect(profile.profile).toBe('code');
-    expect(profile.confidence_cmd).toBe('npm run test:coverage');
     expect(profile.fail_fast).toBe(true);
     expect(profile.ts_compat_include).toEqual([
       { node: 20, pm: { name: 'npm', version: '10.8.2' } },
@@ -78,7 +77,6 @@ describe('decideCiProfile', () => {
     expect(main.docs_only).toBe(false);
     expect(main.hygiene).toBe(false);
     expect(main.profile).toBe('full_matrix');
-    expect(main.confidence_cmd).toBe('npm run test:confidence');
     expect(main.fail_fast).toBe(false);
     expect(main.ts_compat_include).toHaveLength(12);
     expect(main.gallery_include).toHaveLength(3);
@@ -105,7 +103,6 @@ describe('decideCiProfile', () => {
     });
     expect(releaseLabel.full_matrix).toBe(false);
     expect(releaseLabel.profile).toBe('code');
-    expect(releaseLabel.confidence_cmd).toBe('npm run test:coverage');
 
     const branch41 = decideCiProfile({
       eventName: 'pull_request',
@@ -116,7 +113,6 @@ describe('decideCiProfile', () => {
     });
     expect(branch41.full_matrix).toBe(false);
     expect(branch41.profile).toBe('code');
-    expect(branch41.confidence_cmd).toBe('npm run test:coverage');
 
     const featRelease = decideCiProfile({
       eventName: 'pull_request',
@@ -144,7 +140,6 @@ describe('decideCiProfile', () => {
     expect(profile.run_packed).toBe(false);
     expect(profile.run_onboarding).toBe(false);
     expect(profile.run_perf).toBe(false);
-    expect(profile.confidence_cmd).toBe('npm run test:coverage');
   });
 
   it('classifies hygiene PRs (lock ± package.json-with-lock ± docs ± q06) and skips heavy matrices', () => {
@@ -186,7 +181,6 @@ describe('decideCiProfile', () => {
       expect(profile.run_packed, label).toBe(false);
       expect(profile.run_onboarding, label).toBe(false);
       expect(profile.run_perf, label).toBe(false);
-      expect(profile.confidence_cmd, label).toBe('npm run test:coverage');
       expect(profile.fail_fast, label).toBe(true);
     }
   });
@@ -285,7 +279,6 @@ describe('decideCiProfile', () => {
     expect(docs.run_packed).toBe(true);
     expect(docs.run_onboarding).toBe(true);
     expect(docs.run_perf).toBe(true);
-    expect(docs.confidence_cmd).toBe('npm run test:confidence');
     expect(docs.fail_fast).toBe(false);
 
     const hygieneLabeled = decideCiProfile({
@@ -300,7 +293,6 @@ describe('decideCiProfile', () => {
     expect(hygieneLabeled.profile).toBe('full_matrix');
     expect(hygieneLabeled.run_packed).toBe(true);
     expect(hygieneLabeled.run_onboarding).toBe(true);
-    expect(hygieneLabeled.confidence_cmd).toBe('npm run test:confidence');
 
     const releaseStaysSlim = decideCiProfile({
       eventName: 'pull_request',
@@ -311,7 +303,6 @@ describe('decideCiProfile', () => {
     });
     expect(releaseStaysSlim.full_matrix).toBe(false);
     expect(releaseStaysSlim.docs_only).toBe(true);
-    expect(releaseStaysSlim.confidence_cmd).toBe('npm run test:coverage');
 
     const mainHygiene = decideCiProfile({
       eventName: 'push',
@@ -322,7 +313,6 @@ describe('decideCiProfile', () => {
     expect(mainHygiene.hygiene).toBe(false);
     expect(mainHygiene.profile).toBe('full_matrix');
     expect(mainHygiene.run_packed).toBe(true);
-    expect(mainHygiene.confidence_cmd).toBe('npm run test:confidence');
   });
 
   it('treats mixed docs+code as code and skips perf when only non-perf code paths change', () => {
@@ -365,7 +355,6 @@ describe('decideCiProfile', () => {
     expect(profile.profile).toBe('code');
     expect(profile.code).toBe(true);
     expect(profile.run_packed).toBe(true);
-    expect(profile.confidence_cmd).toBe('npm run test:coverage');
   });
 
   it('release-prepare branch names stay on the path their files earned', () => {
@@ -378,7 +367,6 @@ describe('decideCiProfile', () => {
     });
     expect(profile.full_matrix).toBe(false);
     expect(profile.docs_only).toBe(true);
-    expect(profile.confidence_cmd).toBe('npm run test:coverage');
     expect(profile.run_packed).toBe(false);
   });
 });

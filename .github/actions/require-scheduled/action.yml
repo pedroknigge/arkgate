@@ -1,0 +1,56 @@
+name: Require scheduled matrix
+description: Fail closed when an expected matrix did not run or succeed.
+inputs:
+  label:
+    description: Human label for the matrix.
+    required: true
+  profile_result:
+    description: Result of the ci-profile job.
+    required: true
+  scheduled:
+    description: The profile output that says whether the matrix was scheduled (true/false).
+    required: true
+  matrix_result:
+    description: Result of the matrix job.
+    required: true
+  build_result:
+    description: Result of the build job that the matrix depends on.
+    required: true
+  skip_message:
+    description: Message when the matrix was intentionally skipped.
+    required: true
+  build_failure:
+    description: Message when the build did not succeed.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Require every matrix cell when scheduled
+      shell: bash
+      env:
+        LABEL: ${{ inputs.label }}
+        PROFILE_RESULT: ${{ inputs.profile_result }}
+        SCHEDULED: ${{ inputs.scheduled }}
+        MATRIX_RESULT: ${{ inputs.matrix_result }}
+        BUILD_RESULT: ${{ inputs.build_result }}
+        SKIP_MESSAGE: ${{ inputs.skip_message }}
+        BUILD_FAILURE: ${{ inputs.build_failure }}
+      run: |
+        set -euo pipefail
+        if [ "$PROFILE_RESULT" != "success" ]; then
+          echo "ci-profile did not succeed (result=$PROFILE_RESULT)" >&2
+          exit 1
+        fi
+        if [ "$SCHEDULED" = "false" ]; then
+          echo "$SKIP_MESSAGE"
+          exit 0
+        fi
+        if [ "$SCHEDULED" != "true" ]; then
+          echo "$LABEL missing/invalid schedule flag: ${SCHEDULED:-<empty>}" >&2
+          exit 1
+        fi
+        if [ "$BUILD_RESULT" != "success" ]; then
+          echo "$BUILD_FAILURE" >&2
+          exit 1
+        fi
+        test "$MATRIX_RESULT" = success

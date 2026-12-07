@@ -138,7 +138,7 @@ describe('Codex skill parity + legacy prompts', () => {
     writeAgents(root);
     const codexHome = mk('ark-cxhome-');
     fs.mkdirSync(path.join(codexHome, 'prompts'), { recursive: true });
-    fs.writeFileSync(path.join(codexHome, 'prompts', 'ark-fix.md'), '---\nname: ark-fix\n---\n');
+    fs.writeFileSync(path.join(codexHome, 'prompts', 'ark-place.md'), '---\nname: ark-place\n---\n');
     const prev = process.env.CODEX_HOME;
     process.env.CODEX_HOME = codexHome;
     try {
@@ -156,11 +156,11 @@ describe('Codex skill parity + legacy prompts', () => {
     const root = mk();
     writeAgents(root);
     const codexHome = mk('ark-cxstale-');
-    const skillDir = path.join(codexHome, 'skills', 'ark-fix');
+    const skillDir = path.join(codexHome, 'skills', 'ark-place');
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillDir, 'SKILL.md'),
-      '---\nname: ark-fix\narkVersion: 1.0.0\n---\nbody\n'
+      '---\nname: ark-place\narkVersion: 1.0.0\n---\nbody\n'
     );
     // install one skill only → missing rest + stale present
     const prev = process.env.CODEX_HOME;
@@ -285,10 +285,10 @@ describe('multi-host skill hints (no exclusive Codex legacy)', () => {
     fs.mkdirSync(path.join(root, '.codex', 'prompts'), { recursive: true });
     fs.writeFileSync(path.join(root, '.codex', 'prompts', 'ark-explore.md'), 'legacy\n');
     const codexHome = mk('ark-doc-home-');
-    fs.mkdirSync(path.join(codexHome, 'skills', 'ark-fix'), { recursive: true });
+    fs.mkdirSync(path.join(codexHome, 'skills', 'ark-place'), { recursive: true });
     fs.writeFileSync(
-      path.join(codexHome, 'skills', 'ark-fix', 'SKILL.md'),
-      '---\nname: ark-fix\narkVersion: 1.0.0\n---\n'
+      path.join(codexHome, 'skills', 'ark-place', 'SKILL.md'),
+      '---\nname: ark-place\narkVersion: 1.0.0\n---\n'
     );
     const config = JSON.parse(fs.readFileSync(path.join(root, 'ark.config.json'), 'utf8'));
     const files = [path.join(root, 'src', 'a.ts')];

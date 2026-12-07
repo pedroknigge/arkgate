@@ -67,8 +67,9 @@ minimal (`typescript-ark-host` exact). Do not add production deps without discus
 | `scripts/field-dogfood/` | Maintainer offline field gap smoke (`npm run test:field-dogfood-smoke`) |
 | `ROADMAP.md` | Implementation queue — **one `doing` at a time** |
 
-`packages/runtime` is the experimental **ArkRun** kernel (`@arkgate/runtime`; separate publish;
-not in the `arkgate` tarball).
+The experimental **ArkRun** kernel lives in `src/runtime/` and ships as `arkgate/runtime`.
+The old `@arkgate/runtime` companion is retired: existing npm versions stay installable,
+but this tree no longer builds or publishes it.
 
 Maintainer-only local notes may live under gitignored `internal/` — never commit field secrets.
 
@@ -132,10 +133,9 @@ the branch. Never commit screenshots or recordings.
 
 ## CI (this repo)
 
-Everyday PRs stay on **slim** CI (8 test shards, no mutation; the coverage
-floor runs on the full matrix). That is the path for a version-bump / prepare PR.
+Everyday PRs stay on **slim** CI (8 test shards, no mutation). That is the path for a version-bump / prepare PR.
 
-**Full matrix** (mutation + every packed / gallery / onboarding cell) runs on
+**Full matrix** (every packed / gallery / onboarding cell plus merged coverage) runs on
 `push` to `main`, or when you add the `full-matrix` label. Nothing else selects
 it — not a `release` label, not a branch name.
 
@@ -159,6 +159,10 @@ Boring path. No extra labels. No extra notes file.
 `npm run release:prepare -- X.Y.Z`. It updates the five surfaces above and
 regenerates the release-truth blocks, and it refuses a missing block or
 `Status:` line.
+
+**Budget:** after the version bump, run `npm run build && npm run budget:update`.
+It records the real pack. If the ceiling must rise, it refuses unless you re-run
+with `--approve "<reason>"`. Commit the budget file with the release.
 
 **Must write:** a [CHANGELOG.md](CHANGELOG.md) line for the version.
 
@@ -190,11 +194,12 @@ Older notes live under [docs/releases/](docs/releases/).
 
 ### Optional (not gates)
 
-- Label `full-matrix` if you want mutation on the PR. `push` to `main` already
-  runs that path.
+- Mutation runs on the release path (`npm run test:confidence`) and locally
+  (`npm run test:mutation`). The CI full matrix does not run mutation; do not
+  claim it does.
 - `docs/releases/X.Y.Z.md` — historical notes. Not required.
-- MCP registry, website sync, leftover `@arkgate/runtime` republish — after npm
-  `latest` if you want them. Not required to ship a patch.
+- MCP registry and website sync — after npm `latest` if you want them. Not
+  required to ship a patch.
 - MCP Registry: `mcp-publisher validate server.json && mcp-publisher publish server.json`.
   The descriptor launches `npx arkgate@X.Y.Z mcp --root .` (npx runs the bin named
   after the package; no `--config`, so a fresh project without `ark.config.json` still
@@ -208,22 +213,8 @@ Older notes live under [docs/releases/](docs/releases/).
   `ARK_REQUIRE_SIGNED_RELEASE_TAG=true` on the publish workflow only if you want
   signed-only again.
 
-### Registry state for deprecated `@arkgate/runtime`
+### Registry state for retired `@arkgate/runtime`
 
-The deprecation notice npm prints at install time comes from the registry, not from
-the package. Expected state, and the commands that set it (a maintainer with publish
-rights on `@arkgate/runtime` runs them once; nothing in CI does):
-
-```bash
-npm deprecate '@arkgate/runtime@*' 'Deprecated (ADR 0031): install arkgate and import from "arkgate/runtime" (Nest adapter: "arkgate/nestjs").'
-npm dist-tag add @arkgate/runtime@0.1.0-experimental.2 latest
-npm view @arkgate/runtime deprecated dist-tags --json   # check
-```
-
-Moving `latest` to the last build (`0.1.0-experimental.2`, same as `experimental`)
-means a bare `npm i @arkgate/runtime` gets the last build and the migration message,
-not the first build and npm's generic "no longer supported" text. No new version of
-the companion is published, so the `description` and README "Migrate" block in
-`packages/runtime/` stay in git only; the `npm deprecate` message is the one users see.
-Until a maintainer runs these commands, the registry still shows the generic text and
-`latest` → `0.1.0-experimental.0`.
+The companion is retired. Existing npm versions stay installable, and the registry
+already carries a deprecation message. Do not publish new versions. New work imports
+`arkgate/runtime` (Nest adapter: `arkgate/nestjs`) from package `arkgate`.

@@ -62,22 +62,23 @@ boundary, decision, or plan, update its authority and the docs hub row if needed
 
 The shipped skill *set* covers Layers + ArkRules + ArkRun + ArkOrder (when / not when /
 handoff). Filter: **Contener · Guiar · Ordenar** — contain the write, guide the next step,
-order leftover mess. First-class **`/ark-order`**; leftover `/ark-*`
-names are one-release stubs. ACS05 freeze was opened for that door
+order leftover mess. First-class **`/ark-order`**; the old redirect names are
+retired. ACS05 freeze was opened for that door
 ([ADR 0036](docs/adr/0036-skill-catalog-product-capacity.md)); Domain `ARK_SKILL_NAMES`
 still closes the list. Skills never enforce. ξ / Haken stay below the fold.
 
 ### Package index
 
-The product tree contains two publishable Node/TypeScript packages. Example manifests under
+The product tree contains one publishable Node/TypeScript package. Example manifests under
 `examples/` are gallery fixtures, not additional workspace packages. The live **ArkRun**
-kernel is `arkgate/runtime` **inside** package `arkgate`. `packages/runtime` is the leftover
-deprecated companion `@arkgate/runtime`, not the current kernel package.
+kernel is `arkgate/runtime` **inside** package `arkgate`. The old `@arkgate/runtime`
+companion is retired; existing npm versions stay installable, but this tree does not build
+or publish it.
 
 | Package path | Role | Manifest | Canonical docs | Docs status |
 |--------------|------|----------|----------------|-------------|
 | `.` | Stable ArkGate gate, CLIs, MCP, ESLint, schemas, integration assets, and in-package extras (`arkgate/runtime`, `arkgate/nestjs`, `arkgate/order`) | [package.json](package.json) | [README.md](README.md) · [package surface](docs/package-surface.md) | documented |
-| `packages/runtime` | Deprecated leftover companion **`@arkgate/runtime`** (`experimental` dist-tag). Last hub claim that this directory is the live experimental ArkRun kernel is **to-be (`Planned`)** — kept as history, not current as-is. | [package.json](packages/runtime/package.json) | [package README](packages/runtime/README.md) · [package surface](docs/package-surface.md#experimental-opt-in-surfaces) | documented |
+| ~~`packages/runtime`~~ | Retired companion **`@arkgate/runtime`**. Existing npm versions stay installable; this tree no longer builds or publishes it. Use `arkgate/runtime`. | — | [Package surface](docs/package-surface.md#experimental-opt-in-surfaces) | retired |
 
 ### Surface coverage
 
@@ -103,13 +104,13 @@ as-is — because `package.json` later added export `./order` and bins `arkgate-
 | MCP, `ark_manifest`, compatibility `ark://manifest`, write hooks, and registry descriptor | `bin/ark-mcp.mjs` · `server.json` | [MCP reference](docs/agent-guide.md#write-path-gate-mcp) · [AI gates](docs/ai-gates.md) | Real | — |
 | Config and public schemas | `ark.config.json` · `schemas/` · package schema exports | [Configuration](docs/configuration.md) · [Package surface](docs/package-surface.md) | Real | — |
 | ESLint plugin | package export `./eslint` · `src/eslint/index.ts` | [AI gates](docs/ai-gates.md#eslint-editor-feedback--same-contract-as-ci) | Real | — |
-| Agent integration assets | `templates/skills/` · `templates/agent-skills/` · `templates/hooks/` · `templates/tests/` | [Agent guide](docs/agent-guide.md#install-skills-ark-and-ecosystem) · [AI gates](docs/ai-gates.md) · [ADR 0036](docs/adr/0036-skill-catalog-product-capacity.md) | Real | first-class `/ark-order`; leftover names are one-release stubs; set covers Layers + ArkRules + ArkRun + ArkOrder |
+| Agent integration assets | `templates/skills/` · `templates/agent-skills/` · `templates/hooks/` · `templates/tests/` | [Agent guide](docs/agent-guide.md#install-skills-ark-and-ecosystem) · [AI gates](docs/ai-gates.md) · [ADR 0036](docs/adr/0036-skill-catalog-product-capacity.md) | Real | first-class `/ark-order`; old redirect names are retired; set covers Layers + ArkRules + ArkRun + ArkOrder |
 | Shape playbook, policy packs, and gallery starters | `templates/architecture-playbook.json` · `templates/policy-packs/` · `examples/` | [Enthusiast track](docs/enthusiast/README.md) | Demo | — |
 | GitHub Action | `action.yml` | [Action setup and inputs](docs/ai-gates.md#ci-backstop) · [Package surface](docs/package-surface.md) | Real | — |
 | Experimental ArkRun kernel (`arkgate/runtime`) | package export `./runtime` · `src/runtime/index.ts` · `src/index.ts` | [Package surface](docs/package-surface.md#experimental-opt-in-surfaces) · [Hardening](docs/production-hardening.md) | Partial | durability, not a second package |
 | Experimental ArkRun NestJS adapter | package export `./nestjs` · `src/nestjs/index.ts` | [Package surface](docs/package-surface.md#experimental-opt-in-surfaces) | Partial | — |
 | Optional ArkOrder plane (`arkgate/order`) | package export `./order` · `src/kernel/order/index.ts` | [Package surface](docs/package-surface.md#experimental-opt-in-surfaces) · [ArkOrder](docs/arkorder.md) | Partial | durability, same npm package; not `@arkgate/order` |
-| ~~Companion `@arkgate/runtime`~~ | deprecated leftover (ADR 0031) | [Package surface](docs/package-surface.md#experimental-opt-in-surfaces) | Deprecated | Use `arkgate/runtime` / `arkgate/nestjs` |
+| ~~Companion `@arkgate/runtime`~~ | retired (ADR 0031) | [Package surface](docs/package-surface.md#experimental-opt-in-surfaces) | Retired | Use `arkgate/runtime` / `arkgate/nestjs` |
 | Published payload and compatibility fixture | root `package.json` `files` · `scripts/verify-package-files.mjs` | [Package surface](docs/package-surface.md) · [Contributing](CONTRIBUTING.md) | Real | — |
 | Maintainer verification, evaluation, and release workflows | root scripts · `tests/` · `eval/` · `.github/workflows/` | [Contributing](CONTRIBUTING.md) · [Eval guide](eval/README.md) · [Roadmap](ROADMAP.md) | Real | — |
 
@@ -145,7 +146,7 @@ Before editing TypeScript or JavaScript source files:
 | Layer | Directories | Notes |
 |-------|-------------|-------|
 | DomainModel | `src/domain/` + generated pure CLI artifacts | Pure types and invariants. `fetch`, `process`, `Date.now`, `Math.random` are forbidden globals here — inject a port instead. |
-| Kernel | `src/kernel/`, `src/runtime/`, `src/gate.ts`, `src/index.ts`, `src/version.ts` | The gate API plus experimental ArkRun kernel sources (compiled into `arkgate/runtime`; deprecated companion still mirrors). May depend on DomainModel only. |
+| Kernel | `src/kernel/`, `src/runtime/`, `src/gate.ts`, `src/index.ts`, `src/version.ts` | The gate API plus experimental ArkRun kernel sources (compiled into `arkgate/runtime`). May depend on DomainModel only. |
 | Tooling | `src/eslint/`, `bin/`, `scripts/` | ESLint plugin, standalone CLIs, and repository scripts. May import **DomainModel only** (pure helpers). Not Kernel. |
 | FrameworkAdapters | `src/nestjs/` | Optional NestJS integration. May depend on Kernel only. |
 
@@ -238,7 +239,7 @@ retained shipped rationale lives in the [plan index](docs/plans/README.md):
 | [five-door-autonomy](docs/plans/README.md) | Shipped in **4.6.1** (`SK01`–`SK07` done; **published**) | Five doors (adopt / place / autopilot / explore / upgrade) write or map in-turn; CLI is sensor + gate; other names stay as shortcuts |
 | [team-parliament](docs/plans/README.md) | Shipped in **4.6.1** (`TW01`–`TW08` done) | Law vs feature: stewards, mixed-PR deny, ratchet vs base branch, cheap `--changed` check; doctor asks for stewards or shows list drift; identity is GitHub handle or email |
 | [alive-in-six-months](docs/plans/alive-in-six-months/README.md) | `AL01`–`AL04` done on `main` (#147); `AL05` parked field | Corrective honesty + field: D0 adopted, Propia created-path merge, stewards-or-adapt, first-run noun cut; does not close Z09 |
-| [arkrun](docs/plans/README.md) | Shipped in **4.7.0** (`RN01`–`RN16` done; **published**); `RN17` done; `PK01` done (**4.8.0** tree): kernel is `arkgate/runtime` in package `arkgate`; `@arkgate/runtime` deprecated | ArkRun gated extra: opt-in like ArkRules; enforced usage + complete declarations; does not close Z09/K01 |
+| [arkrun](docs/plans/README.md) | Shipped in **4.7.0** (`RN01`–`RN16` done; **published**); `RN17` done; `PK01` done (**4.8.0** tree): kernel is `arkgate/runtime` in package `arkgate`; `@arkgate/runtime` retired | ArkRun gated extra: opt-in like ArkRules; enforced usage + complete declarations; does not close Z09/K01 |
 | [one-catalog-one-root](docs/plans/README.md) | Shipped in **4.7.1** (`HS01`–`HS05` done; **published**) | One project `.agents/skills` catalog, visible `arkgate@version` in skill descriptions, no home duplicates, ArkRun routed through existing names |
 | [arkorder](docs/plans/README.md) | Shipped in **4.8.0** (`OR01`–`OR07` done; **published**); **4.8.1** invariant-coverage honesty; **4.8.2** skills four-plane honesty | Fourth extra: operational pattern (ξ vs s); opt-in `arkgate/order` **in the same npm package**; first freeze `release()`, later ξ is `proposeRelease` then `apply`; v0 physics is SaaS billing fixture; does not replace ArkRun; does not close Z09/K01 |
 | [arkorder-arkrun](docs/plans/README.md) | Shipped in **4.8.5** (`XP01`–`XP08` done; **published**) | ArkOrder × ArkRun: findable docs, one activation shape, ADR 0033 (runtime half is ArkRun), budget/freshness/human, in-memory compare. Does not close Z09/K01 |

@@ -341,17 +341,21 @@ describe('Z02 analysis completeness', () => {
 
   it('exposes one stable CI gate for the complete packed matrix', () => {
     const workflow = fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
+    const action = fs.readFileSync(
+      path.join(REPO, '.github/actions/require-scheduled/action.yml'),
+      'utf8'
+    );
     expect(workflow).toContain('ts-compat-gate:');
     expect(workflow).toContain('name: TypeScript compatibility gate');
     expect(workflow).toContain('ts-compat');
-    expect(workflow).toContain('MATRIX_RESULT: ${{ needs.ts-compat.result }}');
+    expect(workflow).toContain('matrix_result: ${{ needs.ts-compat.result }}');
+    expect(workflow).toContain('scheduled: ${{ needs.ci-profile.outputs.run_packed }}');
     // Gate still requires success when the packed matrix is scheduled; intentional
-    // docs-only skips use explicit run_packed=false only (empty fails closed).
-    expect(workflow).toContain('test "$MATRIX_RESULT" = success');
-    expect(workflow).toContain('ci-profile:');
-    expect(workflow).toContain('RUN_PACKED" = "false"');
-    expect(workflow).toContain('run_packed missing/invalid');
-    expect(workflow).toContain('ci-profile did not succeed');
+    // docs-only skips use explicit scheduled=false only (empty fails closed).
+    expect(action).toContain('test "$MATRIX_RESULT" = success');
+    expect(action).toContain('SCHEDULED" = "false"');
+    expect(action).toContain('missing/invalid schedule flag');
+    expect(action).toContain('ci-profile did not succeed');
   });
 
   it('exposes one stable CI gate for the Node, portability, and onboarding matrices', () => {

@@ -29,7 +29,7 @@ describe('P05 extraction card product surface', () => {
   });
 
   it('critical skills link the same template vocabulary', () => {
-    for (const skill of ['ark-explore.md', 'ark-fix.md', 'ark-autopilot.md', 'ark-loop.md']) {
+    for (const skill of ['ark-explore.md', 'ark-autopilot.md']) {
       const body = read(path.join('templates/skills', skill));
       expect(body, skill).toMatch(/extraction card/i);
       expect(body, skill).toMatch(/neverMechanicalSafe|mechanical-safe|never mechanical-safe/i);

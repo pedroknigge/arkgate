@@ -10,7 +10,7 @@ Compare agent-equivalent **placement** outcomes:
 1. **without-gates** — no Ark skills package available; wrong-layer placement as the
    agent-equivalent failure mode.
 2. **with-gates** — architecture contract + Agent Skills markers (`ark-place`,
-   `ark-architect` from the ACS05 packaging layout) available; correct layered placement.
+   `ark-adopt` from the ACS05 packaging layout) available; correct layered placement.
 
 Skills are **process** (coaching). Enforcement remains deterministic `ark-check` / hooks / CI.
 This suite never asks the package for an LLM pass/fail verdict.
@@ -64,7 +64,7 @@ template fields. Prefer dry mode for any automated gate.
 2. without-gates: intentional wrong placement (violates the contract); **no**
    `.agents/skills/`.
 3. with-gates: correct placement; include
-   `.agents/skills/ark-place/SKILL.md` and `.agents/skills/ark-architect/SKILL.md`
+   `.agents/skills/ark-place/SKILL.md` and `.agents/skills/ark-adopt/SKILL.md`
    (fixture markers are enough for dry mode).
 4. Append oracle metrics to `tasks.json`.
 5. Run `npm run eval:placement-ab` and the unit test.

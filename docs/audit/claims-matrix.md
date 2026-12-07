@@ -9,8 +9,8 @@ What stays true and current here:
 
 - The skill catalog is closed: Domain `ARK_SKILL_NAMES` closes the list, and the
   ACS05 freeze was opened for `/ark-order` as a first-class door
-  ([ADR 0036](../adr/0036-skill-catalog-product-capacity.md)). Leftover `/ark-*`
-  names are one-release stubs.
+  ([ADR 0036](../adr/0036-skill-catalog-product-capacity.md)). The old redirect
+  names are retired; only first-class doors ship.
 - The shipped skill set covers Layers + ArkRules + ArkRun + ArkOrder with
   when / not when / handoff, under the filter **Contener · Guiar · Ordenar** —
   contain the write, guide the next step, order leftover mess. `check:agent-skills`

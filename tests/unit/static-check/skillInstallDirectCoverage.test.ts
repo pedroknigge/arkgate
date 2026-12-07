@@ -217,8 +217,8 @@ describe('skill-install direct module contract', () => {
 
     expect(KNOWN_TOOLS).toContain('copilot');
     for (const [tool, target] of Object.entries(SKILL_TOOL_TARGETS)) {
-      const relativePath = target('ark-fix');
-      expect(relativePath, tool).toContain('ark-fix');
+      const relativePath = target('ark-place');
+      expect(relativePath, tool).toContain('ark-place');
       expect(path.isAbsolute(relativePath), tool).toBe(false);
     }
   });
@@ -418,8 +418,8 @@ describe('skill-install direct module contract', () => {
 
     expect(agentsMdSkillRefs(null)).toEqual([]);
     expect(
-      agentsMdSkillRefs('Use /ark-fix, then /ark-explore and /ark-fix; ignore /other.')
-    ).toEqual(['ark-explore', 'ark-fix']);
+      agentsMdSkillRefs('Use /ark-place, then /ark-explore and /ark-place; ignore /other.')
+    ).toEqual(['ark-explore', 'ark-place']);
 
     const consumer = temporaryRoot();
     const absentAgents = verifyHostSkillCatalog(consumer, ['codex']);
@@ -437,18 +437,18 @@ describe('skill-install direct module contract', () => {
     ).toMatchObject({ ok: true, compact: true });
 
     const missing = verifyHostSkillCatalog(consumer, ['codex', 'unknown', 'cursor'], {
-      skillNames: ['ark-fix', 'ark-explore'],
-      agentsText: 'Use /ark-fix, /ark-explore, and /ark-not-shipped.',
+      skillNames: ['ark-place', 'ark-explore'],
+      agentsText: 'Use /ark-place, /ark-explore, and /ark-not-shipped.',
     });
     expect(missing.checkedTools).toEqual(['codex', 'cursor']);
-    expect(missing.referenced).toEqual(['ark-explore', 'ark-fix']);
+    expect(missing.referenced).toEqual(['ark-explore', 'ark-place']);
     expect(missing.missing).toHaveLength(4);
 
-    write(consumer, SKILL_TOOL_TARGETS.codex('ark-fix'), 'skill');
+    write(consumer, SKILL_TOOL_TARGETS.codex('ark-place'), 'skill');
     write(consumer, SKILL_TOOL_TARGETS.codex('ark-explore'), 'skill');
     const verified = verifyHostSkillCatalog(consumer, new Set(['codex']), {
-      skillNames: ['ark-fix', 'ark-explore'],
-      agentsText: 'Use /ark-fix and /ark-explore.',
+      skillNames: ['ark-place', 'ark-explore'],
+      agentsText: 'Use /ark-place and /ark-explore.',
     });
     expect(verified).toMatchObject({ ok: true, missing: [] });
   });
@@ -474,7 +474,7 @@ describe('skill-install direct module contract', () => {
     expect(detectCodexRepoSkillGap(inactive)).toBeNull();
 
     const consumer = temporaryRoot();
-    write(consumer, 'AGENTS.md', '# ArkGate\nUse /ark-fix.\n');
+    write(consumer, 'AGENTS.md', '# ArkGate\nUse /ark-place.\n');
     fs.mkdirSync(path.join(consumer, '.codex'), { recursive: true });
     const repoOnly = assessCodexSkillParity(consumer);
     expect(repoOnly).toMatchObject({
@@ -497,7 +497,7 @@ describe('skill-install direct module contract', () => {
         packageVersion: '99.0.0',
         skills: [
           {
-            name: 'ark-fix',
+            name: 'ark-place',
             contentIdentity: `sha256:${'a'.repeat(64)}`,
           },
         ],
@@ -554,7 +554,7 @@ describe('skill-install direct module contract', () => {
   it('detects direct host gaps and renders every remediation class', () => {
     const root = temporaryRoot();
     expect(detectSkillGaps(root)).toEqual([]);
-    write(root, 'AGENTS.md', '# ArkGate\nUse /ark-fix.\n');
+    write(root, 'AGENTS.md', '# ArkGate\nUse /ark-place.\n');
 
     const producer = temporaryRoot();
     write(producer, 'AGENTS.md', '# ArkGate');
@@ -569,7 +569,7 @@ describe('skill-install direct module contract', () => {
     for (const directory of ['.claude', '.cursor', '.codex', '.grok', '.windsurf', '.clinerules']) {
       fs.mkdirSync(path.join(root, directory), { recursive: true });
     }
-    write(root, path.join('.codex', 'prompts', 'ark-fix.md'), 'legacy prompt');
+    write(root, path.join('.codex', 'prompts', 'ark-place.md'), 'legacy prompt');
     const missing = detectSkillGaps(root);
     expect(missing.map((gap) => gap.tool)).toEqual([
       'claude',

@@ -579,12 +579,8 @@ describe('P0–P5 First-Principles Architectural Improvements — End-to-End QA'
     it('enables treeshake: true in tsup configs and keeps dist bundles within release budgets', () => {
       const repoRoot = path.resolve(__dirname, '../../..');
       const rootTsup = fs.readFileSync(path.join(repoRoot, 'tsup.config.ts'), 'utf8');
-      const runtimeTsup = fs.readFileSync(
-        path.join(repoRoot, 'packages/runtime/tsup.config.ts'),
-        'utf8'
-      );
       expect(rootTsup).toContain('treeshake: true');
-      expect(runtimeTsup).toContain('treeshake: true');
+      expect(rootTsup).toContain("'runtime/index': 'src/runtime/index.ts'");
 
       const distIndexEsm = path.join(repoRoot, 'dist/index.js');
       const distIndexCjs = path.join(repoRoot, 'dist/index.cjs');

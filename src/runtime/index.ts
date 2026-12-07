@@ -10,7 +10,7 @@
  * `createStrictArkKernel` is the factory: each call is a new isolated instance.
  * There is no process-wide singleton. Architecture gates (CLI / MCP / eslint) do
  * **not** require this entry. Opt-in extra of package `arkgate` (ADR 0031).
- * `@arkgate/runtime` is deprecated.
+ * `@arkgate/runtime` is retired.
  *
  * @packageDocumentation
  */

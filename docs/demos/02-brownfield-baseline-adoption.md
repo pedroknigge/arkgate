@@ -67,5 +67,5 @@ New files must still pass without suppression.
 ## What this proves
 
 - Brownfield adoption starts with truthful diagnosis, not a green check at any cost.
-- `/ark-adopt` and `/ark-contract` align messy trees to the canonical profile.
+- `/ark-adopt` and `/ark-autopilot` align messy trees to the canonical profile.
 - Baselines ratchet down; they do not replace architecture fixes.

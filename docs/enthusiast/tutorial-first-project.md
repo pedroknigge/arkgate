@@ -61,7 +61,7 @@ Or copy a [gallery starter](../enthusiast/how-to-gallery-starter.md) and run `np
 npx ark-check --install-agent-gates
 ```
 
-This installs the five doors (`/ark-adopt`, `/ark-place`, `/ark-autopilot`, `/ark-explore`, `/ark-upgrade`) and leftover shortcut names for Claude, Cursor, Codex, Grok, and other detected hosts.
+This installs the nine first-class doors (`/ark-adopt`, `/ark-place`, `/ark-autopilot`, `/ark-explore`, `/ark-upgrade`, `/ark-order`, `/ark-runtime`, `/ark-coverage`, `/ark-explain`) for Claude, Cursor, Codex, Grok, and other detected hosts.
 
 ## 6. Verify honestly
 

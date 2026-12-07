@@ -43,9 +43,9 @@ unreachable.
 
 ## Consequences
 
-- Catalog count is **14** this release (9 first-class + 5 stubs). Stubs may
-  drop in a later item when old docs have moved. Leftover mechanical-edit
-  names (`ark-fix`, `ark-loop`) keep the Y04 hygiene outcomes until they drop.
+- Catalog count was **14** at this decision (9 first-class + 5 stubs).
+  **Update 2026-12:** the 5 stubs were retired; the catalog is 9 first-class
+  doors. The Y04 mechanical-edit outcomes live in `ark-autopilot`.
 - Generate / check still require 1:1 flat templates ↔ Agent Skills layout.
 - Host projections and dogfood links follow `ARK_SKILL_NAMES`.
 - Do not invent `/ark-run`. Do not force extras on. Do not weaken write + PR gates.

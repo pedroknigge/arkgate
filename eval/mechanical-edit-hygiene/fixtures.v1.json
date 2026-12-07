@@ -1,9 +1,7 @@
 {
   "schemaVersion": "1.0",
   "skillPaths": [
-    "templates/skills/ark-fix.md",
-    "templates/skills/ark-autopilot.md",
-    "templates/skills/ark-loop.md"
+    "templates/skills/ark-autopilot.md"
   ],
   "requiredSkillOutcomes": [
     "merge into the existing doc comment",

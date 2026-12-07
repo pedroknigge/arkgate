@@ -222,7 +222,7 @@ function physicalCohesionHtml(pc) {
         .join('\n') +
       (pc.truncated > 0 ? `<p class="muted">…(+${pc.truncated} more concept(s) in doctor JSON)</p>` : '');
   const pilot = pc.reshapePilot?.nextPilot
-    ? `<p class="muted">next pilot (proposed, never applied): ${esc(pc.reshapePilot.nextPilot.pilotTarget)} — one pilot at a time via /ark-loop; merges are judgment cards only.</p>`
+    ? `<p class="muted">next pilot (proposed, never applied): ${esc(pc.reshapePilot.nextPilot.pilotTarget)} — one pilot at a time via /ark-autopilot; merges are judgment cards only.</p>`
     : '';
   return `
   <section class="section card" data-advisory="physicalCohesion">

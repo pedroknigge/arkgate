@@ -97,12 +97,12 @@ the same files or weaken the gate.
    call sites). Migrating everything at once is how adoptions die. List the
    rest as follow-ups in the report. New files after the extra is on go through **`/ark-place`**.
 4. **Resolve availability** — `npm install arkgate` already ships `arkgate/runtime`.
-   Import from `arkgate/runtime` (or `arkgate/nestjs`). `@arkgate/runtime` is deprecated.
+   Import from `arkgate/runtime` (or `arkgate/nestjs`). `@arkgate/runtime` is retired.
 5. **Wire through the kernel** — read the
    [experimental opt-in surfaces](https://github.com/pedroknigge/arkgate/blob/main/docs/package-surface.md#experimental-opt-in-surfaces)
    (primary kernel guide; import `arkgate/runtime` from the same `arkgate` tarball). Optional
    durability non-claim: [production-hardening.md](https://github.com/pedroknigge/arkgate/blob/main/docs/production-hardening.md).
-   Do **not** treat `packages/runtime/README.md` (deprecated companion leftover) as the kernel guide.
+   Do **not** treat the retired companion as the kernel guide.
    - Call `createStrictArkKernel` (or an admission sibling: `createArkKernel`, `*FromConfig`) **only**
      inside `arkRun.kernelRoots` (`compositionRoots` is a legacy alias — still valid). Each call is a new instance — no process-wide singleton.
    - Keep Domain-role layers kernel-free (`ARKRUN_KERNEL_IN_DOMAIN`).

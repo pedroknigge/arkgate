@@ -195,7 +195,7 @@
       "name": "ArkRules",
       "reach": [
         { "kind": "command", "text": "npx arkgate-check" },
-        { "kind": "skill", "text": "/ark-contract" }
+        { "kind": "skill", "text": "/ark-autopilot" }
       ],
       "proofs": [
         {

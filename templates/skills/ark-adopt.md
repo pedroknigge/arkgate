@@ -87,8 +87,8 @@ reality**, freeze only genuine debt. A green check over a wrong config is a **fa
 
 The CLI is a **sensor and gate**, never the deliverable. **CLI budget:** one
 `ark-check --recommend` or `--coverage` / `--doctor`; then write; then `ark-check`.
-Forbidden as the result: preview-only adopt, “approve?”, or `STOP — invoke /ark-architect`
-/ `/ark-contract`. Do that work **here**.
+Forbidden as the result: preview-only adopt, “approve?”, or a `STOP` that defers
+the same session-0 job. Do that work **here**.
 
 **Still never:** weaken `ark.config.json`; invent `mechanical-safe` kinds; claim finished
 while leftover design work remains.

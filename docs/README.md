@@ -55,7 +55,7 @@ Product site: [arkgate.online](https://www.arkgate.online/) · npm: [`arkgate`](
 | Doc | What it is |
 |-----|------------|
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, rules, thin publish |
-| [ROADMAP.md](../ROADMAP.md) | Live implementation queue (one `doing` at a time). Superseded history: git + [CHANGELOG.md](../CHANGELOG.md) |
+| [ROADMAP.md](../ROADMAP.md) | Live implementation queue (one `doing` at a time). Superseded history: git + [CHANGELOG.md](https://github.com/pedroknigge/arkgate/blob/main/CHANGELOG.md) |
 | [adr/](adr/README.md) | Architecture decisions ([0032](adr/0032-writes-via-aggregate-sensor.md) writes-via-aggregate · [0033](adr/0033-arkorder-runtime-half-is-arkrun.md) ArkOrder runtime half · [0034](adr/0034-arkorder-valved-loop.md) valved loop · [0036](adr/0036-skill-catalog-product-capacity.md) skill catalog capacity) |
 | [SECURITY.md](../SECURITY.md) · [threat-model.md](threat-model.md) | Security |
 
@@ -67,15 +67,15 @@ These are **not** the day-to-day product path. They stay in the repo for evidenc
 
 | Area | Path |
 |------|------|
-| Release notes (by version) | [releases/](releases/) · npm [CHANGELOG.md](../CHANGELOG.md) (current + recent, 4.6+) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md) |
+| Release notes (by version) | [releases/](releases/) · npm [CHANGELOG.md](https://github.com/pedroknigge/arkgate/blob/main/CHANGELOG.md) (current + recent, 4.6+) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md) |
 | Epic plans | [plans/ index](plans/README.md) — one page for plan status; open-work and live-surface plan bodies kept, fully retired bodies in git history. Live: [alive-in-six-months](plans/alive-in-six-months/README.md) (`AL01`–`AL04` done; `AL05` parked). |
 | Claims audit | [2026-11-29 deep docs audit](audit/2026-11-29-docs-audit.md) · [retirement note](audit/claims-matrix.md) (full old matrix in git history) |
 | Runtime hardening (experimental) | [production-hardening.md](production-hardening.md) |
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
-Current release: [CHANGELOG](../CHANGELOG.md) (`arkgate@4.9.7`; confirm npm with `npm view arkgate@4.9.7 version`; does not close `K01`).
+Current release: [CHANGELOG](https://github.com/pedroknigge/arkgate/blob/main/CHANGELOG.md) (`arkgate@4.9.7`; confirm npm with `npm view arkgate@4.9.7 version`; does not close `K01`).
 <!-- END GENERATED: release-truth -->
-Release history: [CHANGELOG.md](../CHANGELOG.md) (current truth) · [releases/](releases/) (per-version notes) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md). Plain-English history: [arkgate.online/changelog](https://www.arkgate.online/changelog/). Config: [configuration.md](configuration.md).
+Release history: [CHANGELOG.md](https://github.com/pedroknigge/arkgate/blob/main/CHANGELOG.md) (current truth) · [releases/](releases/) (per-version notes) · [pre-4.6 archive](archive/CHANGELOG-pre-4.6.md). Plain-English history: [arkgate.online/changelog](https://www.arkgate.online/changelog/). Config: [configuration.md](configuration.md).
 
 ---
 

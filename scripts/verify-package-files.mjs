@@ -34,7 +34,6 @@ const REQUIRE_LISTED = [
   'templates',
   'README.md',
   'LICENSE',
-  'CHANGELOG.md',
 ];
 
 /**
