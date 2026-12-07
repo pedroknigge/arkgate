@@ -49,6 +49,7 @@ jobs:
       code: ${{ steps.decide.outputs.code }}
       docs_only: ${{ steps.decide.outputs.docs_only }}
       hygiene: ${{ steps.decide.outputs.hygiene }}
+      law_only: ${{ steps.decide.outputs.law_only }}
       profile: ${{ steps.decide.outputs.profile }}
       run_perf: ${{ steps.decide.outputs.run_perf }}
       run_packed: ${{ steps.decide.outputs.run_packed }}
@@ -494,10 +495,24 @@ jobs:
       # governance-coverage warnings (e.g. unclassified source files), so the config can
       # never silently rot below 100% coverage of src.
       - name: Architecture gate (ark-check)
-        run: npm run check:architecture
         env:
           ARK_CACHE_DIR: .ark/cache
           ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+          LAW_ONLY: ${{ needs.ci-profile.outputs.law_only }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          if [ "$LAW_ONLY" = "true" ]; then
+            ACK=docs/adr/policy-ack.json
+            if [ ! -f "$ACK" ]; then
+              echo "Law-only PR is missing $ACK (hash-bound policy acknowledgement)." >&2
+              exit 1
+            fi
+            node bin/ark-check.mjs --root . --config ark.config.json --strict \
+              --contract-session --author "$ACTOR" --policy-ack "$ACK"
+          else
+            npm run check:architecture
+          fi
 
       # Release truth: a released head CHANGELOG block without a Status line would
       # drift the npm-latest label silently. Fails CI on generated-block drift.

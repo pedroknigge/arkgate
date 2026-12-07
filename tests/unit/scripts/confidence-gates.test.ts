@@ -201,6 +201,14 @@ describe('confidence gate wiring', () => {
     expect(publishWorkflow).not.toMatch(/npm publish --access public --provenance/);
   });
 
+  it('law-only PRs run a contract session with a committed hash-bound ack', () => {
+    const ci = read('.github/workflows/ci.yml');
+    expect(ci).toContain('needs.ci-profile.outputs.law_only');
+    expect(ci).toContain('docs/adr/policy-ack.json');
+    expect(ci).toContain('--contract-session');
+    expect(ci).toContain('--policy-ack');
+  });
+
   it('packed matrix gates fail closed unless run_packed is explicit false', () => {
     const ci = read('.github/workflows/ci.yml');
     const action = read('.github/actions/require-scheduled/action.yml');

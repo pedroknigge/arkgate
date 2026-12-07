@@ -73,6 +73,12 @@ but this tree no longer builds or publishes it.
 
 Maintainer-only local notes may live under gitignored `internal/` — never commit field secrets.
 
+**Law-only PRs.** Changes to `ark.config.json`, `arkrules/*.json`, or `.ark-baseline.json`
+are a different change type. Keep the PR to the law file, its ADR note, and a hash-bound
+`docs/adr/policy-ack.json`. CI detects `law_only` and runs `ark-check --contract-session
+--author <actor> --policy-ack docs/adr/policy-ack.json`. A mixed law + product PR is
+rejected; split it.
+
 ---
 
 ## Rules of the road
