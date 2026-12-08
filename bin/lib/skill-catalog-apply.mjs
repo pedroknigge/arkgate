@@ -11,6 +11,7 @@ import {
   canonicalSkillPath,
   linkSkillHostAdapters,
   pruneHomeArkSkillDuplicates,
+  pruneRetiredProjectSkillCopies,
   skillTemplateNames,
 } from './skill-install.mjs';
 import { installSkillCatalog, skillInstallLine } from './skill-write.mjs';
@@ -39,6 +40,12 @@ export function applySkillCatalogFollowup({
           `  ${row.status.padEnd(7)} ${row.relativePath}  (adapter → .agents/skills/${row.name})`
         );
       }
+    }
+  }
+  if (!args.compact) {
+    const retired = pruneRetiredProjectSkillCopies(root, tools);
+    if (retired.removed.length > 0) {
+      console.log(`  pruned  ${retired.removed.length} retired skill copy(ies) from the project catalog`);
     }
   }
   if (args.pruneHomeDuplicates) {

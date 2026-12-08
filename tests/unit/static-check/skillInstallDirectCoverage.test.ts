@@ -24,6 +24,7 @@ import {
   normalizeToolsList,
   planSkillInstall,
   printSkillAndCodexGapHints,
+  pruneRetiredProjectSkillCopies,
   resolveTools,
   skillContentIdentity,
   skillContentMatchesTemplate,
@@ -794,5 +795,33 @@ describe('stale canonical catalog after package move (#278)', () => {
       'utf8'
     );
     expect(refreshed).not.toContain('local-stale-body');
+  });
+});
+
+describe('retired project skill copies', () => {
+  it('prunes managed retired directories and keeps current or custom skills', () => {
+    const root = temporaryRoot('ark-retired-skills-');
+    write(
+      root,
+      '.claude/skills/ark-fix/SKILL.md',
+      '---\nname: ark-fix\narkVersion: 4.8.0\n---\n# retired\n'
+    );
+    write(
+      root,
+      '.claude/skills/ark-loop/SKILL.md',
+      '---\nname: ark-loop\n---\n# user-authored, no arkVersion\n'
+    );
+    write(
+      root,
+      '.claude/skills/ark-place/SKILL.md',
+      '---\nname: ark-place\narkVersion: 4.9.7\n---\n# current\n'
+    );
+
+    const result = pruneRetiredProjectSkillCopies(root, ['claude']);
+    expect(result.removed).toContain('.claude/skills/ark-fix/SKILL.md');
+    expect(result.skipped).toContain('.claude/skills/ark-loop/SKILL.md');
+    expect(fs.existsSync(path.join(root, '.claude/skills/ark-fix'))).toBe(false);
+    expect(fs.existsSync(path.join(root, '.claude/skills/ark-loop/SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(root, '.claude/skills/ark-place/SKILL.md'))).toBe(true);
   });
 });
