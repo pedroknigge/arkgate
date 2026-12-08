@@ -690,7 +690,12 @@ function projectHasCanonicalCatalog(root, skillNames) {
  * Never deletes non-Ark skills.
  */
 export function pruneHomeArkSkillDuplicates(root, skillNames = skillTemplateNames()) {
-  const names = skillNames.length ? skillNames : skillTemplateNames();
+  const names = [
+    ...new Set([
+      ...(skillNames.length ? skillNames : skillTemplateNames()),
+      ...RETIRED_SKILL_NAMES,
+    ]),
+  ];
   const removed = [];
   if (!projectHasCanonicalCatalog(root, names)) {
     return { ok: false, reason: 'no-project-catalog', removed };
