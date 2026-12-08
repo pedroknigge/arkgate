@@ -690,7 +690,12 @@ function projectHasCanonicalCatalog(root, skillNames) {
  * Never deletes non-Ark skills.
  */
 export function pruneHomeArkSkillDuplicates(root, skillNames = skillTemplateNames()) {
-  const names = skillNames.length ? skillNames : skillTemplateNames();
+  const names = [
+    ...new Set([
+      ...(skillNames.length ? skillNames : skillTemplateNames()),
+      ...RETIRED_SKILL_NAMES,
+    ]),
+  ];
   const removed = [];
   if (!projectHasCanonicalCatalog(root, names)) {
     return { ok: false, reason: 'no-project-catalog', removed };
@@ -714,6 +719,54 @@ export function pruneHomeArkSkillDuplicates(root, skillNames = skillTemplateName
     }
   }
   return { ok: true, reason: 'pruned', removed };
+}
+
+/** Redirect names that no longer ship. Remove their managed project copies. */
+const RETIRED_SKILL_NAMES = Object.freeze([
+  'ark-architect',
+  'ark-contract',
+  'ark-fix',
+  'ark-loop',
+  'ark-think',
+]);
+
+/**
+ * Remove old managed project copies of retired skills. Only files carrying the
+ * `arkVersion` stamp are removed; a user-authored skill with the same name is
+ * left alone. Home catalogs are handled separately by
+ * `pruneHomeArkSkillDuplicates` and only with the explicit flag.
+ */
+export function pruneRetiredProjectSkillCopies(root, tools) {
+  const removed = [];
+  const skipped = [];
+  const seen = new Set();
+  for (const tool of tools) {
+    const target = SKILL_TOOL_TARGETS[tool];
+    if (!target) continue;
+    for (const name of RETIRED_SKILL_NAMES) {
+      const relativePath = target(name);
+      if (seen.has(relativePath)) continue;
+      seen.add(relativePath);
+      const fullPath = path.join(root, relativePath);
+      let content;
+      try {
+        content = fs.readFileSync(fullPath, 'utf8');
+      } catch {
+        continue;
+      }
+      if (!/^arkVersion:/m.test(content)) {
+        skipped.push(relativePath);
+        continue;
+      }
+      if (path.basename(fullPath) === 'SKILL.md') {
+        fs.rmSync(path.dirname(fullPath), { recursive: true, force: true });
+      } else {
+        fs.rmSync(fullPath, { force: true });
+      }
+      removed.push(relativePath);
+    }
+  }
+  return { removed, skipped };
 }
 
 // Skill names only, silent on a missing templates dir — for the freshness

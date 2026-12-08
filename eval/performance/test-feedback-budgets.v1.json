@@ -1,9 +1,16 @@
 {
   "schemaVersion": 1,
-  "runner": { "image": "ubuntu-latest", "node": "20" },
-  "method": "Z07 pure canonical-facts tests use parallel threads. The full mode runs the pure lane first, then two independent single-fork serial lanes: runtime (resident hook, scale bench, hook path, parse health) and adapters (adapter parity). The serial lanes start together, so their contribution is the slower lane, not the sum; this restores headroom after the corpus grew to the 40s ceiling. The PR lane keeps one serial runtime lane. Package isolation remains blocking in the build job instead of being duplicated in this edit-loop budget.",
+  "runner": {
+    "image": "ubuntu-latest",
+    "node": "20"
+  },
+  "method": "Z07 pure canonical-facts tests use parallel threads. The full mode runs the pure lane first, then two independent single-fork serial lanes: runtime (resident hook, scale bench, hook path, parse health) and adapters (adapter parity). The serial lanes start together, so their contribution is the slower lane, not the sum; this restores headroom after the corpus grew to the 40s ceiling. The PR lane keeps one serial runtime lane. Package isolation remains blocking in the build job instead of being duplicated in this edit-loop budget. The PR lane missed the old 10 s ceiling once at 10,019 ms (run 47948238418); the 12 s ceiling keeps ~20% headroom for runner variance.",
   "modes": {
-    "pr": { "maxWallMs": 10000 },
-    "full": { "maxWallMs": 40000 }
+    "pr": {
+      "maxWallMs": 12000
+    },
+    "full": {
+      "maxWallMs": 40000
+    }
   }
 }
