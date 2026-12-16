@@ -123,12 +123,14 @@ jobs:
           set -euo pipefail
           package="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).name")"
           version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
+          # npm trusted publishing can take several minutes to surface a new
+          # version ("being processed"); 4.10.0 took ~6 min. Wait up to 10 min.
           tarball_url=""
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 120); do
             if tarball_url="$(npm view "$package@$version" dist.tarball 2>/dev/null)" && [ -n "$tarball_url" ]; then
               break
             fi
-            echo "npm has not surfaced $package@$version yet (attempt $attempt); retrying in 5s..."
+            echo "npm has not surfaced $package@$version yet (attempt $attempt/120); retrying in 5s..."
             sleep 5
           done
           if [ -z "$tarball_url" ]; then
