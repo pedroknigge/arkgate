@@ -7,7 +7,7 @@ in the immutable pre-2.0 archive linked below.
 
 Minor release — the 2026-12 Musk audit: merged shard coverage, one-package runtime retirement, redirect-skill retirement, package budget ratchet, law-only contract session in CI, and an adoption-harness fix. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
 
-**Status: prepared** (npm `latest` remains **4.9.7** until Actions `publish-npm` publishes tagged 4.10.0).
+**Status: prepared.** Publish with tag `v4.10.0`; confirm with `npm view arkgate@4.10.0 version`.
 
 ### Added
 
