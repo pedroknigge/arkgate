@@ -168,6 +168,25 @@ function cloneCell(cell, work, sourceCache) {
   return root;
 }
 
+/**
+ * A zero-write refusal is not destructive onboarding. Compare preview/apply
+ * paths only when apply succeeded, and flag writes on a failed apply.
+ */
+export function applyParityIssues({ previewChanges, changes, applyStatus }) {
+  const issues = [];
+  if (
+    applyStatus === 0 &&
+    previewChanges.length > 0 &&
+    JSON.stringify(previewChanges) !== JSON.stringify(changes)
+  ) {
+    issues.push({ severity: 'P1', class: 'destructive-onboarding', message: 'preview/apply path parity mismatch' });
+  }
+  if (applyStatus !== 0 && changes.length > 0) {
+    issues.push({ severity: 'P1', class: 'destructive-onboarding', message: 'apply failed after writing files' });
+  }
+  return issues;
+}
+
 function runCell(cell, candidate, work, candidateSha, sourceCache) {
   const root = cloneCell(cell, work, sourceCache);
   const environment = { ...process.env, CODEX_HOME: path.join(root, '.ark-eval-codex'), ARK_ACTIVE_HOST: cell.host };
@@ -187,12 +206,20 @@ function runCell(cell, candidate, work, candidateSha, sourceCache) {
   const mergeGateState = checked.status === 0 && typeof coveragePercent === 'number' && coveragePercent >= 90 ? 'green' : 'adapt';
   const issues = [];
   const manualDecisions = [];
-  if (preview.status !== 0 || applied.status !== 0) {
-    issues.push({ severity: 'P2', class: 'repository-incompatibility', message: (applied.stderr || preview.stderr).trim().slice(0, 1200) });
+  const applyRefusedByGate = applied.status !== 0 && changes.length === 0;
+  if (preview.status !== 0 || (applied.status !== 0 && !applyRefusedByGate)) {
+    issues.push({
+      severity: 'P2',
+      class: applyRefusedByGate ? 'contract-decision' : 'repository-incompatibility',
+      message: diagnostic(applied.stdout || applied.stderr || preview.stderr || preview.stdout, root),
+    });
   }
-  if (previewChanges.length > 0 && JSON.stringify(previewChanges) !== JSON.stringify(changes)) {
-    issues.push({ severity: 'P1', class: 'destructive-onboarding', message: 'preview/apply path parity mismatch' });
+  if (applyRefusedByGate) {
+    manualDecisions.push(
+      'Retained as Adapt: start --apply refused by the confidence gate with zero file changes; preview retained.'
+    );
   }
+  issues.push(...applyParityIssues({ previewChanges, changes, applyStatus: applied.status }));
   if (checked.status !== 0) {
     issues.push({ severity: 'P2', class: 'repository-incompatibility', message: 'local strict-merge did not pass; retained as Adapt without bypass' });
     manualDecisions.push('Retained as Adapt after local strict-merge failure; no rule override or bypass was applied.');
@@ -344,4 +371,5 @@ function main() {
   }
 }
 
-main();
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();
