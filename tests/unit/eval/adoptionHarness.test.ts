@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { applyParityIssues } from '../../../eval/adoption-run.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const runner = path.join(repo, 'eval/adoption-run.mjs');
@@ -34,6 +35,30 @@ describe('V03 external adoption harness', () => {
     } finally {
       fs.rmSync(out, { recursive: true, force: true });
     }
+  });
+
+  it('does not call a zero-write confidence-gate refusal destructive', () => {
+    expect(
+      applyParityIssues({ previewChanges: ['a', 'b'], changes: [], applyStatus: 2 })
+    ).toEqual([]);
+    expect(
+      applyParityIssues({ previewChanges: ['a'], changes: [], applyStatus: 0 })
+    ).toEqual([
+      {
+        severity: 'P1',
+        class: 'destructive-onboarding',
+        message: 'preview/apply path parity mismatch',
+      },
+    ]);
+    expect(
+      applyParityIssues({ previewChanges: ['a'], changes: ['a'], applyStatus: 1 })
+    ).toEqual([
+      {
+        severity: 'P1',
+        class: 'destructive-onboarding',
+        message: 'apply failed after writing files',
+      },
+    ]);
   });
 
   it('keeps the public beta-exit matrix balanced without framework internals', () => {
