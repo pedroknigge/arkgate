@@ -25,7 +25,7 @@ Minor release — the 2026-12 Musk audit: merged shard coverage, one-package run
 - **CI hardening.** Four packed-matrix gates share `.github/actions/require-scheduled/action.yml`; hidden Vitest blobs upload with `include-hidden-files: true`; full `npm audit --audit-level=high` runs in CI and release; mutation remains release/local only and the dead `confidence_cmd` output is removed.
 - **Performance budgets.** `doctorResidentWarm@10000` ceiling 800 → 919 ms (30% over the recorded cycle observation; the 879 ms outlier sits below it); Z07 PR wall 10 s → 12 s after a 10,019 ms flake.
 - **Module budgets.** `layerMatch.ts`, `ark-shared.mjs`, and `ark-mcp-runtime.mjs` have ceilings; workspace detection extracted to `bin/lib/workspace-detect.mjs`; `ark-shared` 2,159 → 1,926 lines.
-- **CI runner capacity.** The workspace-portability macOS cell uses `macos-15-intel`; arm64 `macos-latest` runners can queue 20+ min and the portability tests are OS-level.
+- **CI runner capacity.** The workspace-portability macOS cell uses `macos-26-intel`; arm64 `macos-latest` runners can queue 20+ min and the portability tests are OS-level.
 
 ### Fixed
 
