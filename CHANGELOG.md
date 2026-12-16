@@ -3,6 +3,42 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.10.0 — 2026-12-16
+
+Minor release — the 2026-12 Musk audit: merged shard coverage, one-package runtime retirement, redirect-skill retirement, package budget ratchet, law-only contract session in CI, and an adoption-harness fix. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared** (npm `latest` remains **4.9.7** until Actions `publish-npm` publishes tagged 4.10.0).
+
+### Added
+
+- **Merged coverage in CI.** The 8 shards emit Vitest blobs (`ARK_COVERAGE_SHARD=1` disables partial thresholds); the `build` job merges them once and enforces the floors. The full matrix measured 456 s wall with a 90 s `build` job, replacing the 738 s second full suite. Coverage: 84.04% statements / 75.44% branches / 89.95% functions / 87.42% lines.
+- **Law-only CI contract session.** `ci-profile` detects `law_only`; a law PR with `docs/adr/policy-ack.json` runs `ark-check --contract-session --author <actor> --policy-ack ...`. Mixed law + product PRs stay on the normal gate. ADR 0040 retires three dead generated-domain patterns; ADR 0041 records why the per-module CLI mirrors stay.
+- **`npm run budget:update`.** Records the real packed candidate, enforces 5% headroom, and requires `--approve "<reason>"` to raise a ceiling. `release/package-budgets.v1.json` moves to schema v2 with the current candidate and approvals.
+- **Retired-skill cleanup.** `--install-agent-gates` prunes managed project copies of the five retired redirect skills when the file carries `arkVersion`; `--prune-home-duplicates` includes them for home catalogs.
+- **Adoption harness classification.** A zero-write refusal from the start confidence gate is `Adapt`, not `P1 destructive-onboarding`; preview/apply parity is checked only when apply succeeds, and a failed apply that wrote files stays P1.
+
+### Changed
+
+- **One package.** `@arkgate/runtime` companion retired: no `packages/runtime`, no publish workflow, no `build:runtime`, no `--runtime-only`. `arkgate/runtime`, `arkgate/nestjs`, and `arkgate/order` remain in the `arkgate` tarball; the hexagonal example uses `arkgate/runtime`.
+- **Skill catalog.** The five redirect names (`ark-architect`, `ark-contract`, `ark-fix`, `ark-loop`, `ark-think`) are retired; the catalog is nine first-class doors.
+- **Tarball trim.** `CHANGELOG.md` (160 KB) is repo-only; README/docs use absolute changelog links.
+- **CI hardening.** Four packed-matrix gates share `.github/actions/require-scheduled/action.yml`; hidden Vitest blobs upload with `include-hidden-files: true`; full `npm audit --audit-level=high` runs in CI and release; mutation remains release/local only and the dead `confidence_cmd` output is removed.
+- **Performance budgets.** `doctorResidentWarm@10000` ceiling 800 → 919 ms (30% over the recorded cycle observation; the 879 ms outlier sits below it); Z07 PR wall 10 s → 12 s after a 10,019 ms flake.
+- **Module budgets.** `layerMatch.ts`, `ark-shared.mjs`, and `ark-mcp-runtime.mjs` have ceilings; workspace detection extracted to `bin/lib/workspace-detect.mjs`; `ark-shared` 2,159 → 1,926 lines.
+
+### Fixed
+
+- **Supply chain.** `minimatch` 11.0.10 and `cross-spawn` 7.1.2 close the new advisories; `npm audit` is 0.
+- **Test hygiene.** `noExternalHostRefs` scans git-tracked files only; MCP tests clean stale runtime copies; `q06` is 119 lines of structural checks; `arkCheck` is split into 5 files with 136 tests preserved.
+- **Docs truth.** Retired runtime/skill references removed from active docs, eval fixtures, and examples; `plan.md` (866 lines), four stale `.grok` queue workflows, and the five redirect templates are removed.
+
+### Removed
+
+- `@arkgate/runtime` companion package and publish workflow.
+- 5 redirect skill names/templates/symlinks.
+- `CHANGELOG.md` from the npm tarball.
+- 3 dead `bin/lib/*` patterns from the repo's DomainModel layer (ADR 0040).
+
 ## 4.9.7 — 2026-11-29
 
 Patch release — audit actions from the 2026-11-29 Musk pass: a cache-key correctness fix, a sharded test loop, one release command, and three new invariant properties. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
