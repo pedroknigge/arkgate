@@ -352,12 +352,57 @@ function gitPaths(root, args, label) {
     .filter(Boolean);
 }
 
-function gitBlob(root, commit, relativePath) {
-  const result = git(root, ['show', `${commit}:./${relativePath}`]);
+/**
+ * Read many base blobs with one `git cat-file --batch` process.
+ * Same raw bytes as `git show <commit>:./<path>` (no textconv / filters).
+ */
+export function gitBlobs(root, commit, relativePaths) {
+  if (relativePaths.length === 0) return new Map();
+  const input = relativePaths.map((relativePath) => `${commit}:./${relativePath}`).join('\n') + '\n';
+  // encoding null + Buffer input: Node 22 rejects encoding:'buffer' when input is a string.
+  const result = spawnSync('git', ['cat-file', '--batch'], {
+    cwd: root,
+    input: Buffer.from(input, 'utf8'),
+    encoding: null,
+    maxBuffer: 2 * 1024 * 1024 * 1024,
+  });
   if (result.status !== 0) {
-    throw new Error(`base file unavailable (${relativePath}): ${(result.stderr || '').trim()}`);
+    throw new Error(`base file read failed: ${String(result.stderr || '').trim()}`);
   }
-  return result.stdout;
+  const out = result.stdout;
+  if (!Buffer.isBuffer(out)) {
+    throw new Error('base file read failed: empty batch output');
+  }
+  const blobs = new Map();
+  let offset = 0;
+  for (const relativePath of relativePaths) {
+    const eol = out.indexOf(0x0a, offset);
+    if (eol < 0) {
+      throw new Error(`base file unavailable (${relativePath}): truncated batch header`);
+    }
+    const header = out.toString('utf8', offset, eol);
+    if (header.endsWith(' missing')) {
+      throw new Error(`base file unavailable (${relativePath}): missing`);
+    }
+    const sizeToken = header.slice(header.lastIndexOf(' ') + 1);
+    const size = Number(sizeToken);
+    if (!Number.isFinite(size) || size < 0) {
+      throw new Error(`base file unavailable (${relativePath}): ${header || 'invalid batch header'}`);
+    }
+    const start = eol + 1;
+    const end = start + size;
+    if (end > out.length) {
+      throw new Error(`base file unavailable (${relativePath}): truncated batch body`);
+    }
+    blobs.set(relativePath, out.toString('utf8', start, end));
+    offset = end + 1; // trailing LF after each blob
+  }
+  return blobs;
+}
+
+function gitBlob(root, commit, relativePath) {
+  const blobs = gitBlobs(root, commit, [relativePath]);
+  return blobs.get(relativePath);
 }
 
 function incompleteGitResult(baseRef, error) {
@@ -410,9 +455,14 @@ export function evaluateGitDesignDelta({
     const baseConfig = JSON.parse(gitBlob(root, commit, normalizedConfigPath));
     const basePaths = gitPaths(root, ['ls-tree', '-r', '--name-only', '-z', commit], 'base tree listing failed')
       .filter((relativePath) => SOURCE_FILE.test(relativePath) && !relativePath.endsWith('.d.ts'));
-    const baseRecords = basePaths
-      .filter((relativePath) => layerForFile(root, relativePath, baseConfig?.layers ?? []))
-      .map((relativePath) => ({ path: relativePath, content: gitBlob(root, commit, relativePath) }));
+    const governed = basePaths.filter((relativePath) =>
+      layerForFile(root, relativePath, baseConfig?.layers ?? [])
+    );
+    const contents = gitBlobs(root, commit, governed);
+    const baseRecords = governed.map((relativePath) => ({
+      path: relativePath,
+      content: contents.get(relativePath),
+    }));
     const candidateRecords = currentRecords(root, config);
     const touchedPaths = [
       ...gitPaths(root, ['diff', '--relative', '--name-only', '-z', commit, '--'], 'candidate diff failed'),

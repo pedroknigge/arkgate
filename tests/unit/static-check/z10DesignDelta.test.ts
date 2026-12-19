@@ -13,6 +13,7 @@ import {
   evaluateGitDesignDelta,
   evaluateWriteDesignDelta,
   formatDesignDeltaBlock,
+  gitBlobs,
 } from '../../../bin/lib/design-delta.mjs';
 import { writeSemanticGateArtifacts } from '../../helpers/semanticGateArtifacts';
 
@@ -546,5 +547,63 @@ describe('Z10 base-relative design delta', () => {
     expect(manifest.exports['./schema/design-delta']).toBe(
       './schemas/ark.design-delta.schema.json'
     );
+  });
+
+  it('reads many base blobs with one git cat-file --batch (not one show per file)', () => {
+    const root = fixture();
+    const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+    const paths = [
+      'apps/web/src/product/legacy-policy.ts',
+      'apps/web/src/product/page.tsx',
+      'packages/shared/src/rules/listing.ts',
+    ];
+    const source = fs.readFileSync(path.resolve('bin/lib/design-delta.source.mjs'), 'utf8');
+    expect(source).toContain("['cat-file', '--batch']");
+    expect(source).toMatch(/gitBlobs\(root, commit, governed\)/);
+    expect(source).not.toMatch(
+      /\.map\(\(relativePath\) => \(\{\s*path: relativePath,\s*content: gitBlob/
+    );
+    const generated = fs.readFileSync(path.resolve('bin/lib/design-delta.mjs'), 'utf8');
+    expect(generated).toContain('["cat-file","--batch"]');
+    expect(generated.match(/cat-file/g)?.length).toBeGreaterThanOrEqual(1);
+
+    const blobs = gitBlobs(root, commit, paths);
+    expect(blobs.size).toBe(3);
+    for (const relativePath of paths) {
+      const shown = spawnSync('git', ['show', `${commit}:./${relativePath}`], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      expect(shown.status).toBe(0);
+      expect(blobs.get(relativePath)).toBe(shown.stdout);
+    }
+  });
+
+  it('fails closed when a batched base path is missing', () => {
+    const root = fixture();
+    const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+    expect(() => gitBlobs(root, commit, ['apps/web/src/product/does-not-exist.ts'])).toThrow(
+      /base file unavailable \(apps\/web\/src\/product\/does-not-exist\.ts\): missing/
+    );
+  });
+
+  it('matches git show for multi-byte content and files without a trailing newline', () => {
+    const root = fixture();
+    write(root, 'apps/web/src/product/señal.ts', 'export const café = "ñ";'); // no trailing newline
+    write(root, 'packages/shared/src/rules/unicode.ts', 'export const tip = "✓";\n');
+    git(root, ['add', '.']);
+    git(root, ['commit', '-qm', 'unicode']);
+    const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+    const paths = ['apps/web/src/product/señal.ts', 'packages/shared/src/rules/unicode.ts'];
+    const blobs = gitBlobs(root, commit, paths);
+    for (const relativePath of paths) {
+      const shown = spawnSync('git', ['show', `${commit}:./${relativePath}`], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      expect(shown.status).toBe(0);
+      expect(blobs.get(relativePath)).toBe(shown.stdout);
+      expect(blobs.get(relativePath)?.endsWith('\n')).toBe(relativePath.endsWith('unicode.ts'));
+    }
   });
 });
