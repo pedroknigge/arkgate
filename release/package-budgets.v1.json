@@ -3,13 +3,13 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1638102,
-      "maxUnpackedBytes": 5757585,
+      "maxPackedBytes": 1641525,
+      "maxUnpackedBytes": 5758507,
       "maxFiles": 325,
       "measuredCandidate": {
-        "version": "4.10.0",
-        "packedBytes": 1560097,
-        "unpackedBytes": 5483414,
+        "version": "4.10.1",
+        "packedBytes": 1563357,
+        "unpackedBytes": 5484292,
         "files": 309
       },
       "approvals": [
@@ -27,6 +27,14 @@
           "owner": "maintainer",
           "packedBytes": 1560097,
           "unpackedBytes": 5483414,
+          "files": 309
+        },
+        {
+          "version": "4.10.1",
+          "reason": "4.10.1 patch: design-delta git cat-file --batch (#443)",
+          "owner": "maintainer",
+          "packedBytes": 1563357,
+          "unpackedBytes": 5484292,
           "files": 309
         }
       ]
