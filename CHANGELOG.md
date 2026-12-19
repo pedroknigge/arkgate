@@ -7,7 +7,7 @@ in the immutable pre-2.0 archive linked below.
 
 Patch release — design-delta base reads use one `git cat-file --batch` instead of one `git show` per file (~100× on large repos). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
 
-**Status: prepared.** Publish with tag `v4.10.1`; confirm with `npm view arkgate@4.10.1 version`.
+**Status: released.** `npm view arkgate@4.10.1 version`.
 
 ### Fixed
 

@@ -6,7 +6,7 @@
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
 ```text
-npm `latest`: 4.10.0 — newest CHANGELOG block with `Status: released`/`published`; truth: CHANGELOG.md + package.json
+npm `latest`: 4.10.1 — newest CHANGELOG block with `Status: released`/`published`; truth: CHANGELOG.md + package.json
 ```
 <!-- END GENERATED: release-truth -->
 
@@ -292,7 +292,7 @@ close `Z09` / `K01`.
 | Order | ID | Status | Size | Depends on | Outcome |
 |---:|---|---|---:|---|---|
 | 340 | `DD01` | `done` | S | — | One `git cat-file --batch` for design-delta base blobs; missing path fail-closed; multi-byte / no-trailing-NL parity with `git show`; regenerate `design-delta.mjs` (#443) |
-| 341 | `RL9101` | `doing` | S | DD01 | Prepare **4.10.1**. Tag `v4.10.1` and GitHub Release after merge; publish-npm. Does not close `Z09` / `K01` |
+| 341 | `RL9101` | `done` | S | DD01 | Prepare **4.10.1**. Tag `v4.10.1` and GitHub Release after merge; publish-npm. Does not close `Z09` / `K01` |
 
 ### Phase LD — Layer description projection (shipped in 4.8.7)
 
@@ -1021,7 +1021,7 @@ Plan: [docs/plans/alive-in-six-months/README.md](docs/plans/alive-in-six-months/
 | 183 | `AL05` | `parked` | S | required-status possible + 3 partners | Field enrollment. Does **not** close Z09 |
 | 184 | `AL06` | `done` | S | AL04 | Compact first-screen vs Details independently invocable; first-screen honesty stays |
 
-Engineering doing: `RL9101` (prepare/publish **4.10.1**). `DD01` done. Parked rows unchanged below.
+Engineering doing: none — **4.10.1** published. `DD01` / `RL9101` done. Parked rows unchanged below.
 Parked: `AL05` field enrollment, `DU06` duplication acks, `Z09` / residual `RB-11` retained
 adoption, and `K01` durability. Shipped phase detail and release history:
 [CHANGELOG.md](CHANGELOG.md) and git history.
