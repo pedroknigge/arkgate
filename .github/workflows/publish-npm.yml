@@ -12,6 +12,10 @@ on:
         required: true
         default: true
         type: boolean
+  # Same bar as workflow_dispatch after CONTRIBUTING's annotated tag + GitHub Release.
+  # Lets a release:published event finish publish when the caller cannot dispatch workflows.
+  release:
+    types: [published]
 
 permissions:
   actions: read
@@ -23,9 +27,21 @@ jobs:
     name: Publish npm
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve release inputs
+        id: meta
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "dry_run=${{ inputs.dry_run }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ steps.meta.outputs.tag }}
           fetch-depth: 0
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
@@ -42,17 +58,17 @@ jobs:
         run: node scripts/verify-release-tag.mjs "$RELEASE_TAG"
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
 
       - name: Require GitHub release first
         run: gh release view "$RELEASE_TAG"
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
 
       # A real publish must never ship from a red main. Dry runs stay cheap.
       - name: Require green CI for the tag commit
-        if: ${{ !inputs.dry_run }}
+        if: ${{ steps.meta.outputs.dry_run != 'true' }}
         run: |
           set -euo pipefail
           tag_commit="$(git rev-list -n 1 "$RELEASE_TAG")"
@@ -64,14 +80,14 @@ jobs:
           echo "CI is green for $RELEASE_TAG ($tag_commit)."
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
 
       - name: Verify release artifacts
         run: npm run check:release-artifacts -- --out release-artifacts
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: release-artifacts-${{ inputs.tag }}
+          name: release-artifacts-${{ steps.meta.outputs.tag }}
           path: release-artifacts
 
       - name: Resolve npm publication state
@@ -93,17 +109,17 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
 
       - name: Release dry run
-        if: ${{ inputs.dry_run }}
+        if: ${{ steps.meta.outputs.dry_run == 'true' }}
         run: npm run release:npm -- --dry
 
       # Do not use `secrets.*` in `if:` (invalid in workflow_dispatch expressions).
       # Prefer NPM_TOKEN when set (first publish of a new package name, or emergency).
       # Otherwise use Trusted Publishing via OIDC (npm run release:npm).
       - name: Publish to npm
-        if: ${{ !inputs.dry_run && steps.npm-state.outputs.published != 'true' }}
+        if: ${{ steps.meta.outputs.dry_run != 'true' && steps.npm-state.outputs.published != 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -118,7 +134,7 @@ jobs:
           npm run release:npm
 
       - name: Upload npm tarball checksum
-        if: ${{ !inputs.dry_run }}
+        if: ${{ steps.meta.outputs.dry_run != 'true' }}
         run: |
           set -euo pipefail
           package="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).name")"
@@ -143,10 +159,10 @@ jobs:
           gh release upload "$RELEASE_TAG" "$tarball.sha256" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
 
       - name: Attach release artifacts
-        if: ${{ !inputs.dry_run }}
+        if: ${{ steps.meta.outputs.dry_run != 'true' }}
         run: |
           set -euo pipefail
           upload_dir="$(mktemp -d)"
@@ -158,4 +174,4 @@ jobs:
           gh release upload "$RELEASE_TAG" "$upload_dir"/* --clobber
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
