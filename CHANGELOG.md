@@ -3,6 +3,17 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.10.1 — 2026-12-19
+
+Patch release — design-delta base reads use one `git cat-file --batch` instead of one `git show` per file (~100× on large repos). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared.** Publish with tag `v4.10.1`; confirm with `npm view arkgate@4.10.1 version`.
+
+### Fixed
+
+- **Design-delta base read spawn storm (#443).** `evaluateGitDesignDelta` (`--fail-on-new-smells --base-ref`) read every layer-governed base blob with one `git show` process per file. It now batches those blobs through a single `git cat-file --batch` (same raw bytes as `git show`, fail-closed on missing). Verdict unchanged; wall time drops from minutes to seconds on large trees.
+- **Supply chain.** `vite` override `8.3.3` → `8.3.8` closes GHSA-p4f5-76q4-ffq7 (critical RCE on a network-exposed dev server). `npm run security:audit:all` is 0 at high+.
+
 ## 4.10.0 — 2026-12-16
 
 Minor release — the 2026-12 Musk audit: merged shard coverage, one-package runtime retirement, redirect-skill retirement, package budget ratchet, law-only contract session in CI, and an adoption-harness fix. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
