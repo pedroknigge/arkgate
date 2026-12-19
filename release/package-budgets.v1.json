@@ -3,12 +3,12 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1641525,
+      "maxPackedBytes": 1641526,
       "maxUnpackedBytes": 5758507,
       "maxFiles": 325,
       "measuredCandidate": {
         "version": "4.10.1",
-        "packedBytes": 1563357,
+        "packedBytes": 1563358,
         "unpackedBytes": 5484292,
         "files": 309
       },
@@ -34,6 +34,14 @@
           "reason": "4.10.1 patch: design-delta git cat-file --batch (#443)",
           "owner": "maintainer",
           "packedBytes": 1563357,
+          "unpackedBytes": 5484292,
+          "files": 309
+        },
+        {
+          "version": "4.10.1",
+          "reason": "4.10.1: vite 8.3.8 advisory pin (GHSA-p4f5-76q4-ffq7)",
+          "owner": "maintainer",
+          "packedBytes": 1563358,
           "unpackedBytes": 5484292,
           "files": 309
         }

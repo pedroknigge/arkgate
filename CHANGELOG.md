@@ -12,6 +12,7 @@ Patch release — design-delta base reads use one `git cat-file --batch` instead
 ### Fixed
 
 - **Design-delta base read spawn storm (#443).** `evaluateGitDesignDelta` (`--fail-on-new-smells --base-ref`) read every layer-governed base blob with one `git show` process per file. It now batches those blobs through a single `git cat-file --batch` (same raw bytes as `git show`, fail-closed on missing). Verdict unchanged; wall time drops from minutes to seconds on large trees.
+- **Supply chain.** `vite` override `8.3.3` → `8.3.8` closes GHSA-p4f5-76q4-ffq7 (critical RCE on a network-exposed dev server). `npm run security:audit:all` is 0 at high+.
 
 ## 4.10.0 — 2026-12-16
 
