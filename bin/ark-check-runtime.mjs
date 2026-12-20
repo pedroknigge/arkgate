@@ -44,6 +44,12 @@ import {
   detectWritePathCapabilities,
 } from './lib/agent-gates.mjs';
 import { ciNotFailClosed } from './lib/gate-files.mjs';
+import { emitJson, wantsJson } from './lib/json-emit.mjs';
+import {
+  maybeTreeCacheHit,
+  recordTreeCacheSuccess,
+  treeCacheCheckName,
+} from './lib/tree-cache.mjs';
 import { syncBaselineIntoCheckSurfaces } from './lib/field-install.mjs';
 import {
   detectEnforcement,
@@ -168,8 +174,8 @@ function printLayers(layers) {
 }
 
 function emitResult(args, payload, humanLines, { exitCode, toStderr = false } = {}) {
-  if (args.json) {
-    console.log(JSON.stringify(payload, null, 2));
+  if (wantsJson(args)) {
+    emitJson(args, payload);
   } else {
     const out = toStderr ? console.error : console.log;
     for (const line of humanLines) out(line);
@@ -992,6 +998,19 @@ async function main() {
   if (await tryResidentDoctor(args)) return;
   if (args.version) { console.log(arkPackageVersion()); process.exit(0); }
   if (args.help) { console.log(args.all ? checkUsageAll() : checkUsage()); return; }
+  if (args.treeCache) {
+    const checkName = treeCacheCheckName(args);
+    const hit = maybeTreeCacheHit({
+      root: args.root,
+      cacheDir: args.treeCache,
+      checkName,
+    });
+    if (hit.hit) {
+      console.log(hit.message);
+      process.exitCode = 0;
+      return;
+    }
+  }
   if (args.init) return runInit(args);
   if (args.installAgentGates) return runInstallAgentGates(args);
   if (args.printConfig) {
@@ -1698,7 +1717,7 @@ async function main() {
     }
   }
 
-  if (args.json) {
+  if (wantsJson(args)) {
     const adapterResult = createAdapterResult({
       valid: observedOk,
       completeness,
@@ -1711,7 +1730,7 @@ async function main() {
       violations: activeViolations.map(enrichViolationWithFixClass),
       warnings,
     });
-    console.log(JSON.stringify({
+    emitJson(args, {
       ...adapterResult,
       ok, ...localCheckEnvelope(args, root),
       violations: activeViolations.map(enrichViolationWithFixClass),
@@ -1730,7 +1749,7 @@ async function main() {
         : {}),
       ...(codexRepoSkillGap ? { codexRepoSkillGap } : {}), ...(policyDelta ? { policyDelta } : {}), ...(designDelta ? { edgeValid: edgeOk, designDelta } : {}),
       ...(teamParliament ? { teamParliament } : {}),
-    }, null, 2));
+    });
   } else {
     printHumanWarnings(warnings);
     for (const violation of activeViolations) {
@@ -1856,7 +1875,15 @@ async function main() {
     return;
   }
 
-  process.exitCode = designCheck.exitCode(observedOk && (!args.strictMerge || analysisComplete) ? 0 : 1);
+  const exitCode = designCheck.exitCode(observedOk && (!args.strictMerge || analysisComplete) ? 0 : 1);
+  process.exitCode = exitCode;
+  if (exitCode === 0 && args.treeCache) {
+    recordTreeCacheSuccess({
+      root,
+      cacheDir: args.treeCache,
+      checkName: treeCacheCheckName(args),
+    });
+  }
 }
 
 main().catch((error) => {

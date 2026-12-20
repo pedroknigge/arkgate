@@ -450,12 +450,19 @@ describe('EH04 first-push-safe CI template', () => {
     expect(yml).toMatch(/0\{40,64\}/);
     expect(yml).toMatch(/--fail-on-new-smells/);
     expect(yml).toMatch(/--strict-merge|--strict /);
-    // Optional fetch when SHA present but not local (parity with action.yml)
+    // Draft skip inside the step (not a job-level if:)
+    expect(yml).toMatch(/draft PR/);
+    expect(yml).toMatch(/pull_request\.draft/);
+    // PRs fetch the base branch and fail closed when the SHA is still missing (#447).
+    expect(yml).toMatch(/git fetch --no-tags origin "\$ARK_POLICY_BASE_BRANCH"/);
+    expect(yml).toMatch(/policy base ref missing after fetch; fail closed/);
+    // Push path: optional soft fetch + EH04 clear when before is missing.
     expect(yml).toMatch(/git fetch --no-tags --depth=1 origin/);
-    // When base is missing, the script still runs pm.run (strict merge) without delta smells only path.
     expect(yml).toMatch(/export ARK_POLICY_BASE_REF=""/);
-    // if/else: delta path vs full merge without fail-on-new-smells only on missing base
     expect(yml).toMatch(/fail-on-new-smells --base-ref/);
     expect(yml).toMatch(/else[\s\S]*export ARK_POLICY_BASE_REF=""/);
+    // Optional per-author runner map comment (compatible with strict-merge).
+    expect(yml).toMatch(/fromJSON/);
+    expect(yml).toMatch(/ubuntu-latest/);
   });
 });

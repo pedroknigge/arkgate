@@ -18,7 +18,10 @@ import {
   sourceHasTaggedSqlWrite,
 } from '../../../src/domain/persistenceWriteHint';
 import { resolveCandidateFacts } from '../../../bin/lib/resolved-candidate-facts.mjs';
-import { resolveFactsCachePath } from '../../../bin/lib/facts-disk-cache.mjs';
+import {
+  defaultFactsCacheDir,
+  resolveFactsCachePath,
+} from '../../../bin/lib/facts-disk-cache.mjs';
 
 const tempDirs: string[] = [];
 
@@ -122,6 +125,11 @@ describe('Persistent content-addressed disk cache (resolveCandidateFacts)', () =
     const cacheDir = path.join(canonicalRoot, '.ark', 'cache');
     const cachePath = resolveFactsCachePath(canonicalRoot, cacheDir);
     expect(cachePath).toBe(path.join(cacheDir, 'facts-v1.json.gz'));
+    // Unset ARK_CACHE_DIR → home default; empty string still disables (#447).
+    expect(resolveFactsCachePath(canonicalRoot, undefined, {})).toBe(
+      path.join(defaultFactsCacheDir({}), 'facts-v1.json.gz')
+    );
+    expect(resolveFactsCachePath(canonicalRoot, undefined, { ARK_CACHE_DIR: '' })).toBeNull();
 
     // 1. Cold run populates disk cache
     const cold = resolveCandidateFacts({ root, config, ts, cacheDir });

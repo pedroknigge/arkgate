@@ -43,6 +43,7 @@ Product site: [arkgate.online](https://www.arkgate.online/) · npm: [`arkgate`](
 |-----|------------|
 | [develop.md](develop.md) | Gates, hosts, config, brownfield, power tools |
 | [ai-gates.md](ai-gates.md) | Install hooks / MCP / CI per host |
+| [self-hosted-runners.md](self-hosted-runners.md) | Per-author self-hosted CI: facts cache, draft skip, runner map, tree-cache, portability |
 | [agent-guide.md](agent-guide.md) | Agent, CLI, and MCP reference (incl. `ark status --json` / MCP `ark_status`) |
 | [diagnostics.md](diagnostics.md) | Public diagnostic `ruleId` catalog (why / fix anchors) |
 | [configuration.md](configuration.md) | `ark.config.json` contract |

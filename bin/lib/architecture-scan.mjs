@@ -199,6 +199,9 @@ export function resolveArchitectureSnapshot({
     ts,
     ...(args?.tsconfig ? { tsconfig: args.tsconfig } : {}),
     ...(args?.noCache ? { noCache: true } : {}),
+    ...(typeof args?.cacheDir === 'string' && args.cacheDir.trim()
+      ? { cacheDir: args.cacheDir.trim() }
+      : {}),
     observeInput,
     ...(graphScope
       ? { scopeFiles: [...graphScope] }

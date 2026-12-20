@@ -911,21 +911,39 @@ for standalone linting where no project contract applies.
 Whatever the agent side does, run the merge profile in CI:
 
 ```yaml
-# EH04: first push may have all-zero github.event.before — only pass --base-ref when resolvable.
+# Generated workflow: draft skip inside the script (not a job if:); PR fetches base fail-closed.
 - name: Ark architecture check
   env:
+    ARK_CACHE_DIR: .ark/cache
     ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+    ARK_POLICY_BASE_BRANCH: ${{ github.base_ref }}
   run: |
     set -euo pipefail
+    if [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+      echo "ark-check: draft PR — skipping (job still reports success)."
+      exit 0
+    fi
     BASE_REF="${ARK_POLICY_BASE_REF:-}"
     if [[ "$BASE_REF" =~ ^0{40,64}$ ]]; then BASE_REF=""; fi
-    if [ -n "$BASE_REF" ] && git cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
+    if [ "${{ github.event_name }}" = "pull_request" ]; then
+      git fetch --no-tags origin "${ARK_POLICY_BASE_BRANCH}"
+      if [ -z "$BASE_REF" ] || ! git cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
+        echo "ark-check: policy base ref missing after fetch; fail closed."
+        exit 1
+      fi
       export ARK_POLICY_BASE_REF="$BASE_REF"
       npx ark-check --root . --config ark.config.json --strict-merge \
         --fail-on-new-smells --base-ref "$BASE_REF"
     else
-      export ARK_POLICY_BASE_REF=""
-      npx ark-check --root . --config ark.config.json --strict-merge
+      # EH04: first push may have all-zero github.event.before — keep full merge without delta.
+      if [ -n "$BASE_REF" ] && git cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
+        export ARK_POLICY_BASE_REF="$BASE_REF"
+        npx ark-check --root . --config ark.config.json --strict-merge \
+          --fail-on-new-smells --base-ref "$BASE_REF"
+      else
+        export ARK_POLICY_BASE_REF=""
+        npx ark-check --root . --config ark.config.json --strict-merge
+      fi
     fi
 ```
 
@@ -933,12 +951,16 @@ The required status command is `arkgate-check --strict-merge` (alias `--strict`)
 plus created-path `domain-logic-in-ui` when a Git base exists. The composite Action already runs
 `--strict` and exports `ARK_POLICY_BASE_REF`; it needs no extra flags. Generated CI still adds
 `--fail-on-new-smells --base-ref` when the SHA is resolvable (stricter than created-path).
-Missing base with `--fail-on-new-smells` exits `2`, so the generated workflow skips the full
-ratchet on first-push all-zero / unresolvable SHA while keeping `--strict-merge` (created-path
-also skips when the base is missing). Residual, path-only moves, unrelated work, and worsened
-rules in existing files stay green on the merge command.
-Generated Claude/Grok hooks share the delta and golden-pattern repair hint. MCP exposes the result
-but stays advisory.
+On **pull_request**, a missing base after `git fetch` fails closed. On **push**, first-push
+all-zero / unresolvable `before` keeps `--strict-merge` without the full smell ratchet (EH04).
+Residual, path-only moves, unrelated work, and worsened rules in existing files stay green on
+the merge command. Generated Claude/Grok hooks share the delta and golden-pattern repair hint.
+MCP exposes the result but stays advisory.
+
+**Facts cache:** defaults to `$XDG_CACHE_HOME/ark-facts` or `~/.cache/ark-facts` when
+`ARK_CACHE_DIR` is unset — the second local/self-hosted run is often ~20× faster. Generated CI
+and the Action set `ARK_CACHE_DIR=.ark/cache` and restore it with `actions/cache`. See
+[self-hosted runners](self-hosted-runners.md).
 
 **CLI vs required status:** `arkgate-check --strict-merge` / `ark-check --strict-merge` is the
 **command**. The hard merge boundary is making that job a **required GitHub status context** —
@@ -946,7 +968,8 @@ not “workflow file present.”
 
 **Skipped jobs and `needs:`:** GitHub reports a skipped job as a status that satisfies branch
 protection. Doctor therefore counts an Ark job as fail-closed only when nothing can skip it on
-purpose:
+purpose. Legitimate skips (drafts, tree-cache hits) use `exit 0` **inside the step script**,
+never a job-level `if:`:
 
 | Ark job shape | Workflow evidence | Required-status verdict (`ARK_DOCTOR_GITHUB=1`) |
 |---------------|-------------------|--------------------------------------------------|
@@ -964,7 +987,7 @@ checker from the ref you pin, so an older ref runs an older checker, and that ch
 config keys (for example `schemaVersion` 1.3, `childSlices`, `sliceIdentity`) with exit 2:
 
 ```yaml
-- uses: pedroknigge/arkgate@v4.10.1 # same version as the arkgate devDependency
+- uses: pedroknigge/arkgate@v4.10.2 # same version as the arkgate devDependency
   with:
     root: .
     config: ark.config.json

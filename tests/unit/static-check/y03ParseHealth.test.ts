@@ -98,7 +98,8 @@ describe('Y03 parse health', () => {
       rules: CONFIG.rules,
       files: [valid, invalid],
       ts: counted.ts,
-      args: { config: path.join(root, 'ark.config.json') },
+      // Isolate from the home default facts cache so createSourceFile counts stay deterministic.
+      args: { config: path.join(root, 'ark.config.json'), noCache: true },
     });
     const clean = snapshot.facts.files.find(
       (file: { path: string }) => file.path === 'src/domain/valid.ts'
@@ -170,7 +171,7 @@ describe('Y03 parse health', () => {
     ).toMatchObject({ available: false, status: 'unavailable', diagnosticCount: 0 });
   });
 
-  it('ignores legacy scan caches and recomputes resolved candidate facts each run', () => {
+  it('ignores legacy scan caches; default facts cache warms; disabled cache still reparses', () => {
     const root = project();
     const invalid = write(root, 'src/domain/bad.ts', 'export const broken = { trailing: true,, };\n');
     const valid = write(root, 'src/infra/repo.ts', 'export const repo = 1;\n');
@@ -185,7 +186,9 @@ describe('Y03 parse health', () => {
     });
     fs.writeFileSync(cachePath, poisonedLegacyCache);
     const counted = countingTypeScript();
-    const args = { config: 'ark.config.json', noCache: false };
+    // Isolate from the shared home default (`~/.cache/ark-facts`) so this case owns its cache.
+    const projectCache = path.join(root, '.ark', 'cache');
+    const args = { config: 'ark.config.json', noCache: false, cacheDir: projectCache };
 
     const cold = runArchitectureScan({
       root,
@@ -206,6 +209,8 @@ describe('Y03 parse health', () => {
 
     expect(fs.readFileSync(cachePath, 'utf8')).toBe(poisonedLegacyCache);
 
+    // Warm hit on the new facts cache: no extra createSourceFile calls, and parse
+    // health still shows the real diagnostic (legacy poison said 0).
     const warm = runArchitectureScan({
       root,
       config: CONFIG,
@@ -215,7 +220,7 @@ describe('Y03 parse health', () => {
       ts: counted.ts,
       args,
     });
-    expect(counted.calls()).toBe(4);
+    expect(counted.calls()).toBe(2);
     expect(warm.parseHealth).toEqual(cold.parseHealth);
     expect(warm.violations).toEqual(cold.violations);
 
@@ -232,6 +237,37 @@ describe('Y03 parse health', () => {
     expect(otherParser.calls()).toBe(2);
     expect(reparsedForIdentity.parseHealth).toEqual(cold.parseHealth);
     expect(fs.readFileSync(cachePath, 'utf8')).toBe(poisonedLegacyCache);
+
+    // Explicit empty ARK_CACHE_DIR disables the disk cache — each run reparses.
+    const prev = process.env.ARK_CACHE_DIR;
+    process.env.ARK_CACHE_DIR = '';
+    try {
+      const uncached = countingTypeScript();
+      const argsNoDisk = { config: 'ark.config.json', noCache: false };
+      runArchitectureScan({
+        root,
+        config: CONFIG,
+        manifest: null,
+        rules: CONFIG.rules,
+        files,
+        ts: uncached.ts,
+        args: argsNoDisk,
+      });
+      runArchitectureScan({
+        root,
+        config: CONFIG,
+        manifest: null,
+        rules: CONFIG.rules,
+        files,
+        ts: uncached.ts,
+        args: argsNoDisk,
+      });
+      expect(uncached.calls()).toBe(4);
+    } finally {
+      // Keep the vitest suite isolated (empty ARK_CACHE_DIR) unless the prior value was set.
+      if (prev === undefined) process.env.ARK_CACHE_DIR = '';
+      else process.env.ARK_CACHE_DIR = prev;
+    }
   });
 
   it('keeps the non-strict exit advisory while JSON/plan/strict fail parse-incomplete analysis', () => {

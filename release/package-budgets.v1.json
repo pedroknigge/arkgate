@@ -3,14 +3,14 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1641526,
-      "maxUnpackedBytes": 5758507,
-      "maxFiles": 325,
+      "maxPackedBytes": 1645284,
+      "maxUnpackedBytes": 5769725,
+      "maxFiles": 327,
       "measuredCandidate": {
-        "version": "4.10.1",
-        "packedBytes": 1563358,
-        "unpackedBytes": 5484292,
-        "files": 309
+        "version": "4.10.2",
+        "packedBytes": 1566937,
+        "unpackedBytes": 5494976,
+        "files": 311
       },
       "approvals": [
         {
@@ -44,6 +44,14 @@
           "packedBytes": 1563358,
           "unpackedBytes": 5484292,
           "files": 309
+        },
+        {
+          "version": "4.10.2",
+          "reason": "4.10.2 #447 self-hosted CI field notes: tree-cache + json-emit modules and self-hosted-runners.md",
+          "owner": "maintainer",
+          "packedBytes": 1566937,
+          "unpackedBytes": 5494976,
+          "files": 311
         }
       ]
     }

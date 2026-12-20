@@ -82,6 +82,7 @@ const VALUE_FLAGS = new Map([
   ['--base', 'base'], ['--persona', 'persona'], ['--author', 'author'],
   ['--config', 'config'], ['--manifest', 'manifest'], ['--print-config', 'printConfig'],
   ['--tsconfig', 'tsconfig'],
+  ['--json-out', 'jsonOut'], ['--tree-cache', 'treeCache'],
 ]);
 
 const DEFAULT_FALSE_KEYS = [
@@ -96,7 +97,7 @@ const DEFAULT_FALSE_KEYS = [
 const DEFAULT_UNDEF_KEYS = [
   'manifest', 'printConfig', 'tsconfig', 'requireWriteHook', 'tools', 'baseline',
   'policyBase', 'policyBaseRef', 'policyAck', 'baseRef', 'against', 'base',
-  'persona', 'author', 'promote', 'applyPolicyPack',
+  'persona', 'author', 'promote', 'applyPolicyPack', 'jsonOut', 'treeCache',
 ];
 
 const presentFlags = (args, pairs) =>
@@ -258,6 +259,18 @@ export function parseArgs(argv, env = process.env) {
   assertProbeInvariantsAlone(args);
   if (args.updateBaseline && (args.changed || args.local)) {
     throw new Error(UPDATE_BASELINE_SCOPE_MESSAGE);
+  }
+  // `--json-out` implies JSON mode so every `args.json` branch builds a payload,
+  // but writes the file instead of (or as well as) piping stdout through jq.
+  if (typeof args.jsonOut === 'string' && args.jsonOut.trim()) {
+    args.jsonOut = args.jsonOut.trim();
+    args.json = true;
+  }
+  if (typeof args.treeCache === 'string') {
+    args.treeCache = args.treeCache.trim();
+    if (!args.treeCache) {
+      throw new Error('Missing value for --tree-cache. Pass a directory outside the repo (steward-owned runners only).');
+    }
   }
   return applyLocalCheckMode(args, env);
 }

@@ -4,6 +4,7 @@
 
 import { NORTH_STAR_ONE_LINE } from './product-copy.mjs';
 import { KNOWN_TOOLS } from './skill-install.mjs';
+import { TREE_CACHE_SECURITY_NOTE } from './tree-cache.mjs';
 
 export function setupUsage() {
   return `arkgate (alias ark) — Write. Check. Ship.
@@ -195,7 +196,7 @@ export function checkUsageAll() {
     '',
     'Usage: arkgate-check | ark-check  (identical bins; product name ArkGate)',
     '       arkgate-check --version',
-    '       arkgate-check --root <project> --config <ark.config.json> [--manifest <ark.manifest.json>] [--tsconfig <tsconfig.json>] [--strict-merge | --strict | --strict-config] [--policy-base <file> | --policy-base-ref <git-ref>] [--policy-ack <file>] [--fail-on-new-smells --base-ref <git-ref>] [--contract-diff] [--contract-session] [--local] [--changed] [--against <git-ref>] [--base <git-ref>] [--persona touch|contributor|agent|steward] [--author <id>] [--require-gates] [--require-write-hook <host>] [--json] [--baseline [file]] [--report [file.html]] [--no-cache]',
+    '       arkgate-check --root <project> --config <ark.config.json> [--manifest <ark.manifest.json>] [--tsconfig <tsconfig.json>] [--strict-merge | --strict | --strict-config] [--policy-base <file> | --policy-base-ref <git-ref>] [--policy-ack <file>] [--fail-on-new-smells --base-ref <git-ref>] [--contract-diff] [--contract-session] [--local] [--changed] [--against <git-ref>] [--base <git-ref>] [--persona touch|contributor|agent|steward] [--author <id>] [--require-gates] [--require-write-hook <host>] [--json] [--json-out <file>] [--tree-cache <dir>] [--baseline [file]] [--report [file.html]] [--no-cache]',
     '       ark-check --doctor [--json] [--all] [--resident] [--fail-on-new-smells --base-ref <git-ref>]  compact first screen; --all prints Details; resident JSON falls back cold',
     '       ark-check --coverage [--json]          per-layer file counts + full unclassified list (report only, exit 0)',
     '       ark-check --plan [--json]              classified remediation plan (mechanical-safe / judgment / deferred) + goal; report only',
@@ -263,8 +264,12 @@ export function checkUsageAll() {
     'aliases are unavailable but relative/package imports still resolve.',
     '',
     'The correctness path resolves and parses one complete candidate on every invocation.',
-    'Legacy node_modules/.cache/ark-check.json files are ignored. --no-cache remains an',
-    'accepted compatibility no-op; the identity-keyed warm snapshot is introduced in Z07.',
+    'Per-file facts cache defaults to $XDG_CACHE_HOME/ark-facts or ~/.cache/ark-facts',
+    '(second local/self-hosted run is often ~20x faster). Override with ARK_CACHE_DIR;',
+    'set ARK_CACHE_DIR= empty to disable; --no-cache / ARK_NO_CACHE=1 bypass for one run.',
+    'Use --json-out <file> instead of piping --json through jq (keeps the exit code).',
+    'Opt-in --tree-cache <dir> skips when the same git tree already passed.',
+    TREE_CACHE_SECURITY_NOTE,
     '',
     'Config shape:',
     '{',
