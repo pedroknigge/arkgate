@@ -40,3 +40,13 @@ if (!isolatedAntigravity) {
   process.once('exit', () => fs.rmSync(isolatedAntigravity, { recursive: true, force: true }));
 }
 process.env.ANTIGRAVITY_HOME = isolatedAntigravity;
+
+// #447 defaults the facts disk cache to ~/.cache/ark-facts when ARK_CACHE_DIR is unset.
+// Vitest fixtures reuse relative paths across temp roots; a shared home cache would
+// warm-hit across cases and make createSourceFile / parse counts non-deterministic.
+// Empty ARK_CACHE_DIR disables the disk cache for the suite (tests that need a cache
+// pass an explicit cacheDir). Resolve-path unit tests pass their own env object.
+if (!Object.prototype.hasOwnProperty.call(process.env, 'ARK_VITEST_FACTS_CACHE_ISOLATED')) {
+  process.env.ARK_VITEST_FACTS_CACHE_ISOLATED = '1';
+  process.env.ARK_CACHE_DIR = '';
+}

@@ -98,7 +98,8 @@ describe('Y03 parse health', () => {
       rules: CONFIG.rules,
       files: [valid, invalid],
       ts: counted.ts,
-      args: { config: path.join(root, 'ark.config.json') },
+      // Isolate from the home default facts cache so createSourceFile counts stay deterministic.
+      args: { config: path.join(root, 'ark.config.json'), noCache: true },
     });
     const clean = snapshot.facts.files.find(
       (file: { path: string }) => file.path === 'src/domain/valid.ts'
@@ -263,7 +264,8 @@ describe('Y03 parse health', () => {
       });
       expect(uncached.calls()).toBe(4);
     } finally {
-      if (prev === undefined) delete process.env.ARK_CACHE_DIR;
+      // Keep the vitest suite isolated (empty ARK_CACHE_DIR) unless the prior value was set.
+      if (prev === undefined) process.env.ARK_CACHE_DIR = '';
       else process.env.ARK_CACHE_DIR = prev;
     }
   });
