@@ -7,7 +7,7 @@ in the immutable pre-2.0 archive linked below.
 
 Patch release — self-hosted / per-author CI field notes (#447): default facts cache, draft-skip-in-script, PR base fetch fail-closed, `--json-out`, `--tree-cache`, shell portability, and a self-hosted runners guide. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
 
-**Status: prepared.**
+**Status: released.** `npm view arkgate@4.10.2 version`.
 
 ### Added
 
