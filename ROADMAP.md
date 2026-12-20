@@ -6,7 +6,7 @@
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
 ```text
-npm `latest`: 4.10.1 — newest CHANGELOG block with `Status: released`/`published`; truth: CHANGELOG.md + package.json
+npm `latest`: 4.10.2 — newest CHANGELOG block with `Status: released`/`published`; truth: CHANGELOG.md + package.json
 ```
 <!-- END GENERATED: release-truth -->
 
@@ -292,7 +292,7 @@ fail-closed, `--json-out`, `--tree-cache`, Action shell portability, and
 | Order | ID | Status | Size | Depends on | Outcome |
 |---:|---|---|---:|---|---|
 | 342 | `SF01` | `done` | M | — | Apply #447 field notes: default `ARK_CACHE_DIR`, draft-skip-in-script, PR base fetch fail-closed, `--json-out`, `--tree-cache`, Action portability, self-hosted docs |
-| 343 | `RL9102` | `doing` | S | SF01 | Prepare **4.10.2** (Status prepared). Tag `v4.10.2` and GitHub Release after merge; publish-npm. Does not close `Z09` / `K01` |
+| 343 | `RL9102` | `done` | S | SF01 | Prepare **4.10.2** (Status prepared). Tag `v4.10.2` and GitHub Release after merge; publish-npm. Does not close `Z09` / `K01` |
 
 ### Patch 4.10.1 — design-delta batch base blobs (#443)
 
@@ -1032,7 +1032,7 @@ Plan: [docs/plans/alive-in-six-months/README.md](docs/plans/alive-in-six-months/
 | 183 | `AL05` | `parked` | S | required-status possible + 3 partners | Field enrollment. Does **not** close Z09 |
 | 184 | `AL06` | `done` | S | AL04 | Compact first-screen vs Details independently invocable; first-screen honesty stays |
 
-Engineering doing: `RL9102` (prepare **4.10.2**; tag/publish after merge). `SF01` / `DD01` / `RL9101` done. Parked rows unchanged below.
+Engineering doing: none — **4.10.2** published. `SF01` / `DD01` / `RL9101` / `RL9102` done. Parked rows unchanged below.
 Parked: `AL05` field enrollment, `DU06` duplication acks, `Z09` / residual `RB-11` retained
 adoption, and `K01` durability. Shipped phase detail and release history:
 [CHANGELOG.md](CHANGELOG.md) and git history.
