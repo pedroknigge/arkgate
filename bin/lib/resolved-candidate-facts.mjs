@@ -1584,6 +1584,7 @@ export function resolveCandidateFacts({
       : null;
   const useDiskCache = Boolean(diskCachePath);
   const arkgateVersion = useDiskCache ? runningArkgateVersion() : '';
+  const typescriptVersion = useDiskCache ? String(ts?.version ?? 'unknown') : '';
   const diskRecords = useDiskCache
     ? loadFactsDiskCache({
         cachePath: diskCachePath,
@@ -1591,6 +1592,7 @@ export function resolveCandidateFacts({
         evidenceHash: currentEvidenceHash,
         compilerOptionsHash: compiler.compilerOptionsHash,
         tsconfigHash: compiler.tsconfigHash,
+        typescriptVersion,
       })
     : null;
   const nextDiskRecords = useDiskCache ? new Map() : null;
@@ -1701,6 +1703,7 @@ export function resolveCandidateFacts({
       evidenceHash: currentEvidenceHash,
       compilerOptionsHash: compiler.compilerOptionsHash,
       tsconfigHash: compiler.tsconfigHash,
+      typescriptVersion,
       records: nextDiskRecords,
     });
   }

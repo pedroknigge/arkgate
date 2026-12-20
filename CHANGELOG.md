@@ -11,7 +11,7 @@ Patch release — self-hosted / per-author CI field notes (#447): default facts 
 
 ### Added
 
-- **Default facts cache.** When `ARK_CACHE_DIR` is unset, the per-file facts cache uses `$XDG_CACHE_HOME/ark-facts` or `~/.cache/ark-facts`. Explicit empty `ARK_CACHE_DIR=` still disables; `--no-cache` / `ARK_NO_CACHE=1` bypass. Generated CI and the Action keep `.ark/cache` + `actions/cache`.
+- **Default facts cache.** When `ARK_CACHE_DIR` is unset, the per-file facts cache uses `$XDG_CACHE_HOME/ark-facts` or `~/.cache/ark-facts`. Explicit empty `ARK_CACHE_DIR=` still disables; `--no-cache` / `ARK_NO_CACHE=1` bypass. Generated CI and the Action keep `.ark/cache` + `actions/cache`. Cache invalidation now also keys on the TypeScript parser version so a host upgrade does not replay stale ASTs.
 - **`--json-out <file>`.** Writes check JSON to a file so scripts keep the process exit code (prefer over `ark-check --json | jq`).
 - **`--tree-cache <dir>`.** Opt-in “one check per git tree” skip for steward-owned runners (`HEAD^{tree}` + check name). Never records or hits on draft PRs. Not safe on hosted/shared runners.
 - **Self-hosted runners guide.** [docs/self-hosted-runners.md](docs/self-hosted-runners.md) covers facts cache, draft skip inside the step, per-author `runs-on` map, tree-cache security, policy-base fetch, JSON redirect, shell portability, and the OS-user boundary.
