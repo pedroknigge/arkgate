@@ -10,12 +10,14 @@ import {
 import { emitJson, wantsJson } from '../../../bin/lib/json-emit.mjs';
 import { parseArgs } from '../../../bin/lib/check-args.mjs';
 import {
+  TREE_CACHE_SECURITY_NOTE,
   isDraftPullRequest,
   maybeTreeCacheHit,
   recordTreeCacheSuccess,
   treeCacheCheckName,
   treeCacheMarkerPath,
 } from '../../../bin/lib/tree-cache.mjs';
+import { checkUsageAll } from '../../../bin/lib/first-run-help.mjs';
 import { githubWorkflow } from '../../../bin/lib/ci-and-commands.mjs';
 
 const tempDirs: string[] = [];
@@ -125,6 +127,11 @@ describe('#447 --tree-cache', () => {
     expect(() => parseArgs(['node', 'ark-check', '--tree-cache', '--json'], {})).toThrow(
       /Missing value for --tree-cache/
     );
+  });
+
+  it('surfaces the steward-owned tree-cache security note in --help --all', () => {
+    expect(TREE_CACHE_SECURITY_NOTE).toMatch(/stewards/i);
+    expect(checkUsageAll()).toContain(TREE_CACHE_SECURITY_NOTE);
   });
 });
 

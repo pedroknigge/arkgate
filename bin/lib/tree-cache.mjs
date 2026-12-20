@@ -43,7 +43,7 @@ export function treeCacheCheckName(args = {}) {
  * @param {string} root
  * @returns {string | null}
  */
-export function readHeadTreeSha(root) {
+function readHeadTreeSha(root) {
   const result = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], {
     cwd: root,
     encoding: 'utf8',

@@ -4,6 +4,7 @@
 
 import { NORTH_STAR_ONE_LINE } from './product-copy.mjs';
 import { KNOWN_TOOLS } from './skill-install.mjs';
+import { TREE_CACHE_SECURITY_NOTE } from './tree-cache.mjs';
 
 export function setupUsage() {
   return `arkgate (alias ark) — Write. Check. Ship.
@@ -267,8 +268,8 @@ export function checkUsageAll() {
     '(second local/self-hosted run is often ~20x faster). Override with ARK_CACHE_DIR;',
     'set ARK_CACHE_DIR= empty to disable; --no-cache / ARK_NO_CACHE=1 bypass for one run.',
     'Use --json-out <file> instead of piping --json through jq (keeps the exit code).',
-    'Opt-in --tree-cache <dir> skips when the same git tree already passed (steward-owned',
-    'runners only — never on hosted/shared runners).',
+    'Opt-in --tree-cache <dir> skips when the same git tree already passed.',
+    TREE_CACHE_SECURITY_NOTE,
     '',
     'Config shape:',
     '{',
