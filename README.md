@@ -34,7 +34,7 @@ npx arkgate start
 ### Fast at scale & incremental CI
 
 - **3.5× faster cold, 8.4×–25× faster warm:** On a 10,934-file (83 MB) Next.js monorepo, `ark-check` drops from **75.7 s → 21.9 s** cold and **9.1 s** warm (`resolveCandidateFacts`: **47.2 s → 1.9 s**).
-- **Opt-in compressed disk cache:** Set `ARK_CACHE_DIR=.ark/cache` to store per-file parsed facts in `facts-v1.json.gz` (~2.3 MB for 10k files), keyed by `(arkgateVersion, evidenceHash, compilerOptionsHash, tsconfigHash)` with `(mtimeMs, size)` and `contentHash` verification.
+- **Compressed disk cache (on by default):** Per-file facts land in `$XDG_CACHE_HOME/ark-facts` or `~/.cache/ark-facts` (`facts-v1.json.gz`, ~2.3 MB for 10k files). Override with `ARK_CACHE_DIR`; set it empty to disable; `--no-cache` / `ARK_NO_CACHE=1` bypass one run. Second local/self-hosted run is often ~20× faster ([self-hosted runners](docs/self-hosted-runners.md)).
 - **Incremental GitHub Actions & Vercel CI:** `pedroknigge/arkgate` Action (`action.yml`) and generated workflows cache `.ark/cache` automatically (`cache: 'true'`, plus optional `changed: 'true'`), and [Vercel CI](https://vercel.com/ci) (`turbo.json` `"tags": ["ci"]`) is supported first-class (see [docs/ai-gates.md](docs/ai-gates.md#vercel-ci-turborepo)).
 
 ## What a red result looks like

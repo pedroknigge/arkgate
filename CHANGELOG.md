@@ -3,6 +3,28 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.10.2 — 2026-12-20
+
+Patch release — self-hosted / per-author CI field notes (#447): default facts cache, draft-skip-in-script, PR base fetch fail-closed, `--json-out`, `--tree-cache`, shell portability, and a self-hosted runners guide. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared.**
+
+### Added
+
+- **Default facts cache.** When `ARK_CACHE_DIR` is unset, the per-file facts cache uses `$XDG_CACHE_HOME/ark-facts` or `~/.cache/ark-facts`. Explicit empty `ARK_CACHE_DIR=` still disables; `--no-cache` / `ARK_NO_CACHE=1` bypass. Generated CI and the Action keep `.ark/cache` + `actions/cache`.
+- **`--json-out <file>`.** Writes check JSON to a file so scripts keep the process exit code (prefer over `ark-check --json | jq`).
+- **`--tree-cache <dir>`.** Opt-in “one check per git tree” skip for steward-owned runners (`HEAD^{tree}` + check name). Never records or hits on draft PRs. Not safe on hosted/shared runners.
+- **Self-hosted runners guide.** [docs/self-hosted-runners.md](docs/self-hosted-runners.md) covers facts cache, draft skip inside the step, per-author `runs-on` map, tree-cache security, policy-base fetch, JSON redirect, shell portability, and the OS-user boundary.
+
+### Changed
+
+- **Generated workflow.** Draft PRs `exit 0` inside the step (no job-level `if:`). Pull requests `git fetch` the base branch and fail closed if the policy SHA is missing. Push events keep the EH04 soft path for first-push all-zero `before`. Optional per-author `runs-on` map is commented above `ubuntu-latest`.
+- **Composite Action portability.** Redirects check output to a file (no pipe/`PIPESTATUS`); expands args with `${ARGS[@]+"${ARGS[@]}"}` for macOS bash 3.2 under `set -u`.
+
+### Docs
+
+- [ai-gates.md](docs/ai-gates.md) CI backstop, [develop.md](docs/develop.md), [docs/README.md](docs/README.md), and README “Fast at scale” updated for the default cache and self-hosted patterns.
+
 ## 4.10.1 — 2026-12-19
 
 Patch release — design-delta base reads use one `git cat-file --batch` instead of one `git show` per file (~100× on large repos). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.

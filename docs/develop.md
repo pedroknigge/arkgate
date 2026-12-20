@@ -52,7 +52,9 @@ requiring that job’s status, not merely adding a workflow file:
 
 Generated workflows also gate `--fail-on-new-smells --base-ref` so a first push with an all-zero
 `github.event.before` still runs the full required CI check without a broken delta (see
-[ai-gates.md](ai-gates.md#ci-backstop)).
+[ai-gates.md](ai-gates.md#ci-backstop)). For per-author self-hosted runners (facts cache,
+draft-skip-in-script, runner map, tree-cache), see
+[self-hosted-runners.md](self-hosted-runners.md).
 
 ---
 

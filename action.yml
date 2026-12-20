@@ -91,9 +91,13 @@ runs:
           fi
         fi
 
+        # Redirect (do not pipe) so the exit code is preserved without PIPESTATUS / pipefail traps.
+        # Bash 3.2 (macOS): empty-array expansion under set -u needs ${ARR[@]+"${ARR[@]}"}.
         set +e
-        "${RUNNER[@]}" "${ARGS[@]}" 2>&1 | tee arkgate-check-output.txt
-        STATUS=${PIPESTATUS[0]}
+        "${RUNNER[@]}" ${ARGS[@]+"${ARGS[@]}"} >arkgate-check-output.txt 2>&1
+        STATUS=$?
+        set -e
+        cat arkgate-check-output.txt
         {
           echo "## ArkGate architecture check"
           echo ""

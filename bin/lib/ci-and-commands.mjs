@@ -585,6 +585,8 @@ on:
     branches: [main, master]
 
 jobs:
+  # Optional per-author self-hosted map (compatible with --strict-merge; no job-level if:):
+  # runs-on: \${{ fromJSON('{"alice":["self-hosted","ci-alice"],"bob":["self-hosted","ci-bob"]}')[github.event.pull_request.user.login || github.actor] || 'ubuntu-latest' }}
   ark-check:
     runs-on: ubuntu-latest
     steps:
@@ -606,24 +608,44 @@ ${pm.cache ? `          cache: ${pm.cache}\n` : ''}${pm.install ? `      - name:
             arkgate-facts-\${{ runner.os }}-
       - name: Ark architecture check
         env:
+          # Self-hosted runners keep this warm across jobs (~20x faster second run).
           ARK_CACHE_DIR: .ark/cache
           ARK_POLICY_BASE_REF: \${{ github.event.pull_request.base.sha || github.event.before }}
+          ARK_POLICY_BASE_BRANCH: \${{ github.base_ref }}
         run: |
           set -euo pipefail
-          # EH04: first push uses all-zero github.event.before — skip delta smells, keep full merge gate.
+          # Skip drafts inside the step (not a job-level if:) so the status still reports.
+          if [ "\${{ github.event.pull_request.draft }}" = "true" ]; then
+            echo "ark-check: draft PR — skipping (job still reports success)."
+            exit 0
+          fi
           BASE_REF="\${ARK_POLICY_BASE_REF:-}"
           if [[ "\$BASE_REF" =~ ^0{40,64}$ ]]; then
             BASE_REF=""
           fi
-          if [ -n "\$BASE_REF" ] && ! git cat-file -e "\${BASE_REF}^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 origin "\$BASE_REF" 2>/dev/null || true
-          fi
-          if [ -n "\$BASE_REF" ] && git cat-file -e "\${BASE_REF}^{commit}" 2>/dev/null; then
+          if [ "\${{ github.event_name }}" = "pull_request" ]; then
+            # Fail closed on PRs: fetch the real base so policy delta is not stale on persistent checkouts.
+            if [ -n "\${ARK_POLICY_BASE_BRANCH:-}" ]; then
+              git fetch --no-tags origin "\$ARK_POLICY_BASE_BRANCH"
+            fi
+            if [ -z "\$BASE_REF" ] || ! git cat-file -e "\${BASE_REF}^{commit}" 2>/dev/null; then
+              echo "ark-check: policy base ref missing after fetch; fail closed."
+              exit 1
+            fi
             export ARK_POLICY_BASE_REF="\$BASE_REF"
             ${pm.run} --fail-on-new-smells --base-ref "\$BASE_REF"
           else
-            export ARK_POLICY_BASE_REF=""
-            ${pm.run}
+            # EH04: first push uses all-zero github.event.before — skip delta smells, keep full merge gate.
+            if [ -n "\$BASE_REF" ] && ! git cat-file -e "\${BASE_REF}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "\$BASE_REF" 2>/dev/null || true
+            fi
+            if [ -n "\$BASE_REF" ] && git cat-file -e "\${BASE_REF}^{commit}" 2>/dev/null; then
+              export ARK_POLICY_BASE_REF="\$BASE_REF"
+              ${pm.run} --fail-on-new-smells --base-ref "\$BASE_REF"
+            else
+              export ARK_POLICY_BASE_REF=""
+              ${pm.run}
+            fi
           fi
 `;
 }
