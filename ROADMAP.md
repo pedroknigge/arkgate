@@ -291,8 +291,13 @@ After **4.10.3**. The published library stays on Node.js; Bun is optional and fo
 |---:|---|---|---:|---|---|
 | 346 | `BH01` | `todo` | M | RL9103 | Optional Bun-compiled write hook in a package per platform. Node.js is the fallback, and CI proves the same verdict from both |
 | 347 | `BT01` | `todo` | M | RL9103 | Evaluate Bun 1.5 as the toolchain of this repository (check, test, lint, install, build). Keep a tool when Bun does not give the same result |
-| 348 | `RS01` | `todo` | M | RL9103 | Resolution gaps that 4.10.2 also has: an ESM-only package under `nodenext`, a package that imports itself without a link in `node_modules`, `export { Class }` after its declaration, a tsconfig that a branch renames, a deny text that agrees with its repair data, `--changed` in an offline partial clone when a branch renames and edits a file, and a JavaScript file that imports a type of a `.ts` source |
+| 348 | `RS01` | `todo` | M | RL9103 | Resolution gaps that 4.10.2 also has: an ESM-only package under `nodenext`, a package that imports itself without a link in `node_modules`, `export { Class }` after its declaration, a tsconfig that a branch renames, a deny text that agrees with its repair data, `--changed` in an offline partial clone when a branch renames and edits a file, a JavaScript file that imports a type of a `.ts` source, `--changed` when a workspace package moves to another layer, and `--with-mcp` in a package below the install |
 | 349 | `CS39` | `todo` | S | RL9103 | Close code scanning alert 39 (`js/shell-command-injection-from-environment`, medium) in `tests/unit/mcp/hookStart.test.ts`: the test starts the installed hook command without a shell string that contains a path of the machine. Test code only, not in the package |
+| 350 | `LH01` | `todo` | M | RL9103 | Project hook launchers: `ark start` and `ark upgrade` recognize each order of the arguments, use the launcher for the new hooks and add no second session hook. `--doctor` counts such a hook as a write gate and says when a launcher that exits 1 does not stop the write |
+| 351 | `HS10` | `todo` | M | RL9103 | The Codex `apply_patch` hook on a large repository: seconds become less than one second. The resident client waits for its warm answer while the server judges a patch |
+| 352 | `TE01` | `todo` | M | RL9103 | Turn-end and shell checks: a violation that comes back after a fix, a second repository in one workspace, a submodule, a `cd` that returns, a quote inside a heredoc, and one doctor line for each host |
+| 353 | `RV01` | `todo` | S | RL9103 | ArkRun event fields with the name of an `Object.prototype` member, and ArkOrder payloads with `BigInt`, `Map` or `Set` |
+| 354 | `DX09` | `todo` | S | RL9103 | Docs and examples: dependency ranges of the starters, the MCP text of two guides, the workflow rewrite in the 4.10.3 notes, the upgrade notes of 4.10.3, and memory numbers for the hook, the MCP server and the extras |
 
 ### Patch 4.10.3 — optional MCP, turn-end check, speed (#398, #399, #450, #451)
 
@@ -1052,7 +1057,7 @@ Plan: [docs/plans/alive-in-six-months/README.md](docs/plans/alive-in-six-months/
 | 183 | `AL05` | `parked` | S | required-status possible + 3 partners | Field enrollment. Does **not** close Z09 |
 | 184 | `AL06` | `done` | S | AL04 | Compact first-screen vs Details independently invocable; first-screen honesty stays |
 
-Engineering doing: none — **4.10.3** published. `LM01` / `RL9103` done; `BH01` / `BT01` / `RS01` / `CS39` are next (4.10.4). Parked rows unchanged below.
+Engineering doing: none — **4.10.3** published. `LM01` / `RL9103` done; `BH01` / `BT01` / `RS01` / `CS39` / `LH01` / `HS10` / `TE01` / `RV01` / `DX09` are next (4.10.4). Parked rows unchanged below.
 Parked: `AL05` field enrollment, `DU06` duplication acks, `Z09` / residual `RB-11` retained
 adoption, and `K01` durability. Shipped phase detail and release history:
 [CHANGELOG.md](CHANGELOG.md) and git history.

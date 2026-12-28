@@ -109,7 +109,7 @@ function strictMerge(
   return { result, json: JSON.parse(result.stdout) };
 }
 
-const PROPIA_NEW_FILE =
+const FIELD_NEW_FILE =
   'export function canManageListing(\n' +
   '  listing: { ownerId: string },\n' +
   '  actor: { id: string; role: string },\n' +
@@ -240,7 +240,7 @@ describe('Z10 base-relative design delta', () => {
 
   it('blocks a new Propia-shaped authorization helper while retaining stable identity evidence', () => {
     const root = fixture();
-    write(root, 'apps/web/src/product/listing-permissions.ts', PROPIA_NEW_FILE);
+    write(root, 'apps/web/src/product/listing-permissions.ts', FIELD_NEW_FILE);
 
     const { result, json } = doctor(root);
     expect(result.status, result.stderr || result.stdout).toBe(1);
@@ -436,7 +436,7 @@ describe('Z10 base-relative design delta', () => {
     // The next change is compared again.
     git(root, ['add', 'ark.config.json']);
     git(root, ['commit', '-qm', 'adoption']);
-    write(root, 'apps/web/src/product/listing-permissions.ts', PROPIA_NEW_FILE);
+    write(root, 'apps/web/src/product/listing-permissions.ts', FIELD_NEW_FILE);
     expect(full(root, 'HEAD').result.status).toBe(1);
 
     // A contract that only moved has a predecessor.
@@ -459,7 +459,7 @@ describe('Z10 base-relative design delta', () => {
 
   it('blocks a Propia-shaped created file on bare --strict-merge', () => {
     const root = fixture();
-    write(root, 'apps/web/src/product/listing-permissions.ts', PROPIA_NEW_FILE);
+    write(root, 'apps/web/src/product/listing-permissions.ts', FIELD_NEW_FILE);
 
     const { result, json } = strictMerge(root, [], { ...fixtureEnv(), ARK_POLICY_BASE_REF: 'HEAD' });
     expect(result.status, result.stderr || result.stdout).toBe(1);
@@ -576,7 +576,7 @@ describe('Z10 base-relative design delta', () => {
 
   it('skips created-path delta on --strict-merge when the base is missing (no exit 2)', () => {
     const root = fixture();
-    write(root, 'apps/web/src/product/listing-permissions.ts', PROPIA_NEW_FILE);
+    write(root, 'apps/web/src/product/listing-permissions.ts', FIELD_NEW_FILE);
     const { result, json } = strictMerge(root);
     expect(result.status, result.stderr || result.stdout).not.toBe(2);
     if (json.designDelta) {
