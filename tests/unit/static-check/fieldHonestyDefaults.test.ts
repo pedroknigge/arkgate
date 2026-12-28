@@ -90,7 +90,7 @@ describe('resolveOperatingMode honesty', () => {
 
 describe('computeReportFitness mode vs doctor coreOptional', () => {
   it('ENFORCE when only non-core optional layers are populated (report must match doctor)', () => {
-    // Predial-class host: four cores required + green; secondary layers stay optional:true
+    // Field-class host: four cores required + green; secondary layers stay optional:true
     // with files. Pre-fix html-report counted those as coreOptionalWithFiles → false ADAPT.
     const fitness = computeReportFitness({
       coverage: {

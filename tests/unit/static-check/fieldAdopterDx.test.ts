@@ -1,5 +1,5 @@
 /**
- * Field-adopter DX contracts (PREDIAL evidence backlog):
+ * Field-adopter DX contracts (field evidence backlog):
  * 1) skill stale = content behind template (not version stamp alone)
  * 4) Y06 pure-layer opt-in nudge
  * 5) Codex legacy prompts advisory (catalog complete; multi-host with other missing)

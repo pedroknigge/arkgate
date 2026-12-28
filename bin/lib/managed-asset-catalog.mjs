@@ -55,7 +55,7 @@ export function buildManagedAssetCatalog({
   const assets = [];
   // Path-keyed: codex + antigravity both target `.agents/skills/*/SKILL.md` (and
   // antigravity + gemini share GEMINI.md). Duplicate plan entries caused apply to
-  // write once then fail the second pre-image assert (field: web-predial-ar).
+  // write once then fail the second pre-image assert (seen in the field).
   const byPath = new Map();
   const add = (relativePath, content, kind = 'gate', scope = 'whole-file') => {
     const existing = byPath.get(relativePath);
