@@ -20,16 +20,15 @@ describe('ArkGate adoption gaps (structural)', () => {
   it('has architecture contract + primary gate files', () => {
     expect(exists('ark.config.json')).toBe(true);
     expect(exists('AGENTS.md')).toBe(true);
-    expect(exists('.mcp.json')).toBe(true);
   });
 
-  it('MCP argv uses a single preferred bin (no dual ark-mcp + arkgate-mcp)', () => {
-    const raw = fs.readFileSync(path.join(root, '.mcp.json'), 'utf8');
-    const json = JSON.parse(raw);
-    const args: string[] = json?.mcpServers?.ark?.args ?? [];
-    const bins = args.filter((a) => a === 'ark-mcp' || a === 'arkgate-mcp');
-    expect(bins.length).toBe(1);
-    expect(bins[0]).toBe('arkgate-mcp');
+  it('the optional MCP registration starts exactly one Ark server', () => {
+    // The server is opt-in (`--with-mcp`): no file, or a file without `ark`, is fine.
+    if (!exists('.mcp.json')) return;
+    const { mcpServers } = JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8'));
+    if (!mcpServers?.ark) return;
+    const argv: string[] = [mcpServers.ark.command, ...(mcpServers.ark.args ?? [])];
+    expect(argv.filter((arg) => /(?:^|\/)ark(?:gate)?-mcp(?:\.mjs)?$/.test(arg))).toHaveLength(1);
   });
 
   it('has /ark-* skills for at least one agent host when that host dir exists', () => {

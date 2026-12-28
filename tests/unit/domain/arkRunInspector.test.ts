@@ -216,10 +216,10 @@ describe('PROD-004 outbox/workflows monitors + hardening (pure)', () => {
     expect(monitor.workflows).toHaveLength(8);
     expect(monitor.sampleLimit).toBe(8);
     expect(monitor.workflows[0]).toEqual({
-      id: 'w-0',
-      name: 'Flow.0',
-      status: 'running',
-      currentStep: 'step-0',
+      id: 'w-1',
+      name: 'Flow.1',
+      status: 'failed',
+      currentStep: 'step-1',
     });
     expect(JSON.stringify(monitor)).not.toMatch(/secret|4111|payload|context|leak-/);
 
@@ -227,6 +227,39 @@ describe('PROD-004 outbox/workflows monitors + hardening (pure)', () => {
     expect(floored.sampleLimit).toBe(ARK_RUN_INSPECTOR_MONITOR_SAMPLE_LIMIT);
     expect(floored.workflows).toHaveLength(ARK_RUN_INSPECTOR_MONITOR_SAMPLE_LIMIT);
     expect(floored.total).toBe(40);
+  });
+
+  it('names failed and active workflows whatever number of workflows is before them', () => {
+    const row = (id: string, status: string, second = 0) => ({
+      id,
+      workflowName: 'Flow',
+      status,
+      updatedAt: new Date(second * 1000).toISOString(),
+    });
+    const rows = (count: number, status: string) =>
+      Array.from({ length: count }, (_, i) => row(`${status}-${i}`, status, i));
+    const ids = (monitor: { workflows: Array<{ id: string }> }) => monitor.workflows.map(({ id }) => id);
+
+    const busy = buildArkRunInspectorWorkflowsMonitor([
+      ...rows(40, 'completed'),
+      row('bad', 'failed'),
+      row('wait', 'waiting'),
+      row('run', 'running'),
+      row('undo', 'compensating'),
+    ]);
+    expect(busy).toMatchObject({ total: 44, failedCount: 1, runningCount: 1, compensatingCount: 1 });
+    expect(busy.workflows).toHaveLength(32);
+    expect(ids(busy).slice(0, 5)).toEqual(['bad', 'undo', 'run', 'wait', 'completed-39']);
+
+    // Neither group hides the other, and the newest of a full group stay.
+    const flood = buildArkRunInspectorWorkflowsMonitor([...rows(40, 'failed'), ...rows(40, 'running')]);
+    expect(ids(flood)).toHaveLength(32);
+    expect(ids(flood)[0]).toBe('failed-39');
+    expect(ids(flood)[16]).toBe('running-39');
+    const many = buildArkRunInspectorWorkflowsMonitor([...rows(40, 'failed'), row('run', 'running')]);
+    expect(ids(many)[31]).toBe('run');
+
+    expect(ids(buildArkRunInspectorWorkflowsMonitor(flood.workflows))).toEqual(ids(flood));
   });
 
   it('sanitizes fallback monitor fields without promoting malformed rows', () => {
@@ -256,7 +289,7 @@ describe('PROD-004 outbox/workflows monitors + hardening (pure)', () => {
       compensatingCount: 1,
       pendingCount: 2,
     });
-    expect(workflows.workflows[0]).toMatchObject({
+    expect(workflows.workflows[1]).toMatchObject({
       id: 'named',
       name: 'Fallback.Name',
       status: 'unknown',

@@ -182,3 +182,14 @@ export {
   type ResolvedSafetyFact,
   type ResolvedSafetyKind,
 } from '../domain/analysis';
+
+export type {
+  ResolvedArkOrderBudgetLeakFact,
+  ResolvedArkOrderGenericUpdateFact,
+  ResolvedArkOrderIngestWriteFact,
+  ResolvedArkOrderPlaneCallFact,
+  ResolvedArkOrderReleaseKeyCountFact,
+  ResolvedArkOrderRootHitFact,
+  ResolvedArkOrderXiFieldWriteFact,
+  ResolvedArkOrderXiTtlFact,
+} from '../domain/arkOrderFacts';

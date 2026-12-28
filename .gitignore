@@ -12,6 +12,8 @@ dist/
 
 # test / tooling
 coverage/
+.vitest/
+.vitest-coverage/
 .stryker-tmp/
 reports/
 *.tsbuildinfo

@@ -1,46 +1,50 @@
 /**
  * Drift guard for R4 pure CLI generators — drives the real script.
+ *
+ * It works in a copy: a drifted source in the shared tree breaks every test file that loads it
+ * at that moment, and a new file time makes `dist/` look stale.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const script = path.join(root, 'scripts/generate-cli-pure.mjs');
-const derived = path.join(root, 'bin/lib/remediation.mjs');
-const resolvedFactsSchema = path.join(
-  root,
-  'schemas/ark.resolved-candidate-facts.schema.json'
-);
-const probeCanonical = path.join(root, 'src/domain/arkOrderTypes.ts');
+const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+let root = '';
 
 function runGenerate(args: string[] = []) {
-  return spawnSync(process.execPath, [script, ...args], {
+  return spawnSync(process.execPath, [path.join(root, 'scripts/generate-cli-pure.mjs'), ...args], {
     cwd: root,
     encoding: 'utf8',
   });
 }
 
-describe('generate-cli-pure drift guard (real script)', () => {
-  let backup: string | undefined;
-  let schemaBackup: string | undefined;
-  let canonicalBackup: string | undefined;
+/** Append `text` to a file of the copy, run `--check`, and put the file back. */
+function checkWith(relative: string, text: string) {
+  const file = path.join(root, relative);
+  const original = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, original + text, 'utf8');
+  try {
+    return runGenerate(['--check']);
+  } finally {
+    fs.writeFileSync(file, original, 'utf8');
+  }
+}
 
-  afterEach(() => {
-    if (canonicalBackup !== undefined) {
-      fs.writeFileSync(probeCanonical, canonicalBackup, 'utf8');
-      canonicalBackup = undefined;
+describe('generate-cli-pure drift guard (real script)', () => {
+  beforeAll(() => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ark-cli-pure-')));
+    for (const entry of ['package.json', 'tsconfig.json', 'scripts', 'src', 'bin', 'schemas']) {
+      fs.cpSync(path.join(repository, entry), path.join(root, entry), { recursive: true });
     }
-    if (backup !== undefined) {
-      fs.writeFileSync(derived, backup, 'utf8');
-      backup = undefined;
-    }
-    if (schemaBackup !== undefined) {
-      fs.writeFileSync(resolvedFactsSchema, schemaBackup, 'utf8');
-      schemaBackup = undefined;
-    }
+    fs.symlinkSync(path.join(repository, 'node_modules'), path.join(root, 'node_modules'), 'junction');
+  });
+
+  afterAll(() => {
+    fs.unlinkSync(path.join(root, 'node_modules'));
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   it('--check exits 0 when derived pure modules match domain sources', () => {
@@ -50,17 +54,13 @@ describe('generate-cli-pure drift guard (real script)', () => {
   });
 
   it('--check exits non-zero when a derived file is drifted', () => {
-    backup = fs.readFileSync(derived, 'utf8');
-    fs.writeFileSync(derived, backup + '\n// deliberate-drift\n', 'utf8');
-    const result = runGenerate(['--check']);
+    const result = checkWith('bin/lib/remediation.mjs', '\n// deliberate-drift\n');
     expect(result.status).not.toBe(0);
     expect(result.stderr + result.stdout).toMatch(/out of date|regenerate/i);
   });
 
   it('--check exits non-zero when a schema-only artifact is drifted', () => {
-    schemaBackup = fs.readFileSync(resolvedFactsSchema, 'utf8');
-    fs.writeFileSync(resolvedFactsSchema, `${schemaBackup}\n`, 'utf8');
-    const result = runGenerate(['--check']);
+    const result = checkWith('schemas/ark.resolved-candidate-facts.schema.json', '\n');
     expect(result.status).not.toBe(0);
     expect(result.stderr + result.stdout).toMatch(/resolved-candidate-facts.*out of date/i);
   });
@@ -68,13 +68,10 @@ describe('generate-cli-pure drift guard (real script)', () => {
   it('fails closed on a relative Domain import with no generated sibling', () => {
     // The former ark-order-invariants.mjs once shipped `from './stableHash'` (no bin/lib sibling,
     // ERR_MODULE_NOT_FOUND on load) while --check reported parity.
-    canonicalBackup = fs.readFileSync(probeCanonical, 'utf8');
-    fs.writeFileSync(
-      probeCanonical,
-      `${canonicalBackup}\nexport { probe as __unmappedProbe } from './notAGeneratedModule';\n`,
-      'utf8'
+    const result = checkWith(
+      'src/domain/arkOrderTypes.ts',
+      "\nexport { probe as __unmappedProbe } from './notAGeneratedModule';\n"
     );
-    const result = runGenerate(['--check']);
     expect(result.status).not.toBe(0);
     expect(result.stderr + result.stdout).toMatch(/unmapped relative import '\.\/notAGeneratedModule'/);
   });

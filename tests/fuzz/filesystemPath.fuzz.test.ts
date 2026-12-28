@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { walk } from '../../bin/lib/scan-files.mjs';
 import { runFuzz } from '../helpers/fuzz';
 
@@ -34,12 +34,12 @@ describe('filesystem path fuzzing', () => {
     expect(path.relative(root, fs.realpathSync(files[0]))).toBe('src/inside.ts');
   });
 
-  it('does not return files beyond the root for traversal-shaped paths', () => {
+  it('does not return files beyond the root for traversal-shaped paths', async () => {
     const parts = fc.array(fc.constantFrom('.', '..', 'src', 'outside', 'missing'), {
       minLength: 1,
       maxLength: 8,
     });
-    runFuzz(
+    await runFuzz(
       'filesystem-path',
       fc.property(parts, (segments) => {
         const candidate = path.resolve(root, segments.join(path.sep));

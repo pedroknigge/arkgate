@@ -16,7 +16,8 @@ export interface ArchitectureLayer {
   /**
    * Custom matcher for teams whose intent names don't follow prefix conventions.
    * Checked before any prefix matching, in layer declaration order. A layer may
-   * use `match` alone (with `prefixes: []`), prefixes alone, or both.
+   * use `match` alone (with `prefixes: []`), prefixes alone, or both. Must be pure:
+   * the layer policy reuses its result while the declared relationships do not change.
    */
   match?: (name: string) => boolean;
   description?: string;

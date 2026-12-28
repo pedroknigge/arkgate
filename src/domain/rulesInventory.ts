@@ -480,6 +480,6 @@ export function inventoryToExtractionCard(candidate: RulesInventoryCandidate): {
     killSwitch: 'Stop if extraction requires multi-module redesign without a clear aggregate owner.',
     neverMechanicalSafe: true,
     class: 'judgment',
-    next: 'Run ark_prepare_change / preflight, then re-doctor.',
+    next: 'Run ark preflight --changes <file>, then re-doctor.',
   };
 }

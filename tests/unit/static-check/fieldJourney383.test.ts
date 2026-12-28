@@ -160,7 +160,8 @@ describe('3.8.3 start pins arkgate by default', () => {
       devDependencies?: { arkgate?: string };
     };
     expect(pkg.devDependencies?.arkgate).toBeTruthy();
-    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
+    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(false);
+    expect(fs.existsSync(path.join(root, '.grok/config.toml'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'ark.config.json'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true);
   });

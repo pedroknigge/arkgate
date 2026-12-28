@@ -33,8 +33,8 @@ ArkGate releases are GitHub-first:
    annotated. Unsigned annotated tags are allowed. Signed tags still verify when
    present. Set `ARK_REQUIRE_SIGNED_RELEASE_TAG=true` on the publish job only if
    you want signed-only again.
-3. The manual `Publish npm` workflow verifies the tag, requires the GitHub Release to
-   exist, reruns release checks, publishes npm with provenance, and uploads a SHA-256
+3. The `Publish npm` workflow starts when the GitHub Release is published (or by a manual
+   run). It verifies the tag, requires the GitHub Release to exist, reruns release checks, publishes npm with provenance, and uploads a SHA-256
    checksum for the npm tarball to the GitHub Release.
 
 Consumers in sensitive environments should still pin exact npm versions and GitHub

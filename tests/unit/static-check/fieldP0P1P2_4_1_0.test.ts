@@ -161,7 +161,7 @@ describe('P0-B product honesty anti false-green', () => {
         headlineExcludes: 'Not finished',
       },
       {
-        name: 'amarilla-like: 1000+ blocking + adapt',
+        name: 'field-like: 1000+ blocking + adapt',
         input: {
           coverageHonesty: buildCoverageHonesty({ percent: 100, totalFiles: 2000 }),
           baselineHonesty: buildBaselineHonesty({

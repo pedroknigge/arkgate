@@ -13,7 +13,10 @@
  * @param {string[]} hookOperations
  * @param {boolean} hardWrite
  * @param {boolean} repairPayload reinjection guaranteed under hard boundary (historical key)
- * @param {{ repairEnvelopeEmitted?: boolean, operationCoverage?: Record<string, boolean> }} [extras]
+ * @param {{ repairEnvelopeEmitted?: boolean, operationCoverage?: Record<string, boolean>, turn?: string[] }} [extras]
+ *   `turn`: session-start event, turn-end event, whether the vendor documents that the host reads
+ *   the output of these two (`documented` / `ignored`), pre-shell event, and what an undecided
+ *   shell write gets
  */
 function hostProfile(label, hookPath, hookSurface, hookOperations, hardWrite, repairPayload, extras = {}) {
   // EH07: repair envelope emission ≠ reinjection guarantee.
@@ -21,6 +24,7 @@ function hostProfile(label, hookPath, hookSurface, hookOperations, hardWrite, re
   const repairEnvelopeEmitted =
     extras.repairEnvelopeEmitted === true || repairPayload === true;
   const repairReinjectionGuaranteed = hardWrite === true && repairPayload === true;
+  const [sessionEvent, turnEndEvent, holds, shellEvent, shellAnswer] = extras.turn ?? [];
   return Object.freeze({
     label,
     hookPath,
@@ -37,6 +41,8 @@ function hostProfile(label, hookPath, hookSurface, hookOperations, hardWrite, re
     }),
     // Host-native "deny when the checker cannot run" flag (FS-permission analog).
     // required = schema field must be true for hard-write evidence (Cursor failClosed).
+    // optional = the host documents the flag, and the claim does not depend on it: Grok
+    // `failClosed` (the installed hook sets it), Claude Code `onFailure: "block"` (2.1.295+).
     // unsupported = host has no documented flag. ark-mcp --hook fails closed itself
     // (exit 2 / host deny) when its checker cannot run for a governed source write;
     // only a crash of node itself before the launcher runs stays host-owned.
@@ -47,6 +53,17 @@ function hostProfile(label, hookPath, hookSurface, hookOperations, hardWrite, re
       extras.operationCoverage ||
         Object.fromEntries(hookOperations.map((op) => [op, hardWrite === true]))
     ),
+    // Beside the write boundary, never part of it: operationCoverage.shell stays false.
+    sessionContext: Object.freeze({
+      event: sessionEvent ?? null,
+      output: sessionEvent ? holds : 'none',
+    }),
+    turnEndCheck: Object.freeze({ event: turnEndEvent ?? null, holdsTurn: holds ?? 'none' }),
+    shellHeuristic: Object.freeze({
+      event: shellEvent ?? null,
+      answer: shellAnswer ?? 'none',
+      complete: false,
+    }),
   });
 }
 
@@ -57,7 +74,8 @@ export const HOST_SUPPORT_MATRIX = Object.freeze({
     'PreToolUse `Write` / `Edit` / `MultiEdit`',
     ['Write', 'Edit', 'MultiEdit'],
     true,
-    true
+    true,
+    { nativeFailClosed: 'optional', turn: ['SessionStart', 'Stop', 'documented', 'PreToolUse `Bash`', 'advisory'] }
   ),
   grok: hostProfile(
     'Grok Build',
@@ -65,17 +83,22 @@ export const HOST_SUPPORT_MATRIX = Object.freeze({
     'PreToolUse `write` / `search_replace` (plus aliases)',
     ['write', 'search_replace'],
     true,
-    true
+    true,
+    // Vendor: SessionStart and Stop are passive events, "stdout is ignored".
+    { nativeFailClosed: 'optional', turn: ['SessionStart', 'Stop', 'ignored', 'PreToolUse `Bash`', 'silent'] }
   ),
-  // Google Antigravity: official PreToolUse deny is a hard block. Claim hard only when
-  // installed + trusted and the listed write tools are covered by the adapter.
+  // Google Antigravity: official PreToolUse deny (JSON, exit 0) is a hard block. Claim hard only
+  // when installed + trusted and the listed write tools are covered by the adapter. The matcher
+  // sees the current tool names; the three retired names serve an older Antigravity. A hook that
+  // cannot run is ignored there: the vendor has no fail-closed flag for a workspace hook.
   antigravity: hostProfile(
     'Google Antigravity',
     '.agents/hooks.json',
-    'PreToolUse `write_to_file` / `replace_file_content` / `multi_replace_file_content`',
-    ['write_to_file', 'replace_file_content', 'multi_replace_file_content'],
+    'PreToolUse `write_file` / `edit_file` (plus retired names)',
+    ['write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content'],
     true,
-    true
+    true,
+    { turn: ['SessionStart', 'Stop', 'documented', 'PreToolUse `run_command`', 'advisory'] }
   ),
   // Cursor: official preToolUse deny / exit 2 is a hard block for matched tools when
   // `.cursor/hooks.json` is installed + trusted. Claim hard only for Write|StrReplace;
@@ -97,6 +120,7 @@ export const HOST_SUPPORT_MATRIX = Object.freeze({
         shell: false,
         'pre-commit': false,
       },
+      turn: ['sessionStart', 'stop', 'documented', 'beforeShellExecution', 'advisory'],
     }
   ),
   codex: hostProfile(
@@ -114,6 +138,7 @@ export const HOST_SUPPORT_MATRIX = Object.freeze({
         shell: false,
         'pre-commit': false,
       },
+      turn: ['SessionStart', 'Stop', 'documented', 'PreToolUse `Bash`', 'advisory'],
     }
   ),
   // OpenCode: first-class MCP + permissions; plugin tool.execute.before is incomplete
@@ -153,7 +178,7 @@ export function formatHostSupportSummary(profile) {
   } else {
     repair = 'no hard-boundary repair';
   }
-  return `${write} + advisory MCP + CI check + ${repair}`;
+  return `${write} + optional advisory MCP + CI check + ${repair}`;
 }
 
 export function renderHostSupportMatrixMarkdown() {
@@ -168,7 +193,7 @@ export function renderHostSupportMatrixMarkdown() {
       local = `**Hard** block for listed ops (${profile.hookSurface}) when installed + trusted`;
     } else if (host === 'opencode') {
       local =
-        '**Advisory / best-effort** at write (MCP + optional plugin; not a hard boundary)';
+        '**Advisory / best-effort** at write (optional plugin and MCP; not a hard boundary)';
     } else {
       local = '**Advisory only** at write (no hard hook)';
     }
@@ -199,7 +224,23 @@ Codex hard write covers only a complete local \`apply_patch\`; Cursor covers onl
 installed + trusted, while shell/direct
 filesystem writes, hosted or specialized opt-out paths, and human edits still rely on CI.
 
-This table describes the supported profile **after its files are installed and the host loads/trusts them**. A hard local boundary covers only the listed hook operations; alternate tools, direct filesystem writes, and human edits still rely on CI. **Write-gate order:** install and trust the host pre-hook first. MCP prepare is fallback when that path is missing or fail-open. MCP validation is advisory because the agent must call it. The CI check blocks a merge only when the repository makes that status required. Repair **envelopes** may be emitted without reinjection being guaranteed; silent auto-apply never happens. Run \`arkgate-check --doctor\` (or \`ark-check --doctor\`) for the evidence actually detected in the current repository.`;
+This table describes the supported profile **after its files are installed and the host loads/trusts them**. A hard local boundary covers only the listed hook operations; alternate tools, direct filesystem writes, and human edits still rely on CI. **Write-gate order:** install and trust the host pre-hook first. The CLI check is the fallback when that path is missing or fail-open. The MCP server is optional (\`--with-mcp\`), and its validation is advisory because the agent must call it. The CI check blocks a merge only when the repository makes that status required. Repair **envelopes** may be emitted without reinjection being guaranteed; silent auto-apply never happens. Run \`arkgate-check --doctor\` (or \`ark-check --doctor\`) for the evidence actually detected in the current repository.`;
+}
+
+/** The hooks beside the write boundary. Hosts without them (OpenCode) have no row. */
+export function renderHostTurnMatrixMarkdown() {
+  const rows = HOST_SUPPORT_HOSTS.map((host) => HOST_SUPPORT_MATRIX[host])
+    .filter((profile) => profile.turnEndCheck.event)
+    .map(({ label, sessionContext, turnEndCheck, shellHeuristic }) => {
+      const ignored = turnEndCheck.holdsTurn === 'ignored';
+      const holds = ignored ? '**No** (output ignored)' : 'Yes';
+      const answer = shellHeuristic.answer === 'silent' ? 'Runs; the hook says nothing' : 'Runs; the agent gets a message';
+      return `| ${label} | \`${sessionContext.event}\`${ignored ? ' (output ignored)' : ''} | \`${turnEndCheck.event}\` | ${holds} | ${shellHeuristic.event.includes('`') ? shellHeuristic.event : `\`${shellHeuristic.event}\``} | ${answer} |`;
+    })
+    .join('\n');
+  return `| Host | Session context | Turn-end event | Can hold the turn | Pre-shell event | Undecided shell write |
+|------|-----------------|----------------|-------------------|-----------------|-----------------------|
+${rows}`;
 }
 
 /**

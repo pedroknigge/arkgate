@@ -228,15 +228,15 @@ describe('MCP project identity portability', () => {
     ];
 
     expect(claudeCommands).toEqual([
-      'npx arkgate-mcp --session-context --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json',
+      'npx arkgate-mcp --session-context --format claude --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json',
       'npx arkgate-mcp --hook --hook-repair --fail-on-new-smells --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json',
     ]);
     expect(codexCommands).toEqual([
-      'npx arkgate-mcp --session-context --root . --root-env CODEX_PROJECT_DIR --config ark.config.json',
+      'npx arkgate-mcp --session-context --format codex --root . --root-env CODEX_PROJECT_DIR --config ark.config.json',
       'npx arkgate-mcp --hook --hook-repair --fail-on-new-smells --root . --root-env CODEX_PROJECT_DIR --config ark.config.json',
     ]);
     expect(grokCommands).toEqual([
-      'npx arkgate-mcp --session-context --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json',
+      'npx arkgate-mcp --session-context --format grok --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json',
       'npx arkgate-mcp --hook --hook-repair --fail-on-new-smells --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json',
     ]);
     expect(antigravityCommands).toEqual([
@@ -247,6 +247,9 @@ describe('MCP project identity portability', () => {
       ...codexCommands,
       ...grokCommands,
       ...antigravityCommands,
+      ...[claude, codex, grok, antigravity].flatMap((file) =>
+        [...JSON.stringify(file).matchAll(/"command":"([^"]+)"/g)].map((match) => match[1])
+      ),
     ]) {
       expect(hooks).not.toMatch(/\$(?:\{|[A-Za-z_])/);
     }

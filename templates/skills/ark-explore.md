@@ -199,7 +199,7 @@ that still matters (dogfood gaps, soft starters, identity drift, **semantic fals
 say so in one line and hand off `stop`.
 
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;
@@ -283,7 +283,7 @@ Never weaken `ark.config.json` to pass. Never silent judgment auto-apply.
 Long multi-PR execution belongs to **`/ark-autopilot`**. If residual spans sessions/PRs,
 optionally point the user at a durable Shape plan (e.g. `docs/plans/shape-<pilot>/`) seeded
 from patternBets + extraction cards — **optional**, not a gate requirement
-(see `docs/brownfield-adoption.md` §6).
+(see `node_modules/arkgate/docs/brownfield-adoption.md` §6).
 
 ## Subagent fan-out (optional, host-dependent)
 
@@ -377,7 +377,7 @@ Prefer evidence over aesthetics:
 ### D. Agent / gate reality (installed vs generated)
 - Write gate + CI + `/ark-*` skills present? Stale skills? Global vs pinned `arkgate`?
 - **Installed hooks vs install templates:** compare project PreToolUse / write-hook commands to what `--install-agent-gates` would emit. Doctor `writePath` / adoption gaps are leads — **verify on disk**.
-- MCP config present and pointing at a real binary? `prepare-write` / autoPatch surface vs hook mode.
+- MCP config (optional; absent is fine): when present, does it point at a real binary and this project?
 - Baseline: real debt or hiding contract smell?
 - CI: is architecture check required on the default branch path this repo actually uses?
 - **Origin:** is `.ark/reports/origin.json` present? (Day-zero picture; missing → agent-dx / adopt gap, not a layer violation.)
@@ -439,7 +439,7 @@ ENFORCE without Shape progress is leftover design work — say that out loud. It
 | `facade-sql-in-routes` | Routes import raw ORM/SQL while “repositories exist” elsewhere |
 
 **Extraction card** (for each I/O / god-module B bet — judgment, never mechanical-safe).
-Canonical productized template also in `docs/brownfield-adoption.md` §6.
+Canonical productized template also in `node_modules/arkgate/docs/brownfield-adoption.md` §6.
 
 **One-pilot loop:** when doctor/plan JSON is available, use **`pilotLoop.nextPilot`** as the
 **single** next extraction card (one pilot at a time → re-doctor). Do not open five B bets

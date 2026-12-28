@@ -50,3 +50,10 @@ if (!Object.prototype.hasOwnProperty.call(process.env, 'ARK_VITEST_FACTS_CACHE_I
   process.env.ARK_VITEST_FACTS_CACHE_ISOLATED = '1';
   process.env.ARK_CACHE_DIR = '';
 }
+
+// A test project is not the repository of the CI job: its base branch, its event and the JSON
+// output that CI gets do not apply. A test that needs them passes its own env. The fuzz reports
+// name GITHUB_SHA.
+for (const name of Object.keys(process.env)) {
+  if (name !== 'GITHUB_SHA' && /^(?:CI|GITHUB_.*|ARK_POLICY_BASE_REF)$/.test(name)) delete process.env[name];
+}

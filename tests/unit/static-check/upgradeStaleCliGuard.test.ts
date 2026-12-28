@@ -16,6 +16,7 @@ import {
   resolveProjectArkgatePackageJson,
   runUpgradeCommand,
 } from '../../../bin/lib/upgrade-command.mjs';
+import { shouldSkipArkgateInstall } from '../../../bin/lib/upgrade-package-decision.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -331,6 +332,15 @@ describe('evaluateStaleUpgradeCli', () => {
     expect(refuse.message).toMatch(/npx arkgate upgrade|pnpm (?:exec )?arkgate|yarn arkgate/);
     expect(refuse.message).toMatch(/Hoisted monorepos/i);
     expect(refuse.message).toMatch(/package-manager runner preferred/i);
+
+    // The package step sees the hoisted copy, but adds the dependency to a package without it.
+    expect(shouldSkipArkgateInstall(app, '4.0.0', { registryLatest: '4.0.0' })).toMatchObject({
+      skip: true,
+      installedVersion: '4.0.0',
+    });
+    const other = path.join(tmp, 'packages', 'other');
+    write(other, 'package.json', JSON.stringify({ name: 'other', private: true }));
+    expect(shouldSkipArkgateInstall(other, '4.0.0', { registryLatest: '4.0.0' }).skip).toBe(false);
   });
 });
 

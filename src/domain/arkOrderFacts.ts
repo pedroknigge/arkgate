@@ -4,17 +4,29 @@
 import type { ResolvedDependencyFact } from './resolvedCandidateFactsTypes';
 import { XI_TTL_KEY_RE } from './arkOrderTypes';
 import { globToRegExp } from './layerMatch';
-import { sourceHasPersistenceWrite, sourceImportsPersistenceDriverText } from './persistenceWriteHint';
 import {
+  sourceHasPersistenceWrite,
+  sourceImportsPersistenceDriverText,
+} from './persistenceWriteHint';
+import {
+  tsAstMemberAccess,
   tsAstNodeLine,
   tsAstPropertyKeyName,
   unwrapTsAstExpression,
+  walkTsAst,
   type TsAstArrayLiteralExpression,
   type TsAstLike,
   type TsAstNode,
   type TsAstObjectLiteralExpression,
   type TsAstSourceFile,
 } from './sourcePolicy';
+import {
+  callArgumentsStart,
+  moduleFromClauses,
+  readSourceText,
+  type SourceAstOptions,
+  type SourceText,
+} from './sourceText';
 
 const ARKORDER_PLANE_FACTORY = 'createOrderPlane';
 
@@ -55,10 +67,7 @@ export type ResolvedArkOrderReleaseKeyCountFact = {
 };
 
 /** Optional TypeScript compiler API host for AST-backed fact extraction. */
-export type ArkOrderAstOptions = {
-  ts?: TsAstLike | null;
-  sourceFile?: TsAstSourceFile | null;
-};
+export type ArkOrderAstOptions = SourceAstOptions;
 
 /** A freshness key (ttl/freshUntil/maxAge) inside the ξ literal of plane.release / proposeRelease. */
 export type ResolvedArkOrderXiTtlFact = {
@@ -95,18 +104,13 @@ export function isArkOrderModuleSpecifier(specifier: string): boolean {
   return specifier === 'arkgate/order' || specifier.startsWith('arkgate/order/');
 }
 
-function lineAt(content: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index && i < content.length; i += 1) {
-    if (content[i] === '\n') line += 1;
-  }
-  return line;
-}
-
-function stripCommentsPreservingLines(content: string): string {
-  return content
-    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
-    .replace(/(^|[^:])\/\/.*$/gm, (line) => line.replace(/\/\/.*$/, (c) => ' '.repeat(c.length)));
+/** Remembers the last result: one contract, and one file at a time, ask for the same thing. */
+function keepLast<T>(derive: (key: string) => T): (key: string) => T {
+  let last: { key: string; value: T } | undefined;
+  return (key) => {
+    if (last?.key !== key) last = { key, value: derive(key) };
+    return last.value;
+  };
 }
 
 /**
@@ -116,26 +120,33 @@ function stripCommentsPreservingLines(content: string): string {
  */
 export function extractArkOrderModuleImportsFromSource(
   file: string,
-  content: string
+  content: string,
+  options: ArkOrderAstOptions = {}
 ): ResolvedDependencyFact[] {
   if (!content.includes('arkgate/order')) return [];
-  const source = stripCommentsPreservingLines(content);
+  const { bare: source, lineAt } = readSourceText(file, content, options);
   const out: ResolvedDependencyFact[] = [];
-  const fromRe = /\b(import|export)(\s+type)?\s+(?:[^;]*?\s+from\s*)?['"]([^'"]+)['"]/g;
-  let match: RegExpExecArray | null;
-  while ((match = fromRe.exec(source)) !== null) {
-    const specifier = match[3] ?? '';
+  const sideEffects = [...source.matchAll(/\bimport\s+['"]([^'"]+)['"]/g)].map((match) => ({
+    keyword: 'import' as const,
+    typeOnly: false,
+    specifier: match[1]!,
+    index: match.index,
+  }));
+  const statements = [...moduleFromClauses(source), ...sideEffects].sort((a, b) => a.index - b.index);
+  for (const { keyword, typeOnly, specifier, index } of statements) {
     if (!isArkOrderModuleSpecifier(specifier)) continue;
     out.push({
       from: file,
       specifier,
-      kind: match[1] === 'export' ? 'export' : 'import',
-      typeOnly: Boolean(match[2]),
-      line: lineAt(content, match.index),
+      kind: keyword,
+      typeOnly,
+      line: lineAt(index),
       resolution: 'resolved-external',
     });
   }
-  const callRe = /\b(require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  const callRe =
+    /\b(require|import)(?:\s*\.\s*(?:defer|source))?\s*\(\s*['"`]([^'"`]+)['"`]\s*[,)]/g;
+  let match: RegExpExecArray | null;
   while ((match = callRe.exec(source)) !== null) {
     const specifier = match[2] ?? '';
     if (!isArkOrderModuleSpecifier(specifier)) continue;
@@ -144,7 +155,7 @@ export function extractArkOrderModuleImportsFromSource(
       specifier,
       kind: match[1] === 'import' ? 'dynamic-import' : 'require',
       typeOnly: false,
-      line: lineAt(content, match.index),
+      line: lineAt(match.index),
       resolution: 'resolved-external',
     });
   }
@@ -153,21 +164,29 @@ export function extractArkOrderModuleImportsFromSource(
 
 export function extractArkOrderPlaneCallsFromSource(
   file: string,
-  content: string
+  content: string,
+  options: ArkOrderAstOptions = {}
 ): ResolvedArkOrderPlaneCallFact[] {
-  if (!content.includes('createOrderPlane')) return [];
-  const source = stripCommentsPreservingLines(content);
-  const facts: ResolvedArkOrderPlaneCallFact[] = [];
-  const re = /\bcreateOrderPlane\s*(?:<[^>]*>)?\s*\(/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(source)) !== null) {
-    facts.push({ file, line: lineAt(content, match.index), callee: ARKORDER_PLANE_FACTORY });
+  if (!content.includes(ARKORDER_PLANE_FACTORY)) return [];
+  const { ast, bare, lineAt } = readSourceText(file, content, options);
+  const lines: number[] = [];
+  if (ast) {
+    const { ts, sourceFile } = ast;
+    walkTsAst(ts, sourceFile, (node) => {
+      if (isCreateOrderPlaneCall(ts, node)) lines.push(tsAstNodeLine(sourceFile, node));
+    });
+  } else {
+    for (const match of bare.matchAll(/(?<![\w$])createOrderPlane(?![\w$])/g)) {
+      const isCall = callArgumentsStart(bare, match.index + match[0].length) !== -1;
+      const isDeclaration = /\bfunction\s+$/.test(bare.slice(Math.max(0, match.index - 16), match.index));
+      if (isCall && !isDeclaration) lines.push(lineAt(match.index));
+    }
   }
-  return facts;
+  return lines.map((line) => ({ file, line, callee: ARKORDER_PLANE_FACTORY }));
 }
 
 const PLANE_BINDING_RE =
-  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*createOrderPlane\s*(?:<[^>]*>)?\s*\(/g;
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*(?:[A-Za-z_$][\w$]*\s*\.\s*)?createOrderPlane\s*(?=[<(])/g;
 
 /**
  * Conventional plane names: `plane`, `orderPlane`, `billingPlane`, … (not the factory).
@@ -202,16 +221,8 @@ const WRAPPED_IDENTIFIER_RE =
   /^\s*(?:<[^<>]*>\s*)?([A-Za-z_$][\w$]*)\s*!?\s*(?:\b(?:as|satisfies)\b[\s\S]*)?$/;
 
 /** Identifiers bound to `createOrderPlane(...)` in this file. */
-function arkOrderPlaneBindings(content: string, strippedSource?: string): string[] {
-  if (!content.includes('createOrderPlane')) return [];
-  const source = strippedSource ?? stripCommentsPreservingLines(content);
-  const names = new Set<string>();
-  const re = new RegExp(PLANE_BINDING_RE.source, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(source)) !== null) {
-    if (match[1]) names.add(match[1]);
-  }
-  return [...names].sort();
+function arkOrderPlaneBindings(source: string): string[] {
+  return [...source.matchAll(PLANE_BINDING_RE)].flatMap((match) => match[1] ?? []);
 }
 
 function normalizeRelativePath(parts: readonly string[]): string {
@@ -262,29 +273,41 @@ function specifierResolvesToPlaneRoot(
 }
 
 /**
+ * Literal text that a file must hold (in its source or in its own path, for a relative
+ * specifier) to import a module under `pattern`: the last segment without its extension,
+ * or the folder of an `index` file. Empty when that segment is itself a wildcard.
+ */
+function planeRootNeedle(pattern: string): string {
+  if (/[?{\\[]/.test(pattern)) return '';
+  const parts = pattern.split('/').filter(Boolean);
+  const stem = (parts[parts.length - 1] ?? '').replace(/\.(?:[cm]?[jt]sx?)$/i, '');
+  const needle = stem === 'index' ? (parts[parts.length - 2] ?? '') : stem;
+  return needle.includes('*') ? '' : needle;
+}
+
+const planeRootNeedles = keepLast((patterns) => patterns.split('\0').map(planeRootNeedle));
+
+function planeRootImportHint(
+  file: string,
+  content: string,
+  planeRoots: readonly string[]
+): boolean {
+  return planeRootNeedles(planeRoots.join('\0')).some(
+    (needle) => content.includes(needle) || file.includes(needle)
+  );
+}
+
+/**
  * Identifiers that name an order plane in this file, from direct evidence only:
  * bound to `createOrderPlane(...)`, annotated `: OrderPlane`, or a `plane` / `*Plane`
  * named import from a declared plane root. `isArkOrderFile` reports an `arkgate/order`
  * import, which admits the conventional names file-wide.
  */
-function planeRootImportHint(content: string, planeRoots: readonly string[]): boolean {
-  for (const pattern of planeRoots) {
-    if (pattern.includes('*') || pattern.includes('?') || pattern.includes('{')) return true;
-    const parts = pattern.replace(/\\/g, '/').split('/').filter(Boolean);
-    const last = parts[parts.length - 1] ?? '';
-    const stem = last.replace(/\.(?:[cm]?[jt]sx?)$/i, '');
-    const needle = stem === 'index' ? (parts[parts.length - 2] ?? '') : stem;
-    if (!needle || content.includes(needle)) return true;
-  }
-  return false;
-}
-
 function arkOrderPlaneReceivers(
   file: string,
   content: string,
-  options: ArkOrderPlaneReceiverOptions = {},
-  strippedSource?: string
-): { names: string[]; isArkOrderFile: boolean } {
+  options: ArkOrderPlaneReceiverOptions = {}
+): PlaneReceiverContext {
   const hasOrderPlane = content.includes('OrderPlane');
   const hasFactory = content.includes('createOrderPlane');
   const hasOrderImport = content.includes('arkgate/order');
@@ -293,22 +316,19 @@ function arkOrderPlaneReceivers(
     planeRoots.length > 0 &&
     content.includes('import') &&
     content.includes('./') &&
-    planeRootImportHint(content, planeRoots);
+    planeRootImportHint(file, content, planeRoots);
   if (!hasOrderPlane && !hasFactory && !hasOrderImport && !hasPlaneRoots) {
-    return { names: [], isArkOrderFile: false };
+    return { names: new Set(), isArkOrderFile: false };
   }
-  const source = strippedSource ?? stripCommentsPreservingLines(content);
-  const names = new Set(hasFactory ? arkOrderPlaneBindings(content, source) : []);
-  let match: RegExpExecArray | null;
+  const source = readSourceText(file, content, options).bare;
+  const names = new Set(hasFactory ? arkOrderPlaneBindings(source) : []);
   if (hasOrderPlane) {
-    const annotated = new RegExp(ORDER_PLANE_ANNOTATION_RE.source, 'g');
-    while ((match = annotated.exec(source)) !== null) {
+    for (const match of source.matchAll(ORDER_PLANE_ANNOTATION_RE)) {
       if (match[1]) names.add(match[1]);
     }
   }
   if (hasPlaneRoots) {
-    const imports = new RegExp(NAMED_IMPORT_RE.source, 'g');
-    while ((match = imports.exec(source)) !== null) {
+    for (const match of source.matchAll(NAMED_IMPORT_RE)) {
       if (!specifierResolvesToPlaneRoot(file, match[2] ?? '', planeRoots)) continue;
       for (const element of (match[1] ?? '').split(',')) {
         const parts = element
@@ -326,7 +346,7 @@ function arkOrderPlaneReceivers(
   }
   names.delete(ARKORDER_PLANE_FACTORY);
   return {
-    names: [...names].sort(),
+    names,
     isArkOrderFile: hasOrderImport ? ARKORDER_IMPORT_RE.test(source) : false,
   };
 }
@@ -373,20 +393,13 @@ function receiverBefore(before: string): string | null {
 
 type PlaneReceiverContext = { names: ReadonlySet<string>; isArkOrderFile: boolean };
 
-function planeReceiverContext(
-  file: string,
-  content: string,
-  options: ArkOrderPlaneReceiverOptions
-): PlaneReceiverContext {
-  const resolved = arkOrderPlaneReceivers(file, content, options);
-  return { names: new Set(resolved.names), isArkOrderFile: resolved.isArkOrderFile };
-}
-
 function isPlaneReceiver(name: string | null, context: PlaneReceiverContext): boolean {
   if (!name || name === ARKORDER_PLANE_FACTORY) return false;
   if (context.names.has(name)) return true;
   return context.isArkOrderFile && CONVENTIONAL_PLANE_NAME_RE.test(name);
 }
+
+const GENERIC_UPDATE_METHODS = new Set(['update', 'patch', 'set', 'mutate']);
 
 /**
  * Direct evidence only: `.update|patch|set|mutate(` whose receiver is a plane (see
@@ -399,17 +412,31 @@ export function extractArkOrderGenericUpdatesFromSource(
   content: string,
   options: ArkOrderPlaneReceiverOptions = {}
 ): ResolvedArkOrderGenericUpdateFact[] {
-  const context = planeReceiverContext(file, content, options);
+  const context = arkOrderPlaneReceivers(file, content, options);
   if (context.names.size === 0 && !context.isArkOrderFile) return [];
-  const source = stripCommentsPreservingLines(content);
+  const { ast, bare, lineAt } = readSourceText(file, content, options);
   const facts: ResolvedArkOrderGenericUpdateFact[] = [];
-  const re = /\.((?:update|patch|set|mutate))\s*\(/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(source)) !== null) {
-    const method = match[1]!;
-    const before = source.slice(Math.max(0, match.index - 160), match.index);
+  if (ast) {
+    const { ts, sourceFile } = ast;
+    walkTsAst(ts, sourceFile, (node) => {
+      if (ts.isCallExpression(node)) {
+        const member = tsAstMemberAccess(ts, unwrapTsAstExpression(ts, node.expression));
+        if (
+          member &&
+          GENERIC_UPDATE_METHODS.has(member.name) &&
+          isPlaneReceiver(astReceiverIdentifier(ts, member.receiver), context)
+        ) {
+          facts.push({ file, line: tsAstNodeLine(sourceFile, member.nameNode), method: member.name });
+        }
+      }
+    });
+    return facts;
+  }
+  for (const match of bare.matchAll(/\.\s*(update|patch|set|mutate)(?![\w$])/g)) {
+    if (callArgumentsStart(bare, match.index + match[0].length) === -1) continue;
+    const before = bare.slice(Math.max(0, match.index - 160), match.index);
     if (!isPlaneReceiver(receiverBefore(before), context)) continue;
-    facts.push({ file, line: lineAt(content, match.index), method });
+    facts.push({ file, line: lineAt(match.index), method: match[1]! });
   }
   return facts;
 }
@@ -428,6 +455,17 @@ function xiKeyAliases(key: string): string[] {
   return [...new Set([key, camel, snake].filter(Boolean))];
 }
 
+/** Alias → declared key, and one expression that finds any alias. */
+const declaredXiAliases = keepLast((keys) => {
+  const aliases = new Map(
+    keys
+      .split('\0')
+      .filter(Boolean)
+      .flatMap((key) => xiKeyAliases(key).map((alias): [string, string] => [alias, key]))
+  );
+  return { aliases, mention: new RegExp([...aliases.keys()].map(escapeRegExp).join('|')) };
+});
+
 /**
  * Direct evidence, scoped to real write sites: an object literal passed to an ORM write
  * method (`.set|.values|.update|.create|.upsert|.insert` — including its `data:` payload
@@ -443,18 +481,11 @@ export function extractArkOrderXiFieldWritesFromSource(
   xiKeys: readonly string[],
   options: ArkOrderAstOptions = {}
 ): ResolvedArkOrderXiFieldWriteFact[] {
-  if (xiKeys.length === 0) return [];
-  if (!xiKeys.some((key) => key && xiKeyAliases(key).some((alias) => content.includes(alias)))) {
-    return [];
-  }
-  const source = stripCommentsPreservingLines(content);
+  const { aliases: aliasToDeclared, mention } = declaredXiAliases(xiKeys.join('\0'));
+  if (aliasToDeclared.size === 0 || !mention.test(content)) return [];
+  const text = readSourceText(file, content, options);
+  const source = text.code;
   if (!sourceImportsPersistenceDriverText(source) || !sourceHasPersistenceWrite(source)) return [];
-  const aliasToDeclared = new Map<string, string>();
-  for (const key of xiKeys) {
-    if (!key) continue;
-    for (const alias of xiKeyAliases(key)) aliasToDeclared.set(alias, key);
-  }
-  if (aliasToDeclared.size === 0) return [];
   const facts: ResolvedArkOrderXiFieldWriteFact[] = [];
   const seen = new Set<string>();
   const record = (declared: string, line: number): void => {
@@ -463,9 +494,8 @@ export function extractArkOrderXiFieldWritesFromSource(
     seen.add(stamp);
     facts.push({ file, line, key: declared });
   };
-  const ast = parseArkOrderAst(file, content, options);
-  if (ast) {
-    const { ts, sourceFile } = ast;
+  if (text.ast) {
+    const { ts, sourceFile } = text.ast;
     walkAstWithScope(ts, sourceFile, new Map(), (node, scope) => {
       if (ts.isCallExpression(node) && node.arguments.length > 0) {
         const callee = node.expression;
@@ -505,46 +535,79 @@ export function extractArkOrderXiFieldWritesFromSource(
       }
     });
   } else {
-    // Lexical fallback (no TS host): the documented provisional path. The value head is
-    // tested in code instead of a lookbehind, so `role: Role | null` no longer backtracks
-    // the `\s*` into a false positive, while quoted / numeric values still count — one
-    // fact per declared key, like before.
-    const recordedDeclared = new Set<string>();
-    for (const [alias, declared] of aliasToDeclared) {
-      if (recordedDeclared.has(declared)) continue;
-      const escaped = escapeRegExp(alias);
-      const re = new RegExp(
-        `(?:\\b${escaped}\\s*:\\s*([A-Za-z_$][\\w$]*|'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*"|\\d[\\w.]*)|['"]${escaped}['"]\\s*:|[{,]\\s*${escaped}\\s*[,}]|\\.${escaped}\\s*=)`,
-        'g'
-      );
-      let match: RegExpExecArray | null;
-      while ((match = re.exec(source)) !== null) {
-        const valueHead = match[1];
-        if (valueHead && !/^['"]/.test(valueHead) && !/^\d/.test(valueHead)) {
-          // Identifier head: an annotation or a primitive keyword is not a value write.
-          const head = valueHead.toLowerCase();
-          if (
-            head === 'string' ||
-            head === 'number' ||
-            head === 'boolean' ||
-            head === 'null' ||
-            head === 'undefined'
-          ) {
-            continue;
-          }
-          if (/^[A-Z]/.test(valueHead)) continue; // type reference — documented false-negative trade-off
-        }
-        recordedDeclared.add(declared);
-        record(declared, lineAt(content, match.index));
-        break;
+    // No TypeScript host: the same write sites, for the literals that stand in the call.
+    const recordKeys = (entries: readonly LiteralEntry[], line: number): void => {
+      for (const { key } of entries) {
+        const declared = aliasToDeclared.get(key);
+        if (declared) record(declared, line);
+      }
+    };
+    for (const { open, line } of literalArgumentCalls(text, ORM_WRITE_CALL_RE)) {
+      const { entries } = literalEntries(text, open);
+      recordKeys(entries, line);
+      const data = entries.find(({ key }) => key === 'data');
+      if (data && text.bare[data.valueStart] === '{') {
+        recordKeys(literalEntries(text, data.valueStart).entries, line);
       }
     }
+    for (const match of text.bare.matchAll(/(?<=[\w$]\s*)\.\s*([A-Za-z_$][\w$]*)\s*=(?![=>])/g)) {
+      const declared = aliasToDeclared.get(match[1]!);
+      if (declared) record(declared, text.lineAt(match.index));
+    }
   }
-  collectSqlWriteColumnFacts(source, aliasToDeclared, record);
+  collectSqlWriteColumnFacts(text, aliasToDeclared, record);
   return facts;
 }
 
-const ORM_WRITE_METHOD_SET = new Set(['set', 'values', 'update', 'create', 'upsert', 'insert']);
+const ORM_WRITE_METHODS = ['set', 'values', 'update', 'create', 'upsert', 'insert'];
+const ORM_WRITE_METHOD_SET = new Set(ORM_WRITE_METHODS);
+const ORM_WRITE_CALL_RE = new RegExp(`\\.\\s*(?:${ORM_WRITE_METHODS.join('|')})(?![\\w$])`, 'g');
+const RELEASE_CALL_RE = /\.\s*(?:release|proposeRelease)(?![\w$])/g;
+
+type LiteralCall = { index: number; line: number; open: number };
+
+/** Calls that `method` finds and whose first argument is an object literal; `open` is its `{`. */
+function literalArgumentCalls({ bare, lineAt }: SourceText, method: RegExp): LiteralCall[] {
+  const calls: LiteralCall[] = [];
+  for (const match of bare.matchAll(method)) {
+    const paren = callArgumentsStart(bare, match.index + match[0].length);
+    if (paren === -1) continue;
+    let open = paren + 1;
+    while (/\s/.test(bare[open] ?? '')) open += 1;
+    if (bare[open] === '{') calls.push({ index: match.index, line: lineAt(match.index), open });
+  }
+  return calls;
+}
+
+type LiteralEntry = { key: string; valueStart: number };
+
+/**
+ * Keys of the object literal that opens at `open`, not those of a literal inside it.
+ * `incomplete`: a spread, a method or a computed key hides a part of the literal.
+ */
+function literalEntries(
+  { code, bare }: SourceText,
+  open: number
+): { entries: LiteralEntry[]; incomplete: boolean } {
+  const entries: LiteralEntry[] = [];
+  let incomplete = false;
+  let depth = 0;
+  for (let i = open; i < bare.length; i += 1) {
+    const ch = bare[i]!;
+    if ('{[('.includes(ch)) depth += 1;
+    else if ('}])'.includes(ch)) depth -= 1;
+    if (depth === 0) break;
+    if (depth !== 1 || (i !== open && ch !== ',')) continue;
+    ENTRY_KEY_RE.lastIndex = i + 1;
+    const match = ENTRY_KEY_RE.exec(code);
+    if (match?.[2]) entries.push({ key: match[2], valueStart: ENTRY_KEY_RE.lastIndex });
+    else if (!/^\s*\}/.test(bare.slice(i + 1, i + 200))) incomplete = true;
+  }
+  return { entries, incomplete };
+}
+
+/** `key: v`, `'key': v` and shorthand `key`. */
+const ENTRY_KEY_RE = /\s*(['"]?)([A-Za-z_$][\w$-]*)\1\s*(?::\s*|(?=[,}]))/y;
 
 const SQL_INSERT_COLUMNS_RE = /\binsert\s+into\s+[\w."'\[\]]+\s*\(([^)]+)\)/gi;
 const SQL_UPDATE_SET_RE =
@@ -557,14 +620,14 @@ const SQL_SET_COLUMN_RE = /(?:^|[(,\s])(["'`]?)([A-Za-z_][\w$]*)\1\s*=/g;
  * the same declared key dedupes by line.
  */
 function collectSqlWriteColumnFacts(
-  source: string,
+  { code: source, lineAt }: SourceText,
   aliasToDeclared: ReadonlyMap<string, string>,
   record: (declared: string, line: number) => void
 ): void {
   let match: RegExpExecArray | null;
   SQL_INSERT_COLUMNS_RE.lastIndex = 0;
   while ((match = SQL_INSERT_COLUMNS_RE.exec(source)) !== null) {
-    const line = lineAt(source, match.index);
+    const line = lineAt(match.index);
     for (const column of String(match[1] ?? '').split(',')) {
       const declared = aliasToDeclared.get(column.trim().replace(/["'`[\]]/g, ''));
       if (declared) record(declared, line);
@@ -572,7 +635,7 @@ function collectSqlWriteColumnFacts(
   }
   SQL_UPDATE_SET_RE.lastIndex = 0;
   while ((match = SQL_UPDATE_SET_RE.exec(source)) !== null) {
-    const line = lineAt(source, match.index);
+    const line = lineAt(match.index);
     const setClause = String(match[1] ?? '');
     let columnMatch: RegExpExecArray | null;
     SQL_SET_COLUMN_RE.lastIndex = 0;
@@ -601,35 +664,24 @@ const INGEST_XI_HOLDER_SOURCE =
  */
 export function extractArkOrderIngestWritesXiFromSource(
   file: string,
-  content: string
+  content: string,
+  options: ArkOrderAstOptions = {}
 ): ResolvedArkOrderIngestWriteFact[] {
   if (!content.includes('ingest')) return [];
-  const source = stripCommentsPreservingLines(content);
+  const { bare: source, lineAt } = readSourceText(file, content, options);
   const facts: ResolvedArkOrderIngestWriteFact[] = [];
   const re = new RegExp(
-    `(?:(?<![\\w$])|\\.)${INGEST_XI_HOLDER_SOURCE}(?:\\s*:\\s*[A-Za-z_$][\\w$.<>, |[\\]]*?)?\\s*(?:\\[[^\\]\\n]*\\])?\\s*=(?![=>])\\s*[^\\n;]{0,160}?\\bingest\\s*\\(`,
+    `(?:(?<![\\w$])|\\.)${INGEST_XI_HOLDER_SOURCE}(?:\\s*:\\s*[A-Za-z_$][\\w$.<>, |[\\]]*?)?\\s*(?:\\[[^\\]\\n]*\\])?\\s*=(?![=>])\\s*[^\\n;]{0,160}?\\bingest\\s*[(<]`,
     'g'
   );
   let match: RegExpExecArray | null;
   while ((match = re.exec(source)) !== null) {
-    facts.push({ file, line: lineAt(content, match.index) });
+    facts.push({ file, line: lineAt(match.index) });
   }
   return facts;
 }
 
 type AstScope = ReadonlyMap<string, TsAstNode>;
-
-function parseArkOrderAst(
-  file: string,
-  content: string,
-  options?: ArkOrderAstOptions
-): { ts: TsAstLike; sourceFile: TsAstSourceFile } | null {
-  const ts = options?.ts;
-  if (!ts || typeof ts.createSourceFile !== 'function') return null;
-  const sourceFile =
-    options.sourceFile ?? ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
-  return { ts, sourceFile };
-}
 
 function collectBlockConstScope(
   ts: TsAstLike,
@@ -665,10 +717,15 @@ function walkAstWithScope(
   scope: AstScope,
   visitor: (current: TsAstNode, activeScope: AstScope) => void
 ): void {
-  const activeScope = collectBlockConstScope(ts, node, scope);
-  visitor(node, activeScope);
-  ts.forEachChild(node, (child) => {
-    walkAstWithScope(ts, child, activeScope, visitor);
+  /** Scope of each node whose parent was visited. */
+  const outer = new Map<TsAstNode, AstScope>([[node, scope]]);
+  walkTsAst(ts, node, (current) => {
+    const activeScope = collectBlockConstScope(ts, current, outer.get(current)!);
+    outer.delete(current);
+    visitor(current, activeScope);
+    ts.forEachChild(current, (child) => {
+      outer.set(child, activeScope);
+    });
   });
 }
 
@@ -711,8 +768,7 @@ function resolveArrayLiteral(
 function astReceiverIdentifier(ts: TsAstLike, expr: TsAstNode): string | null {
   const unwrapped = unwrapTsAstExpression(ts, expr);
   if (ts.isIdentifier(unwrapped)) return unwrapped.text;
-  if (ts.isPropertyAccessExpression(unwrapped)) return unwrapped.name.text;
-  return null;
+  return tsAstMemberAccess(ts, unwrapped)?.name.replace(/^#/, '') ?? null;
 }
 
 function objectPropertyValue(
@@ -848,9 +904,9 @@ function prepareReleaseCallScan(
   options: ArkOrderPlaneReceiverOptions
 ): { context: PlaneReceiverContext; ast: { ts: TsAstLike; sourceFile: TsAstSourceFile } | null } | null {
   if (!content.includes('release') && !content.includes('proposeRelease')) return null;
-  const context = planeReceiverContext(file, content, options);
+  const context = arkOrderPlaneReceivers(file, content, options);
   if (context.names.size === 0 && !context.isArkOrderFile) return null;
-  return { context, ast: parseArkOrderAst(file, content, options) };
+  return { context, ast: readSourceText(file, content, options).ast };
 }
 
 /** Count primitive keys in `.release({ ... })` / `.proposeRelease({ ... })` object literals. */
@@ -879,34 +935,21 @@ export function extractArkOrderReleaseKeyCountsFromSource(
     return facts;
   }
 
-  const source = stripCommentsPreservingLines(content);
-  const facts: ResolvedArkOrderReleaseKeyCountFact[] = [];
-  const re = /\.(?:release|proposeRelease)\s*\(\s*\{([^}]*)\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(source)) !== null) {
-    const before = source.slice(Math.max(0, match.index - 160), match.index);
-    if (!isPlaneReceiver(receiverBefore(before), context)) continue;
-    const body = match[1] ?? '';
-    const keys = new Set(literalKeys(body));
-    if (keys.size === 0) continue;
-    facts.push({
-      file,
-      line: lineAt(content, match.index),
-      keyCount: keys.size,
-      ...(/\b\.\.\./.test(body) ? { incomplete: true } : {}),
-    });
-  }
-  return facts;
+  const text = readSourceText(file, content, options);
+  return planeReleaseLiterals(text, context).flatMap(({ line, open }) => {
+    const { entries, incomplete } = literalEntries(text, open);
+    const keyCount = new Set(entries.map(({ key }) => key)).size;
+    return keyCount === 0
+      ? []
+      : [{ file, line, keyCount, ...(incomplete ? { incomplete: true } : {}) }];
+  });
 }
 
-/** Keys of a flat object-literal body: `key: v`, `'key': v`, and shorthand `key`. */
-function literalKeys(body: string): string[] {
-  const keys: string[] = [];
-  for (const entry of body.split(',')) {
-    const match = /^\s*(['"]?)([A-Za-z_$][\w$]*)\1\s*(?::|$)/.exec(entry);
-    if (match?.[2]) keys.push(match[2]);
-  }
-  return keys;
+/** `.release({` / `.proposeRelease({` on a plane, from the text. */
+function planeReleaseLiterals(text: SourceText, context: PlaneReceiverContext): LiteralCall[] {
+  return literalArgumentCalls(text, RELEASE_CALL_RE).filter(({ index }) =>
+    isPlaneReceiver(receiverBefore(text.bare.slice(Math.max(0, index - 160), index)), context)
+  );
 }
 
 /**
@@ -939,19 +982,12 @@ export function extractArkOrderXiTtlKeysFromSource(
     return facts;
   }
 
-  const source = stripCommentsPreservingLines(content);
-  const facts: ResolvedArkOrderXiTtlFact[] = [];
-  const re = /\.(?:release|proposeRelease)\s*\(\s*\{([^}]*)\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(source)) !== null) {
-    const before = source.slice(Math.max(0, match.index - 160), match.index);
-    if (!isPlaneReceiver(receiverBefore(before), context)) continue;
-    for (const key of literalKeys(match[1] ?? '')) {
-      if (!XI_TTL_KEY_RE.test(key)) continue;
-      facts.push({ file, line: lineAt(content, match.index), key });
-    }
-  }
-  return facts;
+  const text = readSourceText(file, content, options);
+  return planeReleaseLiterals(text, context).flatMap(({ line, open }) =>
+    literalEntries(text, open)
+      .entries.filter(({ key }) => XI_TTL_KEY_RE.test(key))
+      .map(({ key }) => ({ file, line, key }))
+  );
 }
 
 function stringLiterals(body: string): string[] {
@@ -984,7 +1020,7 @@ export function extractArkOrderBudgetLeaksFromSource(
   options: ArkOrderAstOptions = {}
 ): ResolvedArkOrderBudgetLeakFact[] {
   if (!content.includes('createOrderPlane') || !content.includes('cannotObserve')) return [];
-  const ast = parseArkOrderAst(file, content, options);
+  const ast = readSourceText(file, content, options).ast;
   if (ast) {
     const { ts, sourceFile } = ast;
     const facts: ResolvedArkOrderBudgetLeakFact[] = [];
@@ -1026,12 +1062,13 @@ export function extractArkOrderBudgetLeaksFromSource(
     return facts;
   }
 
-  const source = stripCommentsPreservingLines(content);
-  if (!/\bcreateOrderPlane\b/.test(source)) return [];
+  const { code: source, bare, lineAt } = readSourceText(file, content, options);
+  if (!/\bcreateOrderPlane\b/.test(bare)) return [];
   const denied = new Set<string>();
   const deniedRe = /\bcannotObserve\s*:\s*\[([^\]]*)\]/g;
   let match: RegExpExecArray | null;
   while ((match = deniedRe.exec(source)) !== null) {
+    if (bare[match.index] !== source[match.index]) continue;
     for (const kind of stringLiterals(match[1] ?? '')) denied.add(kind);
   }
   if (denied.size === 0) return [];
@@ -1039,7 +1076,8 @@ export function extractArkOrderBudgetLeaksFromSource(
   const seen = new Set<string>();
   const allowedRe = /\ballowedKinds\s*:\s*\[([^\]]*)\]/g;
   while ((match = allowedRe.exec(source)) !== null) {
-    const line = lineAt(content, match.index);
+    if (bare[match.index] !== source[match.index]) continue;
+    const line = lineAt(match.index);
     for (const kind of stringLiterals(match[1] ?? '')) {
       if (!denied.has(kind)) continue;
       const stamp = `${line}:${kind}`;

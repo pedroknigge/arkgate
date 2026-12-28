@@ -63,7 +63,72 @@ workflow enters its failure/compensation path; it does not execute the completed
 The same fail-closed rule applies when the final `workflow.completed` audit record fails:
 completed steps are compensated when handlers exist, and the workflow ends failed. Production
 effects and compensations must therefore be idempotent, and audit/snapshot stores must be
-operational dependencies rather than best-effort telemetry.
+operational dependencies rather than best-effort telemetry. An audit failure on the failure
+path never skips the remaining compensations and never replaces the original error.
+
+`resume()` of a workflow stored as `compensating` finishes the compensation and returns the
+`failed` snapshot. It does not run the remaining steps.
+
+The default kernel keeps at most `maxHistorySize` workflow snapshots: the workflows that
+finished first leave first, unfinished workflows always stay. An injected `workflowStore`
+owns its own retention.
+
+Each step writes three checkpoints, and each checkpoint has a copy of the workflow context.
+Keep the context small in a workflow with many steps.
+
+### Projections
+
+One projection handles one event at a time. The kernel gives an event to the projections after
+the handlers of that event are done. When two publishes overlap, for example with `send()`, the
+event whose handlers finish first is applied first. If a read model needs the publish order,
+await each publish, or compare a version or a time in the payload.
+
+- A projection that throws does not stop the other projections. The kernel records one
+  `hook.error`; a direct `projections.apply()` call rejects.
+- A projection can await a publish. If that event comes back to a projection that is still
+  running, it is applied after the running one is saved, and the inner publish does not wait
+  for it. The outermost publish resolves when all of them are applied. This is also true for
+  the projections of two kernels that publish into each other.
+
+### Shutdown
+
+`kernel.dispose()` is a drain. It ends workflow retry delays, starts no more steps, and
+unsubscribes from the broker. Then it waits for the running steps, handlers, projections, and
+broker handoffs. The bus subscriptions stay until this work ends, so each event still reaches
+its handlers.
+
+- A step that is running finishes and is saved. The run then rejects with
+  `WorkflowDisposedError`, and the stored snapshot stays `running`. With a durable
+  `workflowStore`, call `resume(id)` on a new kernel.
+- A step that fails its last attempt while the kernel drains is a real failure: the workflow is
+  compensated and ends `failed`.
+- A workflow that starts while the kernel drains, for example from a `startOn` event, is saved.
+  `start()` then rejects with `WorkflowDisposedError`; `resume(id)` on a new kernel runs it.
+  After the drain, `start()` rejects and saves nothing. `resume()` always rejects.
+
+The wait has a limit: `disposeTimeoutMs`, 5000 by default. Set it below the grace time of your
+host (often 10 to 30 seconds). At the limit the kernel clears the subscriptions and `dispose()`
+resolves. For work that is still running after that:
+
+- A step or a compensation that ends is not saved, and a step that fails is not compensated. The
+  run rejects with `WorkflowDisposedError`, and `resume(id)` runs that step or compensation
+  again. Make their effects idempotent.
+- An event reaches no handler. The default event buffer keeps it as `pending`, not `dispatched`.
+- A broker message is dropped. An adapter must not deliver or acknowledge messages after the
+  kernel calls its unsubscribe function.
+
+The kernel knows only the work that goes through it. Stop your own timers and jobs before you
+call `dispose()`. Do not await `dispose()` in a handler or a step: it waits for itself until the
+limit.
+
+`ArkModule.forRoot(options)` creates one kernel for each NestJS application and drains it at
+application shutdown: at `app.close()`, or at a signal after `app.enableShutdownHooks()`. This
+kernel keeps its bus subscriptions, because NestJS 9 and 10 run the `onApplicationShutdown` hooks
+of the application after the drain. An event that such a hook publishes still reaches its
+handlers, but a workflow does not run any more. Await that publish in the hook.
+
+A kernel that you pass to `forRoot(kernel)`, return from `forRootAsync`, or use to replace
+`ARK_KERNEL` in a test is yours to dispose.
 
 ### Known intra-process commit gaps (`K01`, parked)
 

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MCP_REGISTRATION_FILES } from '../../../bin/lib/mcp-registration.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -111,10 +112,11 @@ describe('O03 compact start', () => {
         arkrulesFiles: expect.any(Number),
         maxFiles: 8,
       });
-      // Gate surface (MCP + host + CI + AGENTS + config) stays ≤8; arkrules/*.json are extra content.
+      // Gate surface (host + CI + AGENTS + config) stays ≤8; arkrules/*.json are extra content.
+      // ark.managed.json is the record of the write, not a gate.
       // Require gateFiles API — no recompute fallback that could mask a dropped field.
       const nonArkRules = preview.changes.filter(
-        (c) => !c.path.startsWith('arkrules/') && c.path !== 'package.json'
+        (c) => !c.path.startsWith('arkrules/') && !['package.json', 'ark.managed.json'].includes(c.path)
       ).length;
       expect(preview.setupBudget.gateFiles).toBe(nonArkRules);
       expect(preview.setupBudget.gateFiles).toBeLessThanOrEqual(8);
@@ -123,19 +125,9 @@ describe('O03 compact start', () => {
       // S4: package.json may gain check:architecture (excluded from gate budget).
       // No arkgate pin without --install.
       expect(preview.changes.some((change) => /\/(skills|prompts|commands)\//.test(change.path))).toBe(false);
-      expect(preview.changes.some((change) => change.path === '.mcp.json')).toBe(true);
-      if (host === 'codex') {
-        expect(preview.changes.some((change) => change.path === '.codex/config.toml')).toBe(true);
-        expect(preview.runtimeActivation).toEqual({
-          configuredOnDisk: true,
-          restartRequired: true,
-          runtimeObserved: false,
-          identityMatch: 'unverified',
-          active: false,
-        });
-      } else {
-        expect(preview.runtimeActivation).toBeUndefined();
-      }
+      // The Ark MCP server is opt-in: no host registers it, so there is nothing to activate.
+      expect(preview.changes.filter((change) => MCP_REGISTRATION_FILES.includes(change.path))).toEqual([]);
+      expect(preview.runtimeActivation).toBeUndefined();
 
       const before = snapshot(root);
       const applied = JSON.parse(await start(root, host, ['--apply'])) as typeof preview;
@@ -162,16 +154,12 @@ describe('O03 compact start', () => {
       expect(instructions).toMatch(/Primary path/i);
       expect(instructions).toMatch(/Expert depth/i);
       expect(instructions).toMatch(/--doctor/);
-      expect(instructions).toContain('ark_identity');
-      expect(instructions).toContain('ark_manifest');
+      expect(instructions).toContain('Only if the optional Ark MCP server is registered: call `ark_identity` first');
       expect(instructions).toContain('project.expectedRoot');
       expect(instructions).not.toMatch(/origin is frozen/i);
       // Optional single guided-skill mention under expert depth is allowed; no full skill catalog.
       expect(instructions).not.toMatch(/\/ark-coverage|\/ark-think|\/ark-loop|\/ark-adopt/);
       expect(fs.existsSync(path.join(root, '.codex', 'prompts'))).toBe(false);
-      if (host === 'codex') {
-        expect(fs.existsSync(path.join(root, '.codex', 'config.toml'))).toBe(true);
-      }
 
       const strict = spawnSync(process.execPath, [ARK_CHECK, '--root', root, '--strict-merge'], {
         encoding: 'utf8',
@@ -185,6 +173,34 @@ describe('O03 compact start', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('--with-mcp adds only the registration of the selected host', async () => {
+    const root = createFixture();
+    try {
+      const applied = JSON.parse(await start(root, 'codex', ['--with-mcp', '--apply'])) as {
+        changes: Array<{ path: string }>;
+        setupBudget: { ok: boolean };
+        runtimeActivation?: object;
+      };
+      expect(
+        applied.changes
+          .map((change) => change.path)
+          .filter((file) => MCP_REGISTRATION_FILES.includes(file))
+      ).toEqual(['.codex/config.toml']);
+      expect(applied.setupBudget.ok).toBe(true);
+      expect(applied.runtimeActivation).toEqual({
+        configuredOnDisk: true,
+        restartRequired: true,
+        runtimeObserved: false,
+        identityMatch: 'unverified',
+        active: false,
+      });
+      const rerun = JSON.parse(await start(root, 'codex')) as typeof applied;
+      expect(rerun.changes).toEqual([]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it('changes package.json only with explicit --install and preserves its formatting', async () => {
     const root = createFixture();
@@ -228,8 +244,7 @@ describe('O03 compact start', () => {
   it('removes a compact host explicitly and restores it through the selected host path', async () => {
     const root = createFixture();
     try {
-      await start(root, 'codex', ['--apply']);
-      expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
+      await start(root, 'codex', ['--with-mcp', '--apply']);
       const removal = JSON.parse(
         await arkJson(
           ['start', '--root', root, '--remove-host', 'codex', '--no-install', '--apply', '--json']
@@ -245,14 +260,11 @@ describe('O03 compact start', () => {
       );
       expect(fs.existsSync(path.join(root, '.codex', 'hooks.json'))).toBe(false);
       expect(fs.existsSync(path.join(root, '.codex', 'config.toml'))).toBe(false);
-      // Shared MCP registration is kept (or recreated) when a compact host is removed.
-      expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
+      expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(false);
 
       await start(root, 'codex', ['--apply']);
       expect(fs.existsSync(path.join(root, '.codex', 'hooks.json'))).toBe(true);
-      expect(fs.existsSync(path.join(root, '.codex', 'config.toml'))).toBe(true);
-      // 3.8.3: compact always installs project .mcp.json for every host.
-      expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
+      expect(fs.existsSync(path.join(root, '.codex', 'config.toml'))).toBe(false);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -261,7 +273,7 @@ describe('O03 compact start', () => {
   it('removes the exact Ark Codex table while preserving sibling TOML settings', async () => {
     const root = createFixture();
     try {
-      await start(root, 'codex', ['--apply']);
+      await start(root, 'codex', ['--with-mcp', '--apply']);
       const configPath = path.join(root, '.codex', 'config.toml');
       const customized = `${fs.readFileSync(configPath, 'utf8')}\n[features]\nweb_search = true\n`;
       fs.writeFileSync(configPath, customized);
@@ -305,7 +317,7 @@ describe('O03 compact start', () => {
   it('preserves a customized Ark Codex table during compact host removal', async () => {
     const root = createFixture();
     try {
-      await start(root, 'codex', ['--apply']);
+      await start(root, 'codex', ['--with-mcp', '--apply']);
       const configPath = path.join(root, '.codex', 'config.toml');
       const customized = fs
         .readFileSync(configPath, 'utf8')
@@ -321,7 +333,7 @@ describe('O03 compact start', () => {
 
       expect(removal.changes.some((change) => change.path === '.codex/config.toml')).toBe(false);
       expect(removal.unresolvedDecisions).toContain(
-        '.codex/config.toml Ark MCP binding was customized and was left untouched.'
+        '.codex/config.toml: the Ark MCP server was customized and was left untouched.'
       );
       expect(fs.readFileSync(configPath, 'utf8')).toBe(customized);
     } finally {

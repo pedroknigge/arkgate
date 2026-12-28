@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   baselineKey,
   baselineOccurrenceKeys,
@@ -21,8 +21,8 @@ const violation = fc.record({
 });
 
 describe('baseline occurrence key properties', () => {
-  it('uses stable ordinal suffixes per duplicate identity', () => {
-    runFuzz(
+  it('uses stable ordinal suffixes per duplicate identity', async () => {
+    await runFuzz(
       'baseline-occurrence-keys',
       fc.property(fc.array(violation, { maxLength: 80 }), (violations) => {
         const seen = new Map<string, number>();
@@ -40,8 +40,8 @@ describe('baseline occurrence key properties', () => {
     );
   });
 
-  it('STRUCTURE freeze keys distinguish sensors and keep an explicit target', () => {
-    runFuzz(
+  it('STRUCTURE freeze keys distinguish sensors and keep an explicit target', async () => {
+    await runFuzz(
       'baseline-structure-freeze-target',
       fc.property(
         fc.string({ minLength: 1, maxLength: 24 }),

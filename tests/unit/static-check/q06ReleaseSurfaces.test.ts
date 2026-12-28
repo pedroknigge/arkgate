@@ -62,34 +62,32 @@ describe('version bump (generated release truth)', () => {
 
 describe('supply-chain hygiene pins are on the patched lines', () => {
   it('keeps the audited transitive versions at or above their patched release', () => {
-    const lock = JSON.parse(read('package-lock.json'));
-    const fastUri = lock.packages['node_modules/fast-uri']?.version as string;
-    expect(fastUri).toBeTruthy();
-    // 3.1.6+ closes GHSA-5jgf-p345-68v8 / GHSA-f65p-4m7j-42xc / GHSA-fph4-wmhf-6fwf / GHSA-jqff-g426-hqxp
-    const [maj, min, pat] = fastUri.split('.').map(Number);
-    expect(maj).toBeGreaterThanOrEqual(3);
-    expect(min * 1000 + pat).toBeGreaterThanOrEqual(1 * 1000 + 6);
-
-    const browserslist = lock.packages['node_modules/browserslist']?.version as string;
-    expect(browserslist).toBeTruthy();
-    // 4.28.7+ closes GHSA-73wf-gq98-2v4g (CVE-2026-73088) and GHSA-c83g-rgw3-j3cx
-    const [bMaj, bMin, bPat] = browserslist.split('.').map(Number);
-    expect(bMaj).toBeGreaterThanOrEqual(4);
-    expect(bMin * 1000 + bPat).toBeGreaterThanOrEqual(28 * 1000 + 7);
-
-    const minimatch = lock.packages['node_modules/minimatch']?.version as string;
-    expect(minimatch).toBeTruthy();
-    // 11.0.10+ closes the escape, cache-memory, and proto-cache advisories.
-    const [mMaj, mMin, mPat] = minimatch.split('.').map(Number);
-    expect(mMaj).toBeGreaterThanOrEqual(11);
-    expect(mMin * 1000 + mPat).toBeGreaterThanOrEqual(0 * 1000 + 10);
-
-    const crossSpawn = lock.packages['node_modules/cross-spawn']?.version as string;
-    expect(crossSpawn).toBeTruthy();
-    // 7.1.2+ closes the Windows command/argument injection advisories.
-    const [cMaj, cMin, cPat] = crossSpawn.split('.').map(Number);
-    expect(cMaj).toBeGreaterThanOrEqual(7);
-    expect(cMin * 1000 + cPat).toBeGreaterThanOrEqual(1 * 1000 + 2);
+    const lock = JSON.parse(read('package-lock.json')) as {
+      packages: Record<string, { version?: string }>;
+    };
+    const floors: Array<[name: string, major: number, minor: number, patch: number]> = [
+      // GHSA-5jgf-p345-68v8 / GHSA-f65p-4m7j-42xc / GHSA-fph4-wmhf-6fwf / GHSA-jqff-g426-hqxp
+      ['fast-uri', 3, 1, 6],
+      // GHSA-73wf-gq98-2v4g (CVE-2026-73088) and GHSA-c83g-rgw3-j3cx
+      ['browserslist', 4, 28, 7],
+      // The escape, cache-memory, and proto-cache advisories.
+      ['minimatch', 11, 0, 10],
+      // The Windows command/argument injection advisories.
+      ['cross-spawn', 7, 1, 2],
+    ];
+    for (const [name, major, minor, patch] of floors) {
+      // Every installed copy: npm may nest one below the package that needs it.
+      const installed = Object.entries(lock.packages).filter(([key]) =>
+        key.endsWith(`node_modules/${name}`)
+      );
+      expect(installed.length, name).toBeGreaterThan(0);
+      for (const [key, entry] of installed) {
+        const [maj, min, pat] = entry.version!.split('.').map(Number);
+        expect((maj * 1000 + min) * 1000 + pat, key).toBeGreaterThanOrEqual(
+          (major * 1000 + minor) * 1000 + patch
+        );
+      }
+    }
 
     for (const rel of [
       'eval/cases/next-core-imports-db/package.json',

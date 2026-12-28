@@ -7,15 +7,20 @@
 
 import type { EffectiveArkRules, EffectiveStructureRule, ArkRuleSensorId } from './arkRulesTypes';
 import { findClassDeclarations, maskStringsAndComments, scanClassMembers } from './classSourceScan';
+import { globToRegExp } from './layerMatch';
 import {
+  blankPersistenceComments,
   sourceHasPersistenceWrite,
   sourceHasTaggedSqlWrite,
   sourceImportsPersistenceDriverText,
 } from './persistenceWriteHint';
 import {
+  isAssignmentOperator,
   isDomainRoleLayer,
+  tsAstMemberAccess,
   tsAstPropertyKeyName,
   unwrapTsAstExpression,
+  walkTsAst,
   type TsAstLike,
   type TsAstNode,
   type TsAstSourceFile,
@@ -47,19 +52,24 @@ const EVENTS_ARRAY_PROP =
   '(?:_?pendingEvents|_?events|domainEvents|uncommittedEvents|recordedEvents)';
 
 export const DOMAIN_EVENTS_PUSH_RE = new RegExp(
-  `\\bthis\\.${EVENTS_ARRAY_PROP}\\.push\\s*\\(`
+  `\\bthis\\.#?${EVENTS_ARRAY_PROP}\\.push\\s*\\(`
 );
 
 const STRUCTURAL_GUARD_CLAUSE_RE =
   /\bif\s*\([^)]*\)\s*(?:\{[^}]*\bthrow\b|\bthrow\b)/;
 
 const EVENTS_ARRAY_RESET_RE = new RegExp(
-  `^this\\.${EVENTS_ARRAY_PROP}\\s*=\\s*\\[\\s*\\]`
+  `^this\\.#?${EVENTS_ARRAY_PROP}\\s*=\\s*\\[\\s*\\]`
 );
 
-const ANY_THIS_EMPTY_ARRAY_RE = /^this\.[A-Za-z_][A-Za-z0-9_]*\s*=\s*\[\s*\]/;
+const ANY_THIS_EMPTY_ARRAY_RE = /^this\.#?[A-Za-z_][A-Za-z0-9_]*\s*=\s*\[\s*\]/;
 
-const THIS_FIELD_ASSIGNMENT_RE = /\bthis\.[A-Za-z_][A-Za-z0-9_]*\s*=(?!=)/g;
+/**
+ * `this.x = 1`, `this.#x += 1`, `this[k] ??= 1`, `this.x++`, `--this.x` in masked code. A
+ * destructuring target is seen only by the syntax tree.
+ */
+const THIS_FIELD_MUTATION_RE =
+  /(?:\+\+|--)\s*this\s*[.[]|\bthis(?:\.#?[A-Za-z_$][\w$]*|\[[^[\]]{0,200}\])\s*(?:\+\+|--|(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>]))/g;
 
 export function expectedDomainInvariantWordsPhrase(): string {
   return `${DOMAIN_INVARIANT_WORDS.join(', ')}, or events-array .push(`;
@@ -87,11 +97,9 @@ export function isIdiomaticEventsReset(
   return /\bpullEvents\b/.test(source.slice(windowStart, assignIndex + 200));
 }
 
-function methodAssignsThis(methodName: string, methodBody: string): boolean {
+function methodMutatesThisLexical(methodName: string, methodBody: string): boolean {
   const code = maskStringsAndComments(methodBody);
-  const re = new RegExp(THIS_FIELD_ASSIGNMENT_RE.source, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(code)) !== null) {
+  for (const match of code.matchAll(THIS_FIELD_MUTATION_RE)) {
     if (isIdiomaticEventsReset(code, match.index, methodName)) continue;
     return true;
   }
@@ -182,64 +190,11 @@ export type EvaluateArkRuleSensorsInput = {
   >;
 };
 
-/**
- * Glob to RegExp for appliesTo. Keep in lockstep with layerMatch.globToRegExp
- * (zero path segments for double-star-slash; self-contained for generate:cli-pure).
- * Critical: double-star-slash patterns match files with no intermediate directory.
- */
-function escapeGlobLiteral(ch: string): string {
-  return /[.*+?^${}()|[\]\\]/.test(ch) ? `\\${ch}` : ch;
-}
-
-function globToRegExp(glob: string): RegExp {
-  // Normalize Windows path separators without eating glob escapes.
-  let normalized = '';
-  for (let i = 0; i < glob.length; i += 1) {
-    const c = glob[i];
-    if (c === '\\' && i + 1 < glob.length) {
-      const next = glob[i + 1]!;
-      if ('*?{}[],'.includes(next) || next === '\\') {
-        normalized += '\\' + next;
-        i += 1;
-        continue;
-      }
-      normalized += '/';
-      continue;
-    }
-    normalized += c;
-  }
-
-  let out = '';
-  for (let i = 0; i < normalized.length; i += 1) {
-    const c = normalized[i]!;
-    if (c === '\\' && i + 1 < normalized.length) {
-      out += escapeGlobLiteral(normalized[i + 1]!);
-      i += 1;
-    } else if (c === '*') {
-      if (normalized[i + 1] === '*') {
-        if (normalized[i + 2] === '/') {
-          // Zero-or-more path segments (including zero).
-          out += '(?:.*/)?';
-          i += 2;
-        } else {
-          out += '.*';
-          i += 1;
-        }
-      } else {
-        out += '[^/]*';
-      }
-    } else if (c === '?') {
-      out += '[^/]';
-    } else {
-      out += escapeGlobLiteral(c);
-    }
-  }
-  return new RegExp(`^${out}$`);
-}
-
-function matchesAppliesTo(file: string, appliesTo: readonly string[] | undefined): boolean {
-  if (!appliesTo || appliesTo.length === 0) return true;
-  return appliesTo.some((pattern) => globToRegExp(pattern).test(file));
+/** Compiled once per rule: a whole-project scan tests every file against it. */
+function appliesToMatcher(appliesTo: readonly string[] | undefined): (file: string) => boolean {
+  if (!appliesTo || appliesTo.length === 0) return () => true;
+  const expressions = appliesTo.map(globToRegExp);
+  return (file) => expressions.some((expression) => expression.test(file));
 }
 
 function isTier2(sensor: string): boolean {
@@ -300,12 +255,21 @@ function shapesForRule(
   shapes: readonly ClassShapeFact[],
   layerForFile?: EvaluateArkRuleSensorsInput['layerForFile']
 ): ClassShapeFact[] {
-  return shapes.filter((shape) => {
-    if (!shape.exported) return false;
-    if (!matchesAppliesTo(shape.file, rule.appliesTo)) return false;
-    if (!isInRuleLayer(shape.file, rule, layerForFile)) return false;
-    return true;
-  });
+  const applies = appliesToMatcher(rule.appliesTo);
+  return shapes.filter(
+    (shape) =>
+      shape.exported && isInRuleLayer(shape.file, rule, layerForFile) && applies(shape.file)
+  );
+}
+
+function filesForRule(
+  rule: EffectiveStructureRule,
+  input: Pick<EvaluateArkRuleSensorsInput, 'files' | 'layerForFile'>
+): string[] {
+  const applies = appliesToMatcher(rule.appliesTo);
+  return input.files.filter(
+    (file) => isInRuleLayer(file, rule, input.layerForFile) && applies(file)
+  );
 }
 
 /**
@@ -411,9 +375,7 @@ function evaluateOrchestrationOnly(
   input: EvaluateArkRuleSensorsInput
 ): ArkRuleSensorViolation[] {
   const out: ArkRuleSensorViolation[] = [];
-  for (const file of input.files) {
-    if (!matchesAppliesTo(file, rule.appliesTo)) continue;
-    if (!isInRuleLayer(file, rule, input.layerForFile)) continue;
+  for (const file of filesForRule(rule, input)) {
     if (input.fileHints?.[file]?.orchestrationHeavy) {
       out.push(
         baseViolation(
@@ -432,9 +394,7 @@ function evaluateThinAdapter(
   input: EvaluateArkRuleSensorsInput
 ): ArkRuleSensorViolation[] {
   const out: ArkRuleSensorViolation[] = [];
-  for (const file of input.files) {
-    if (!matchesAppliesTo(file, rule.appliesTo)) continue;
-    if (!isInRuleLayer(file, rule, input.layerForFile)) continue;
+  for (const file of filesForRule(rule, input)) {
     if (input.fileHints?.[file]?.adapterThick) {
       out.push(
         baseViolation(
@@ -453,9 +413,7 @@ function evaluateWritesViaAggregate(
   input: EvaluateArkRuleSensorsInput
 ): ArkRuleSensorViolation[] {
   const out: ArkRuleSensorViolation[] = [];
-  for (const file of input.files) {
-    if (!matchesAppliesTo(file, rule.appliesTo)) continue;
-    if (!isInRuleLayer(file, rule, input.layerForFile)) continue;
+  for (const file of filesForRule(rule, input)) {
     if (input.fileHints?.[file]?.persistenceWrite) {
       out.push(
         baseViolation(
@@ -558,7 +516,7 @@ export function collectEmptyAppliesToFindings(
 
   for (const rule of arkRules.structure) {
     if (!rule.appliesTo || rule.appliesTo.length === 0) continue;
-    const matched = fileList.some((file) => matchesAppliesTo(file, rule.appliesTo));
+    const matched = fileList.some(appliesToMatcher(rule.appliesTo));
     if (matched) continue;
     const { severity, failsStrict } = severityFor(rule);
     out.push({
@@ -578,7 +536,7 @@ export function collectEmptyAppliesToFindings(
 
   for (const inv of arkRules.invariants ?? []) {
     if (!inv.appliesTo || inv.appliesTo.length === 0) continue;
-    const matched = fileList.some((file) => matchesAppliesTo(file, inv.appliesTo));
+    const matched = fileList.some(appliesToMatcher(inv.appliesTo));
     if (matched) continue;
     const failsStrict = inv.mode === 'enforced';
     out.push({
@@ -708,18 +666,42 @@ function sourceImportsPersistenceDriver(
   return false;
 }
 
-const HANDLER_SHAPE_HINT_RE =
-  /\b(?:@Controller|@Get|@Post|@Put|@Delete|Router\(\)|createRouter|express\.Router|fastify\.(?:get|post)|export\s+(?:async\s+)?function\s+(?:GET|POST|PUT|DELETE|PATCH)\b|export\s+const\s+(?:GET|POST|PUT|DELETE|PATCH)\s*=)/;
+const HANDLER_EXPORT_HINT_RE =
+  /\bexport\s+(?:(?:async\s+)?function\s+(?:GET|POST|PUT|DELETE|PATCH)\b|const\s+(?:GET|POST|PUT|DELETE|PATCH)\s*=)/;
+const HANDLER_ROUTER_HINT_RE =
+  /\b(?:@Controller|@Get|@Post|@Put|@Delete|Router\(\)|createRouter|express\.Router|fastify\.(?:get|post))/;
+/** Every alternative above holds one of these. */
+const HANDLER_ROUTER_LITERALS = ['@', 'Router', 'fastify.'];
 
+const FRAMEWORK_HTTP_MODULE = 'next/server';
 const FRAMEWORK_HTTP_HINT_RE =
   /(?:^|[;\n])\s*(?:import\s+(?:type\s+)?(?:[^;]{0,512}?\s+from\s+)?|export\s+(?:type\s+)?[^;]{0,512}?\s+from\s+)['"]next\/server(?:\.js)?['"]/;
 
+function hasHandlerShape(content: string): boolean {
+  return (
+    HANDLER_EXPORT_HINT_RE.test(content) ||
+    (HANDLER_ROUTER_LITERALS.some((literal) => content.includes(literal)) &&
+      HANDLER_ROUTER_HINT_RE.test(content)) ||
+    (content.includes(FRAMEWORK_HTTP_MODULE) && FRAMEWORK_HTTP_HINT_RE.test(content))
+  );
+}
+
 /** Business-predicate / domain branching signals (conservative). */
 const DOMAIN_PREDICATE_HINT_RE =
-  /\b(?:export\s+)?(?:async\s+)?function\s+(?:can|calculate|compute|should|ensure|validate|is|has)[A-Z]\w*|\b(?:export\s+)?const\s+(?:can|calculate|compute|should|ensure|validate|is|has)[A-Z]\w*\s*=/;
+  /\bfunction\s+(?:can|calculate|compute|should|ensure|validate|is|has)[A-Z]|\bconst\s+(?:can|calculate|compute|should|ensure|validate|is|has)[A-Z]\w*\s*=/g;
 
 const BUSINESS_BRANCH_HINT_RE =
-  /\bif\s*\(\s*(?:!)?(?:order|invoice|cart|user|account|policy|aggregate|entity|amount|total|balance|status|state)\b/i;
+  /\bif\s*\(\s*(?:!)?(?:order|invoice|cart|user|account|policy|aggregate|entity|amount|total|balance|status|state)\b/g;
+
+const IF_RE = /\bif\s*\(/g;
+const SWITCH_RE = /\bswitch\s*\(/g;
+
+const MAPPING_HINT_RE =
+  /\b(?:mapTo|toDomain|toDto|fromRow|toEntity|fromPrisma|serialize|deserialize)\w*\s*[(=]/;
+
+function countMatches(content: string, expression: RegExp): number {
+  return content.match(expression)?.length ?? 0;
+}
 
 /**
  * Pure Tooling/Domain heuristic for orchestration-only / thin-adapter fileHints.
@@ -738,41 +720,37 @@ export function deriveArkRuleFileHints(
   if (!content) return null;
 
   const hasIo = sourceImportsPersistenceDriver(content, resolvedImports);
+  let blankedText: string | undefined;
+  const blanked = () => (blankedText ??= blankPersistenceComments(content));
   // A tagged-template SQL write head is evidence on its own (the use case composed
   // the statement). ORM verbs and untagged SQL still need a driver import.
   const persistenceWrite =
-    (hasIo && sourceHasPersistenceWrite(content)) || sourceHasTaggedSqlWrite(content);
+    (hasIo && sourceHasPersistenceWrite(content, blanked)) ||
+    sourceHasTaggedSqlWrite(content, blanked);
   // Orchestration/adapter heuristics need a longer window; writes still fire on short probes.
   if (content.length < 40) {
     return persistenceWrite ? { persistenceWrite: true } : null;
   }
 
-  const domainPredicates = content.match(new RegExp(DOMAIN_PREDICATE_HINT_RE.source, 'g')) ?? [];
-  const businessBranches = content.match(new RegExp(BUSINESS_BRANCH_HINT_RE.source, 'g')) ?? [];
-  const ifCount = (content.match(/\bif\s*\(/g) ?? []).length;
-  const switchCount = (content.match(/\bswitch\s*\(/g) ?? []).length;
+  const domainPredicates = countMatches(content, DOMAIN_PREDICATE_HINT_RE);
+  const businessBranches =
+    domainPredicates >= 2 ? 0 : countMatches(content, BUSINESS_BRANCH_HINT_RE);
 
   // Orchestration-heavy: strong multi-signal domain logic beyond guard-and-delegate.
   // Require ≥2 domain-predicate defs, OR one predicate + several domain-shaped branches.
   const orchestrationHeavy =
-    domainPredicates.length >= 2 ||
-    (domainPredicates.length >= 1 && businessBranches.length >= 2) ||
-    (businessBranches.length >= 3 && ifCount + switchCount >= 6);
+    domainPredicates >= 2 ||
+    (domainPredicates >= 1 && businessBranches >= 2) ||
+    (businessBranches >= 3 &&
+      countMatches(content, IF_RE) + countMatches(content, SWITCH_RE) >= 6);
 
-  // Adapter-thick: multi-concern mixing — domain branching + persistence/HTTP in one module.
-  const hasHandler =
-    HANDLER_SHAPE_HINT_RE.test(content) || FRAMEWORK_HTTP_HINT_RE.test(content);
-  const hasDomainSignal =
-    domainPredicates.length >= 1 || businessBranches.length >= 2;
-  const hasMapping =
-    /\b(?:mapTo|toDomain|toDto|fromRow|toEntity|fromPrisma|serialize|deserialize)\w*\s*[(=]/.test(
-      content
-    );
+  // Adapter-thick: multi-concern mixing — domain branching + persistence/HTTP in one module
+  // (HTTP + persistence together is the hollow-persistence style).
+  const hasDomainSignal = domainPredicates >= 1 || businessBranches >= 2;
   const adapterThick =
     (hasIo && hasDomainSignal) ||
-    (hasHandler && hasDomainSignal) ||
-    (hasIo && hasMapping && (ifCount >= 4 || domainPredicates.length >= 1)) ||
-    (hasHandler && hasIo); // hollow-persistence style: HTTP + persistence together
+    ((hasIo || hasDomainSignal) && hasHandlerShape(content)) ||
+    (hasIo && countMatches(content, IF_RE) >= 4 && MAPPING_HINT_RE.test(content));
 
   if (!orchestrationHeavy && !adapterThick && !persistenceWrite) return null;
   return {
@@ -782,26 +760,68 @@ export function deriveArkRuleFileHints(
   };
 }
 
+type ArkRuleFileHints = Record<
+  string,
+  { orchestrationHeavy?: boolean; adapterThick?: boolean; persistenceWrite?: boolean }
+>;
+
+/**
+ * The hint map is sparse, so an absent path is either "no flags" or "never examined".
+ * This non-enumerable set tells them apart. A registered symbol because the CLI builds
+ * the map with one generated module and evaluates it with another.
+ */
+const EXAMINED_FILES = Symbol.for('arkgate.hintExaminedFiles');
+
+function examinedFiles(hints: object | undefined): ReadonlySet<string> | undefined {
+  return (hints as { [EXAMINED_FILES]?: ReadonlySet<string> } | undefined)?.[EXAMINED_FILES];
+}
+
 /**
  * Build fileHints map from path→content. Omits paths with no flags (sparse map).
  */
 export function buildArkRuleFileHints(
   fileContents: Readonly<Record<string, string>>,
   resolvedImportsByFile?: Readonly<Record<string, readonly ResolvedPersistenceImportFact[]>>
-): Record<
-  string,
-  { orchestrationHeavy?: boolean; adapterThick?: boolean; persistenceWrite?: boolean }
-> {
-  const out: Record<
-    string,
-    { orchestrationHeavy?: boolean; adapterThick?: boolean; persistenceWrite?: boolean }
-  > = {};
+): ArkRuleFileHints {
+  const out: ArkRuleFileHints = {};
+  const examined = new Set<string>();
   for (const [file, content] of Object.entries(fileContents)) {
     const rel = file.replace(/\\/g, '/');
+    examined.add(rel);
     const hint = deriveArkRuleFileHints(file, content, resolvedImportsByFile?.[rel]);
     if (hint) out[rel] = hint;
   }
+  Object.defineProperty(out, EXAMINED_FILES, { value: examined });
   return out;
+}
+
+const HINT_SENSORS: ReadonlySet<ArkRuleSensorId> = new Set([
+  'orchestration-only',
+  'thin-adapter',
+  'writes-via-aggregate',
+]);
+
+/**
+ * Supplied hints plus hints derived from `fileContents` for the files that a hint sensor
+ * reads and the supplier did not examine. A supplied hint always wins.
+ */
+export function completeArkRuleFileHints(
+  input: EvaluateArkRuleSensorsInput,
+  fileContents: Readonly<Record<string, string>>
+): ArkRuleFileHints {
+  const supplied = input.fileHints ?? {};
+  const examined = examinedFiles(input.fileHints);
+  const inScope = new Set(
+    input.arkRules.structure
+      .filter((rule) => HINT_SENSORS.has(rule.sensor))
+      .flatMap((rule) => filesForRule(rule, input))
+  );
+  const missing = Object.entries(fileContents).filter(([file]) => {
+    const rel = file.replace(/\\/g, '/');
+    return inScope.has(rel) && !(file in supplied) && !examined?.has(rel);
+  });
+  if (missing.length === 0) return supplied;
+  return { ...buildArkRuleFileHints(Object.fromEntries(missing)), ...supplied };
 }
 
 const CONTROL_FLOW_METHOD_NAMES = new Set(['if', 'match', 'when']);
@@ -833,11 +853,55 @@ function isNestedFunctionOrClassBoundary(ts: TsAstLike, node: TsAstNode): boolea
   );
 }
 
-function isAssignmentOperator(ts: TsAstLike, kind: number): boolean {
+/** `this.x`, `this.#x`, `this['x']` and `this[key]`. */
+function isThisMember(ts: TsAstLike, node: TsAstNode): boolean {
+  const value = unwrapTsAstExpression(ts, node);
   return (
-    kind === ts.SyntaxKind.EqualsToken ||
-    (kind >= ts.SyntaxKind.FirstCompoundAssignment && kind <= ts.SyntaxKind.LastCompoundAssignment)
+    (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value)) &&
+    unwrapTsAstExpression(ts, value.expression).kind === ts.SyntaxKind.ThisKeyword
   );
+}
+
+/** The left side of an assignment writes `this`: a member, or a destructuring pattern with one. */
+function assignmentTargetsThis(ts: TsAstLike, target: TsAstNode): boolean {
+  const left = unwrapTsAstExpression(ts, target);
+  if (isThisMember(ts, left)) return true;
+  // `[this.a = 1] = xs`: a default value.
+  if (ts.isBinaryExpression(left)) return assignmentTargetsThis(ts, left.left);
+  if (ts.isArrayLiteralExpression(left)) {
+    return left.elements.some((element) =>
+      assignmentTargetsThis(ts, ts.isSpreadElement(element) ? element.expression : element)
+    );
+  }
+  if (!ts.isObjectLiteralExpression(left)) return false;
+  return left.properties.some((property) => {
+    if (ts.isPropertyAssignment(property)) return assignmentTargetsThis(ts, property.initializer);
+    return ts.isSpreadAssignment(property) && assignmentTargetsThis(ts, property.expression);
+  });
+}
+
+/** Member name without the `#` of a private name: `#events` and `events` are one word. */
+function plainName(name: string): string {
+  return name.startsWith('#') ? name.slice(1) : name;
+}
+
+/** `this.events = []`: the events were pulled, so the state did not change. */
+function isEmptyEventsReset(
+  ts: TsAstLike,
+  assignment: { left: TsAstNode; right: TsAstNode; operatorToken: TsAstNode },
+  methodName: string
+): boolean {
+  const right = unwrapTsAstExpression(ts, assignment.right);
+  if (
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    !ts.isArrayLiteralExpression(right) ||
+    right.elements.length > 0
+  ) {
+    return false;
+  }
+  const member = tsAstMemberAccess(ts, unwrapTsAstExpression(ts, assignment.left));
+  if (!member) return false;
+  return EVENTS_ARRAY_PROP_RE.test(plainName(member.name)) || /^pullEvents$/i.test(methodName);
 }
 
 function methodBodyMutatesThisAst(
@@ -846,30 +910,24 @@ function methodBodyMutatesThisAst(
   methodName: string
 ): boolean {
   let mutates = false;
-  const visit = (node: TsAstNode): void => {
-    if (mutates) return;
-    if (node !== body && isNestedFunctionOrClassBoundary(ts, node)) return;
+  walkTsAst(ts, body, (node): boolean | void => {
+    if (mutates) return false;
+    if (node !== body && isNestedFunctionOrClassBoundary(ts, node)) return false;
     if (ts.isBinaryExpression(node) && isAssignmentOperator(ts, node.operatorToken.kind)) {
-      const left = unwrapTsAstExpression(ts, node.left);
-      if (
-        ts.isPropertyAccessExpression(left) &&
-        left.expression.kind === ts.SyntaxKind.ThisKeyword
-      ) {
-        const right = unwrapTsAstExpression(ts, node.right);
-        const isEmptyArrayReset =
-          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-          ts.isArrayLiteralExpression(right) &&
-          right.elements.length === 0 &&
-          (EVENTS_ARRAY_PROP_RE.test(left.name.text) || /^pullEvents$/i.test(methodName));
-        if (!isEmptyArrayReset) {
-          mutates = true;
-          return;
-        }
+      if (assignmentTargetsThis(ts, node.left) && !isEmptyEventsReset(ts, node, methodName)) {
+        mutates = true;
+        return false;
+      }
+    } else if (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) {
+      const steps =
+        node.operator === ts.SyntaxKind.PlusPlusToken ||
+        node.operator === ts.SyntaxKind.MinusMinusToken;
+      if (steps && isThisMember(ts, node.operand)) {
+        mutates = true;
+        return false;
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(body);
+  });
   return mutates;
 }
 
@@ -890,53 +948,50 @@ function leftmostReceiverIdentifier(ts: TsAstLike, expression: TsAstNode): strin
  */
 function methodBodyHasGuardOrPublishAst(ts: TsAstLike, body: TsAstNode): boolean {
   let found = false;
-  const visit = (node: TsAstNode): void => {
-    if (found) return;
+  walkTsAst(ts, body, (node): boolean | void => {
+    if (found) return false;
     if (
       node !== body &&
       (isNestedFunctionOrClassBoundary(ts, node) || node.kind === ts.SyntaxKind.ArrowFunction)
     ) {
-      return;
+      return false;
     }
     if (ts.isThrowStatement(node) || node.kind === ts.SyntaxKind.ThrowStatement) {
       found = true;
-      return;
+      return false;
     }
     if (ts.isCallExpression(node)) {
       const callee = unwrapTsAstExpression(ts, node.expression);
       if (ts.isIdentifier(callee) && DOMAIN_INVARIANT_WORD_SET.has(callee.text)) {
         found = true;
-        return;
+        return false;
       }
-      if (ts.isPropertyAccessExpression(callee)) {
-        if (DOMAIN_INVARIANT_WORD_SET.has(callee.name.text)) {
+      const member = tsAstMemberAccess(ts, callee);
+      if (member) {
+        const name = plainName(member.name);
+        if (DOMAIN_INVARIANT_WORD_SET.has(name)) {
           found = true;
-          return;
+          return false;
         }
         // `ensureInvariants.rockIsOpen()` / `assertInvariants.rules.fact()`:
         // the guard vocabulary sits at the head of the receiver chain, not at
         // the called method name. The 4.8.32 lexical path accepted these.
-        const leftmost = leftmostReceiverIdentifier(ts, callee.expression);
+        const leftmost = leftmostReceiverIdentifier(ts, member.receiver);
         if (leftmost && DOMAIN_INVARIANT_WORD_SET.has(leftmost)) {
           found = true;
-          return;
+          return false;
         }
-        if (callee.name.text === 'push') {
-          const receiver = unwrapTsAstExpression(ts, callee.expression);
-          if (
-            ts.isPropertyAccessExpression(receiver) &&
-            receiver.expression.kind === ts.SyntaxKind.ThisKeyword &&
-            EVENTS_ARRAY_PROP_RE.test(receiver.name.text)
-          ) {
+        if (name === 'push') {
+          const receiver = unwrapTsAstExpression(ts, member.receiver);
+          const list = isThisMember(ts, receiver) ? tsAstMemberAccess(ts, receiver) : undefined;
+          if (list && EVENTS_ARRAY_PROP_RE.test(plainName(list.name))) {
             found = true;
-            return;
+            return false;
           }
         }
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(body);
+  });
   return found;
 }
 
@@ -957,33 +1012,26 @@ type ScannedMethodFacts = {
  */
 function methodBodyCallsThisAst(ts: TsAstLike, body: TsAstNode): string[] {
   const calls = new Set<string>();
-  const visit = (node: TsAstNode): void => {
+  walkTsAst(ts, body, (node): boolean | void => {
     if (
       node !== body &&
       (isNestedFunctionOrClassBoundary(ts, node) || node.kind === ts.SyntaxKind.ArrowFunction)
     ) {
-      return;
+      return false;
     }
     if (ts.isCallExpression(node)) {
       const callee = unwrapTsAstExpression(ts, node.expression);
-      if (ts.isPropertyAccessExpression(callee)) {
-        const receiver = unwrapTsAstExpression(ts, callee.expression);
-        if (receiver.kind === ts.SyntaxKind.ThisKeyword) {
-          const name = callee.name.text;
-          if (name) calls.add(name);
-        }
-      }
+      const member = isThisMember(ts, callee) ? tsAstMemberAccess(ts, callee) : undefined;
+      if (member?.name) calls.add(member.name);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(body);
+  });
   return [...calls];
 }
 
 function methodBodyCallsThisLexical(body: string): string[] {
   const code = maskStringsAndComments(body);
   const calls = new Set<string>();
-  const re = /\bthis\s*\.\s*([A-Za-z_$][\w$]*)\s*(?:\?\.)?\s*\(/g;
+  const re = /\bthis\s*\.\s*(#?[A-Za-z_$][\w$]*)\s*(?:\?\.\s*)?\(/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(code)) !== null) {
     const name = match[1];
@@ -1028,13 +1076,54 @@ function buildMutatingMethodsFromFacts(
     }));
 }
 
+/** No `private` / `protected` modifier and no `#name`. */
+function isPublicMember(
+  ts: TsAstLike,
+  member: { readonly modifiers?: readonly TsAstNode[]; readonly name?: TsAstNode }
+): boolean {
+  return (
+    member.name?.kind !== ts.SyntaxKind.PrivateIdentifier &&
+    !hasAstModifier(member, ts.SyntaxKind.PrivateKeyword) &&
+    !hasAstModifier(member, ts.SyntaxKind.ProtectedKeyword)
+  );
+}
+
+/** `constructor(public total: number)` declares a public field that callers can write. */
+function isPublicMutableParameterProperty(
+  ts: TsAstLike,
+  parameter: { readonly modifiers?: readonly TsAstNode[] }
+): boolean {
+  return (
+    (hasAstModifier(parameter, ts.SyntaxKind.PublicKeyword) ||
+      hasAstModifier(parameter, ts.SyntaxKind.OverrideKeyword)) &&
+    isPublicMember(ts, { modifiers: parameter.modifiers }) &&
+    !hasAstModifier(parameter, ts.SyntaxKind.ReadonlyKeyword)
+  );
+}
+
+/** Member name; a private name keeps its `#`, as in `this.#apply()`. */
+function tsAstMemberName(ts: TsAstLike, name: TsAstNode): string | null {
+  return name.kind === ts.SyntaxKind.PrivateIdentifier
+    ? ((name as TsAstNode & { readonly text?: string }).text ?? null)
+    : tsAstPropertyKeyName(ts, name);
+}
+
+const PARAMETER_PROPERTY_RE =
+  /(?<![\w$.])((?:(?:public|private|protected|override|readonly)\s+)+)[A-Za-z_$]/g;
+
+function publicMutableParameterPropertyCount(parameters: string): number {
+  return [...maskStringsAndComments(parameters).matchAll(PARAMETER_PROPERTY_RE)].filter(
+    (match) => !/\b(?:private|protected|readonly)\b/.test(match[1]!)
+  ).length;
+}
+
 function extractClassShapesWithAst(
   file: string,
   ts: TsAstLike,
   sourceFile: TsAstSourceFile
 ): ClassShapeFact[] {
   const shapes: ClassShapeFact[] = [];
-  const visit = (node: TsAstNode): void => {
+  walkTsAst(ts, sourceFile, (node) => {
     if (ts.isClassDeclaration(node)) {
       const isExported =
         hasAstModifier(node, ts.SyntaxKind.ExportKeyword) &&
@@ -1050,8 +1139,7 @@ function extractClassShapesWithAst(
         for (const member of node.members) {
           if (ts.isPropertyDeclaration(member)) {
             if (
-              !hasAstModifier(member, ts.SyntaxKind.PrivateKeyword) &&
-              !hasAstModifier(member, ts.SyntaxKind.ProtectedKeyword) &&
+              isPublicMember(ts, member) &&
               !hasAstModifier(member, ts.SyntaxKind.ReadonlyKeyword) &&
               !hasAstModifier(member, ts.SyntaxKind.StaticKeyword)
             ) {
@@ -1060,27 +1148,20 @@ function extractClassShapesWithAst(
             continue;
           }
           if (ts.isSetAccessorDeclaration(member)) {
-            if (
-              !hasAstModifier(member, ts.SyntaxKind.PrivateKeyword) &&
-              !hasAstModifier(member, ts.SyntaxKind.ProtectedKeyword)
-            ) {
-              hasPublicSetters = true;
-            }
+            if (isPublicMember(ts, member)) hasPublicSetters = true;
             continue;
           }
           if (ts.isConstructorDeclaration(member)) {
             methodCount += 1;
-            if (
-              !hasAstModifier(member, ts.SyntaxKind.PrivateKeyword) &&
-              !hasAstModifier(member, ts.SyntaxKind.ProtectedKeyword)
-            ) {
-              hasPublicConstructor = true;
-            }
+            if (isPublicMember(ts, member)) hasPublicConstructor = true;
+            publicMutableFieldCount += member.parameters.filter((parameter) =>
+              isPublicMutableParameterProperty(ts, parameter)
+            ).length;
             continue;
           }
           if (ts.isMethodDeclaration(member)) {
             methodCount += 1;
-            const memberName = tsAstPropertyKeyName(ts, member.name);
+            const memberName = tsAstMemberName(ts, member.name);
             const isStatic = hasAstModifier(member, ts.SyntaxKind.StaticKeyword);
             if (isStatic) {
               if (memberName && STATIC_FACTORY_NAME_RE.test(memberName)) {
@@ -1095,14 +1176,11 @@ function extractClassShapesWithAst(
             if (memberName === 'constructor' || CONTROL_FLOW_METHOD_NAMES.has(memberName)) {
               continue;
             }
-            const visibility: MethodVisibility = hasAstModifier(
-              member,
-              ts.SyntaxKind.PrivateKeyword
-            )
-              ? 'private'
+            const visibility: MethodVisibility = isPublicMember(ts, member)
+              ? 'public'
               : hasAstModifier(member, ts.SyntaxKind.ProtectedKeyword)
                 ? 'protected'
-                : 'public';
+                : 'private';
             methodFacts.push({
               name: memberName,
               visibility,
@@ -1131,9 +1209,7 @@ function extractClassShapesWithAst(
         });
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return shapes;
 }
 
@@ -1208,7 +1284,14 @@ export function extractClassShapesFromSource(
       if (member.modifiers.includes('get') || member.modifiers.includes('set')) return false;
       return true;
     });
-    const hasPublicMutableFields = publicMutableFields.length > 0;
+    const publicMutableFieldCount = scanned.members.reduce(
+      (count, member) =>
+        member.name === 'constructor'
+          ? count + publicMutableParameterPropertyCount(member.parameters ?? '')
+          : count,
+      publicMutableFields.length
+    );
+    const hasPublicMutableFields = publicMutableFieldCount > 0;
 
     const hasPublicSetters = /(?:^|[\n;{])\s*(?:public\s+)?set\s+[a-zA-Z_]/.test(body);
     const hasPrivateConstructor = /(?:^|[\n;{])\s*private\s+constructor\s*\(/.test(body);
@@ -1237,7 +1320,7 @@ export function extractClassShapesFromSource(
       methodFacts.push({
         name: member.name,
         visibility,
-        directMutates: methodAssignsThis(member.name, member.body),
+        directMutates: methodMutatesThisLexical(member.name, member.body),
         directGuard: referencesGuardOrPublish(member.body),
         calls: methodBodyCallsThisLexical(member.body),
       });
@@ -1247,7 +1330,7 @@ export function extractClassShapesFromSource(
     const methodCount = scanned.members.filter((member) => member.kind === 'method').length;
     const dataOnly =
       methodCount <= 1 &&
-      publicMutableFields.length >= 2 &&
+      publicMutableFieldCount >= 2 &&
       hasPublicMutableFields;
 
     shapes.push(

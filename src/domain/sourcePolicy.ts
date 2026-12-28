@@ -200,6 +200,20 @@ interface TsAstLiteralLike extends TsAstNode {
   readonly text: string;
 }
 
+interface TsAstElementAccessExpression extends TsAstNode {
+  readonly expression: TsAstNode;
+  readonly argumentExpression: TsAstNode;
+}
+
+interface TsAstNewExpression extends TsAstNode {
+  readonly expression: TsAstNode;
+}
+
+interface TsAstUnaryExpression extends TsAstNode {
+  readonly operator: number;
+  readonly operand: TsAstNode;
+}
+
 interface TsAstPropertyAccessExpression extends TsAstNode {
   readonly expression: TsAstNode;
   readonly name: TsAstIdentifier;
@@ -286,11 +300,17 @@ interface TsAstPropertyDeclaration extends TsAstNode {
   readonly modifiers?: readonly TsAstNode[];
 }
 
-interface TsAstConstructorDeclaration extends TsAstNode {
+interface TsAstParameterDeclaration extends TsAstNode {
   readonly modifiers?: readonly TsAstNode[];
 }
 
+interface TsAstConstructorDeclaration extends TsAstNode {
+  readonly modifiers?: readonly TsAstNode[];
+  readonly parameters: readonly TsAstParameterDeclaration[];
+}
+
 interface TsAstSetAccessorDeclaration extends TsAstNode {
+  readonly name: TsAstNode;
   readonly modifiers?: readonly TsAstNode[];
 }
 
@@ -300,6 +320,9 @@ export interface TsAstLike {
   readonly SyntaxKind: {
     readonly ExportKeyword: number;
     readonly DefaultKeyword: number;
+    readonly ImportKeyword: number;
+    readonly PublicKeyword: number;
+    readonly OverrideKeyword: number;
     readonly PrivateKeyword: number;
     readonly ProtectedKeyword: number;
     readonly ReadonlyKeyword: number;
@@ -308,6 +331,17 @@ export interface TsAstLike {
     readonly FirstCompoundAssignment: number;
     readonly LastCompoundAssignment: number;
     readonly ThisKeyword: number;
+    readonly SuperKeyword: number;
+    readonly PlusPlusToken: number;
+    readonly MinusMinusToken: number;
+    readonly PrivateIdentifier: number;
+    readonly StringLiteral: number;
+    readonly NoSubstitutionTemplateLiteral: number;
+    readonly TemplateHead: number;
+    readonly TemplateMiddle: number;
+    readonly TemplateTail: number;
+    readonly RegularExpressionLiteral: number;
+    readonly JsxText: number;
     readonly ThrowStatement: number;
     readonly FunctionDeclaration: number;
     readonly FunctionExpression: number;
@@ -317,6 +351,7 @@ export interface TsAstLike {
     readonly GetAccessor: number;
     readonly SetAccessor: number;
     readonly Block: number;
+    readonly ForOfStatement: number;
   };
   createSourceFile(
     fileName: string,
@@ -327,6 +362,10 @@ export interface TsAstLike {
   forEachChild<T>(node: TsAstNode, cbNode: (node: TsAstNode) => T | undefined): T | undefined;
   isCallExpression(node: TsAstNode): node is TsAstCallExpression;
   isPropertyAccessExpression(node: TsAstNode): node is TsAstPropertyAccessExpression;
+  isElementAccessExpression(node: TsAstNode): node is TsAstElementAccessExpression;
+  isNewExpression(node: TsAstNode): node is TsAstNewExpression;
+  isPrefixUnaryExpression(node: TsAstNode): node is TsAstUnaryExpression;
+  isPostfixUnaryExpression(node: TsAstNode): node is TsAstUnaryExpression;
   isIdentifier(node: TsAstNode): node is TsAstIdentifier;
   isStringLiteral(node: TsAstNode): node is TsAstLiteralLike;
   isNoSubstitutionTemplateLiteral(node: TsAstNode): node is TsAstLiteralLike;
@@ -339,6 +378,7 @@ export interface TsAstLike {
   isArrayLiteralExpression(node: TsAstNode): node is TsAstArrayLiteralExpression;
   isSpreadElement(node: TsAstNode): node is TsAstSpreadElement;
   isVariableStatement(node: TsAstNode): node is TsAstVariableStatement;
+  isVariableDeclaration(node: TsAstNode): node is TsAstVariableDeclaration;
   isFunctionDeclaration(node: TsAstNode): node is TsAstFunctionDeclaration;
   isParenthesizedExpression(node: TsAstNode): node is TsAstWrappedExpression;
   isAsExpression(node: TsAstNode): node is TsAstWrappedExpression;
@@ -358,6 +398,29 @@ export interface TsAstLike {
 export function tsAstNodeLine(sourceFile: TsAstSourceFile, node: TsAstNode): number {
   const pos = typeof node.getStart === 'function' ? node.getStart(sourceFile) : node.pos ?? 0;
   return sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
+}
+
+/**
+ * Every node of `root`, a parent before its children, in source order. `visit` returns `false`
+ * to skip the children. The stack is explicit: a generated file can hold thousands of nested
+ * `a + b + …` or `.x().y()` nodes, and a recursive walk ends there with a stack overflow.
+ */
+export function walkTsAst<Node = TsAstNode>(
+  ts: { forEachChild(node: Node, visit: (child: Node) => undefined): unknown },
+  root: Node,
+  visit: (node: Node) => boolean | void
+): void {
+  const pending: Node[] = [root];
+  const children: Node[] = [];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if (visit(node) === false) continue;
+    ts.forEachChild(node, (child) => {
+      children.push(child);
+      return undefined;
+    });
+    while (children.length > 0) pending.push(children.pop()!);
+  }
 }
 
 /** Unwrap parens, `as`, `satisfies`, `!`, `<T>x`, and `Object.freeze(x)`. */
@@ -390,6 +453,33 @@ export function unwrapTsAstExpression(ts: TsAstLike, node: TsAstNode): TsAstNode
   return current;
 }
 
+/** Text of a string literal or a template without substitutions, through type wrappers. */
+export function tsAstStringText(ts: TsAstLike, node: TsAstNode | undefined): string | undefined {
+  if (!node) return undefined;
+  const value = unwrapTsAstExpression(ts, node);
+  return ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)
+    ? value.text
+    : undefined;
+}
+
+/**
+ * Receiver and member name of `a.b` / `a['b']`; undefined for any other expression and for
+ * a key that is not a literal.
+ */
+export function tsAstMemberAccess(
+  ts: TsAstLike,
+  node: TsAstNode
+): { receiver: TsAstNode; name: string; nameNode: TsAstNode } | undefined {
+  if (ts.isPropertyAccessExpression(node)) {
+    return { receiver: node.expression, name: node.name.text, nameNode: node.name };
+  }
+  if (!ts.isElementAccessExpression(node)) return undefined;
+  const name = tsAstStringText(ts, node.argumentExpression);
+  return name === undefined
+    ? undefined
+    : { receiver: node.expression, name, nameNode: node.argumentExpression };
+}
+
 /** Property key name for an identifier, string/template/numeric literal, or static computed key. */
 export function tsAstPropertyKeyName(ts: TsAstLike, nameNode: TsAstNode): string | null {
   if (
@@ -411,4 +501,11 @@ export function tsAstPropertyKeyName(ts: TsAstLike, nameNode: TsAstNode): string
     }
   }
   return null;
+}
+
+export function isAssignmentOperator(ts: TsAstLike, kind: number): boolean {
+  return (
+    kind === ts.SyntaxKind.EqualsToken ||
+    (kind >= ts.SyntaxKind.FirstCompoundAssignment && kind <= ts.SyntaxKind.LastCompoundAssignment)
+  );
 }

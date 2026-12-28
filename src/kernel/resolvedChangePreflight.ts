@@ -11,8 +11,10 @@ import {
   resolvedEdgeDependencies,
 } from '../domain/changeConvergence';
 import { canonicalProjectPath } from '../domain/changeMap';
+import { classificationAccountsForPath } from '../domain/layerMatch';
 import { deterministicNextAction } from '../domain/remediation';
 import type {
+  AnalysisContract,
   ArchitectureEngineViolation,
   PreflightResolvedChangeInput,
   PreparedChangeFile,
@@ -44,7 +46,6 @@ function identityViolations(
     }));
 }
 
-
 function preparedChange(
   change: AnalysisFileChange,
   path: string,
@@ -62,12 +63,16 @@ function preparedChange(
 }
 
 /**
- * ArkRules-plane findings (structure sensors, invariant catalog / coverage). Their
- * debt is frozen per project with `ark-check --update-baseline`, and the write hook
- * ratchets it per file, so the atomic verdict must not charge it to an unrelated patch.
+ * Findings that `ark-check --update-baseline` can freeze: the edge, content, cycle and
+ * extra planes. Identity, change-set and CONFIG_* findings, and the safety totals, are
+ * never old debt. Missing evidence has its own ratchet: `missingEvidence`.
  */
-function isArkRulesPlaneRule(ruleId: string): boolean {
-  return ruleId.startsWith('ARKRULE_') || ruleId.startsWith('INVARIANT_');
+const RATCHETED_RULES =
+  /^(?:LAYER_|CAPABILITY_|PUBLISH_|ARKRULE_|INVARIANT_|ARKRUN_|ARKORDER_|(?:FORBIDDEN_GLOBAL|CIRCULAR_DEPENDENCY|RAW_EVENT_PUBLISH)$)/;
+
+/** Type-only placement debt and advisory findings block nothing, so they excuse nothing. */
+function isBlocking(violation: ArchitectureEngineViolation): boolean {
+  return violation.failsStrict !== false;
 }
 
 function ratchetKey(violation: ArchitectureEngineViolation): string {
@@ -76,59 +81,103 @@ function ratchetKey(violation: ArchitectureEngineViolation): string {
     violation.ruleId,
     violation.file ?? '',
     arkruleId,
+    violation.fromLayer ?? '',
+    violation.toLayer ?? '',
     violation.target ?? violation.message,
   ].join('|');
 }
 
 /**
- * Ratchet (same philosophy as the write hook and `ark-check --baseline`): an
- * ArkRules-plane finding the base tree already has is pre-existing debt, reported as
- * a non-blocking warning (`preExisting: true`, `failsStrict: false`). Occurrences are
- * counted, so a patch that adds a second copy of the same finding still blocks.
- * Layer-plane findings keep the full-tree verdict.
+ * Ratchet (same philosophy as the write hook and `ark-check --baseline`): a finding the
+ * base tree already has is pre-existing debt, reported as a non-blocking warning
+ * (`preExisting: true`, `failsStrict: false`). Occurrences are counted, so a patch that
+ * adds a second copy of the same finding still blocks. Like the `#N` keys of a baseline,
+ * an advisory finding with the same key takes a place in that count.
  */
-function ratchetPreExistingArkRules(
-  baseViolations: readonly ArchitectureEngineViolation[],
-  candidateViolations: readonly ArchitectureEngineViolation[]
+function ratchetPreExisting(
+  baseFindings: readonly ArchitectureEngineViolation[],
+  candidateFindings: readonly ArchitectureEngineViolation[]
 ): ArchitectureEngineViolation[] {
-  const remaining = new Map<string, number>();
-  for (const violation of baseViolations) {
-    if (!isArkRulesPlaneRule(violation.ruleId)) continue;
-    if ((violation as { failsStrict?: boolean }).failsStrict === false) continue;
+  const debt = new Map<string, { places: number; blocking: number }>();
+  for (const violation of baseFindings) {
+    if (!RATCHETED_RULES.test(violation.ruleId)) continue;
     const key = ratchetKey(violation);
-    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+    const left = debt.get(key) ?? { places: 0, blocking: 0 };
+    left.places += 1;
+    if (isBlocking(violation)) left.blocking += 1;
+    debt.set(key, left);
   }
-  return candidateViolations.map((violation) => {
-    if (!isArkRulesPlaneRule(violation.ruleId)) return violation;
-    const key = ratchetKey(violation);
-    const count = remaining.get(key) ?? 0;
-    if (count === 0) return violation;
-    remaining.set(key, count - 1);
+  return candidateFindings.map((violation) => {
+    const left = debt.get(ratchetKey(violation));
+    if (!left || left.places === 0) return violation;
+    left.places -= 1;
+    if (!isBlocking(violation) || left.blocking === 0) return violation;
+    left.blocking -= 1;
     return { ...violation, preExisting: true, failsStrict: false, severity: 'warning' };
   });
 }
 
 /**
- * What the verdict reads from the base analysis: completeness, the edges when a
- * change map asks for convergence, and only the ArkRules-plane findings the
- * pre-existing-debt ratchet counts. The rest of the base IR is released early.
+ * Why this change cannot be judged. Facts that are unavailable prove nothing: every reason
+ * blocks. A partial tree is judged as ark-check judges it, so a reason that the base tree has
+ * too is not the work of this change; only a file that the change writes must always parse.
  */
-function baseAnalysisSummary(
-  analysis: ResolvedAnalysisResult,
-  keepEdges: boolean
-): Pick<ResolvedAnalysisResult, 'completeness' | 'completenessReasons'> & {
+function missingEvidence(
+  base: AnalysisSummary,
+  candidate: AnalysisSummary,
+  written: ReadonlyMap<string, unknown>
+): ArchitectureEngineViolation[] {
+  const unavailable = [base, candidate].find(({ completeness }) => completeness === 'unavailable');
+  const known = unavailable ? [] : base.completenessReasons.map((reason) => stableSerialize(reason));
+  const added = (unavailable ?? candidate).completenessReasons.filter((reason) => {
+    const index = known.indexOf(stableSerialize(reason));
+    if (index < 0) return true;
+    known.splice(index, 1);
+    return reason.code === 'PARSE_FAILURE' && written.has(reason.file ?? '');
+  });
+  return added.map(({ code, file, message }) => ({
+    ruleId: code,
+    file: file ?? '<change-set>',
+    line: 1,
+    message,
+  }));
+}
+
+/**
+ * CONFIG_UNCLASSIFIED_FILES is about the whole tree. A change answers for it only when it
+ * writes a file that no layer pattern names. A `layers[].exclude` folder is a declared
+ * hole: ark-check reports it, and neither write path denies it.
+ */
+function writesUnclaimedFile(
+  config: AnalysisContract['config'],
+  changes: readonly PreparedChangeFile[],
+  candidateByPath: ReadonlyMap<string, unknown>
+): boolean {
+  const layers = config.layers.map((layer) => ({ ...layer, exclude: [] }));
+  return changes.some(
+    ({ path, operation }) =>
+      operation !== 'delete' &&
+      candidateByPath.has(path) &&
+      !classificationAccountsForPath(path, layers)
+  );
+}
+
+type AnalysisSummary = Pick<ResolvedAnalysisResult, 'completeness' | 'completenessReasons'> & {
   ir: Pick<ResolvedAnalysisResult['ir'], 'edges' | 'violations' | 'warnings'>;
-} {
+};
+
+/**
+ * What the verdict reads from one analysis: completeness, the findings, and the edges when
+ * a change map asks for convergence. The rest of the IR is released early.
+ */
+function analysisSummary(
+  { completeness, completenessReasons, ir }: ResolvedAnalysisResult,
+  keepEdges: boolean
+): AnalysisSummary {
   return {
-    completeness: analysis.completeness,
-    completenessReasons: analysis.completenessReasons,
-    ir: {
-      edges: keepEdges ? analysis.ir.edges : [],
-      violations: analysis.ir.violations.filter((violation) =>
-        isArkRulesPlaneRule(violation.ruleId)
-      ),
-      warnings: analysis.ir.warnings.filter((warning) => isArkRulesPlaneRule(warning.ruleId)),
-    },
+    completeness,
+    completenessReasons,
+    ir: { edges: keepEdges ? ir.edges : [], violations: ir.violations, warnings: ir.warnings },
   };
 }
 
@@ -157,22 +206,35 @@ export function preflightCanonicalChange(
   baseFacts: ResolvedCandidateFacts,
   candidateFacts: ResolvedCandidateFacts
 ): ResolvedChangePreflightResult {
-  // Keep only what the verdict reads from the base analysis, so its full IR is
-  // released before the candidate analysis runs (two whole-project IRs were
-  // live at once).
-  const base = baseAnalysisSummary(
+  // Each summary releases its full IR before the next analysis runs (two whole-project
+  // IRs were live at once). The candidate goes first: the base needs its layer rules only
+  // when the candidate has a layer finding that can be old debt.
+  const { contract } = input;
+  const keepEdges = input.changeMap !== undefined;
+  const candidate = analysisSummary(
+    analyzeCanonicalResolvedProject({
+      ...(input.candidateAnalysisInputs ?? {}),
+      contract,
+      facts: candidateFacts,
+    }),
+    keepEdges
+  );
+  const baseContract = [...candidate.ir.violations, ...candidate.ir.warnings].some(
+    (violation) =>
+      violation.toLayer !== undefined &&
+      isBlocking(violation) &&
+      RATCHETED_RULES.test(violation.ruleId)
+  )
+    ? contract
+    : { ...contract, config: { ...contract.config, rules: [] } };
+  const base = analysisSummary(
     analyzeCanonicalResolvedProject({
       ...(input.baseAnalysisInputs ?? {}),
-      contract: input.contract,
+      contract: baseContract,
       facts: baseFacts,
     }),
-    input.changeMap !== undefined
+    keepEdges
   );
-  const candidate = analyzeCanonicalResolvedProject({
-    ...(input.candidateAnalysisInputs ?? {}),
-    contract: input.contract,
-    facts: candidateFacts,
-  });
   const baseByPath = new Map(baseFacts.files.map((file) => [file.path, file] as const));
   const candidateByPath = new Map(
     candidateFacts.files.map((file) => [file.path, file] as const)
@@ -205,7 +267,8 @@ export function preflightCanonicalChange(
     const before = baseByPath.get(path);
     const after = candidateByPath.get(path);
     if ('delete' in change && change.delete) {
-      if (!before) {
+      // The facts list a file under its real path, never under a link to it.
+      if (!before && (change as { link?: boolean }).link !== true) {
         inputViolations.push({
           ruleId: 'DELETE_TARGET_MISSING',
           file: path,
@@ -275,29 +338,31 @@ export function preflightCanonicalChange(
         candidateDependencies: resolvedEdgeDependencies(candidate.ir.edges),
       })
     : undefined;
-  const candidateViolations = ratchetPreExistingArkRules(
-    base.ir.violations,
-    candidate.ir.violations
+  const candidateViolations = ratchetPreExisting(base.ir.violations, candidate.ir.violations);
+  const ownsUnclassified = writesUnclaimedFile(contract.config, changes, candidateByPath);
+  const candidateWarnings = ratchetPreExisting(base.ir.warnings, candidate.ir.warnings).map((warning) =>
+    warning.ruleId === 'CONFIG_UNCLASSIFIED_FILES' && !ownsUnclassified
+      ? { ...warning, failsStrict: false }
+      : warning
   );
-  const candidateWarnings = ratchetPreExistingArkRules(base.ir.warnings, candidate.ir.warnings);
-  const violations = [...inputViolations, ...candidateViolations].map((violation) => ({
+  const violations = [
+    ...missingEvidence(base, candidate, declared),
+    ...inputViolations,
+    ...candidateViolations,
+  ].map((violation) => ({
     ...violation,
     nextAction: deterministicNextAction(violation),
   }));
   // Match CLI/library merge: failsStrict:false type-only placement debt does not block.
-  const blockingViolations = violations.filter(
-    (violation) => (violation as { failsStrict?: boolean }).failsStrict !== false
-  );
+  const blockingViolations = violations.filter(isBlocking);
 
   return {
     schemaVersion: '1.0',
     mode: 'resolved-candidate-facts',
     valid:
-      base.completeness === 'complete' &&
-      candidate.completeness === 'complete' &&
-      candidateWarnings.every(
-        (warning) => (warning as { failsStrict?: boolean }).failsStrict === false
-      ) &&
+      base.completeness !== 'unavailable' &&
+      candidate.completeness !== 'unavailable' &&
+      !candidateWarnings.some(isBlocking) &&
       blockingViolations.length === 0 &&
       (convergence?.structurallyConverged ?? true),
     readOnly: true,

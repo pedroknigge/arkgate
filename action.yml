@@ -25,10 +25,10 @@ inputs:
     description: 'Token used to comment violations on the PR (empty = no comment)'
     default: ''
   cache:
-    description: 'Cache per-file parsed facts across runs in .ark/cache for incremental CI speed'
+    description: 'Cache per-file parsed facts across runs (outside the checkout, so a pull request cannot commit cache files) for incremental CI speed'
     default: 'true'
   changed:
-    description: 'Pass --changed to scope the check to git-changed files plus their import closure'
+    description: 'Check only the files that the pull request or push changed; needs fetch-depth: 0. Without a usable base commit the whole tree is checked'
     default: 'false'
 
 runs:
@@ -36,9 +36,9 @@ runs:
   steps:
     - name: Restore ArkGate facts cache
       if: inputs.cache == 'true'
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ inputs.root }}/.ark/cache
+        path: ${{ runner.temp }}/arkgate-cache
         key: arkgate-facts-${{ runner.os }}-${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-${{ github.sha }}
         restore-keys: |
           arkgate-facts-${{ runner.os }}-${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-
@@ -55,7 +55,7 @@ runs:
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_CACHE: ${{ inputs.cache }}
         INPUT_CHANGED: ${{ inputs.changed }}
-        ARK_CACHE_DIR: ${{ inputs.cache == 'true' && format('{0}/.ark/cache', inputs.root) || '' }}
+        ARK_CACHE_DIR: ${{ inputs.cache == 'true' && format('{0}/arkgate-cache', runner.temp) || '' }}
         ACTION_PATH: ${{ github.action_path }}
         ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
       run: |
@@ -63,7 +63,6 @@ runs:
         ARGS=(--root "$INPUT_ROOT" --config "$INPUT_CONFIG")
         [ -n "$INPUT_BASELINE" ] && ARGS+=(--baseline "$INPUT_BASELINE")
         [ "$INPUT_CACHE" != "true" ] && ARGS+=(--no-cache)
-        [ "$INPUT_CHANGED" = "true" ] && ARGS+=(--changed)
 
         if [ -n "$INPUT_VERSION" ]; then
           # Explicit compatibility override: old releases may not expose --strict.
@@ -88,6 +87,21 @@ runs:
           if ! git cat-file -e "${ARK_POLICY_BASE_REF}^{commit}" 2>/dev/null; then
             ARK_POLICY_BASE_REF=""
             export ARK_POLICY_BASE_REF
+          fi
+        fi
+
+        # --changed needs a base that HEAD adds commits to. Without one the diff is empty or unknown,
+        # and an empty diff passes: check the whole tree instead.
+        if [ "$INPUT_CHANGED" = "true" ]; then
+          HEAD_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
+          MERGE_BASE=""
+          if [ -n "${ARK_POLICY_BASE_REF:-}" ]; then
+            MERGE_BASE="$(git merge-base "$ARK_POLICY_BASE_REF" HEAD 2>/dev/null || true)"
+          fi
+          if [ -n "$MERGE_BASE" ] && [ "$MERGE_BASE" != "$HEAD_SHA" ]; then
+            ARGS+=(--changed --base "$ARK_POLICY_BASE_REF")
+          else
+            echo "arkgate: no usable base commit for changed: 'true' (first push, or a checkout without fetch-depth: 0). Checking the whole tree."
           fi
         fi
 

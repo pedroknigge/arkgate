@@ -27,6 +27,8 @@ try {
     // This committed file ships beside the built public API. Keep the canonical
     // TypeScript readable while avoiding a second verbose copy in the npm tarball.
     minify: true,
+    // Nothing reads a function name here, and the name helper runs for every closure.
+    keepNames: false,
     treeshake: false,
     silent: true,
     target: 'es2022',

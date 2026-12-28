@@ -313,7 +313,7 @@ describe('ark-check monorepo tsconfig resolution', () => {
     expect(fs.existsSync(path.join(codexHome, 'prompts', 'ark-place.md'))).toBe(false);
   });
 
-  it('--tools codex writes a project-scoped MCP config and leaves $CODEX_HOME unchanged', () => {
+  it('--tools codex --with-mcp writes a project-scoped MCP config and leaves $CODEX_HOME unchanged', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark cxmcp-'));
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# AGENTS\n');
     fs.writeFileSync(
@@ -333,7 +333,7 @@ describe('ark-check monorepo tsconfig resolution', () => {
 
     execFileSync(
       'node',
-      [path.resolve('bin/ark-check.mjs'), '--install-agent-gates', '--root', root, '--tools', 'codex'],
+      [path.resolve('bin/ark-check.mjs'), '--install-agent-gates', '--root', root, '--tools', 'codex', '--with-mcp'],
       { encoding: 'utf8', stdio: 'pipe', env }
     );
     let toml = fs.readFileSync(path.join(root, '.codex', 'config.toml'), 'utf8');

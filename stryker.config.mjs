@@ -22,36 +22,39 @@ const config = {
   // strings and entry shells.
   mutate: [
     // hostHookFileMergeable through the end of validateHardWriteRequest.
-    'bin/lib/enforcement-profiles.mjs:32-133',
+    'bin/lib/enforcement-profiles.mjs:34-135',
     // The pinned-npx import and prefix line moved the same code to 40-178.
-    'bin/lib/write-path-capabilities.mjs:40-178',
+    'bin/lib/write-path-capabilities.mjs:41-179',
     'bin/lib/write-path-detect.mjs:11-32',
     'bin/lib/write-path-detect.mjs:47-47',
     'bin/lib/write-path-detect.mjs:62-62',
     // Fail-open tooth (#231) inserted ahead of mode===none. Keep the two
     // decisions; skip 88-99 presentation (hookPath/label fallbacks are
     // unhit for current hosts → NoCoverage string mutants).
-    'bin/lib/write-path-detect.mjs:77-87',
-    'bin/lib/write-path-detect.mjs:100-118',
+    'bin/lib/write-path-detect.mjs:77-88',
+    'bin/lib/write-path-detect.mjs:101-121',
     'bin/lib/analysis-completeness.mjs:11-29',
     // 4.8.4 pinned 74-114 (the whole function). classifiedFileCount + JSDoc
     // growth moved the greenfield exemption and refuse return past 114.
     // #367 partial-cause helpers shifted emptyAnalysisRefusal to 126-186.
     // #383 install-gap helpers shifted it to 162-222.
-    'bin/lib/analysis-completeness.mjs:162-222',
+    'bin/lib/analysis-completeness.mjs:163-223',
     // Receiver-trace merges shifted the same resolver body to 739-789; the memory
     // pass (lazy source reads, path reuse, resolution memo) shifted it to 786-839.
     // #367 package-extends message shifted it to 811-864.
-    // 4.9.5 facts-disk-cache imports shifted it to 817-870.
-    'bin/lib/resolved-candidate-facts.mjs:817-870',
+    // 4.9.5 facts-disk-cache imports shifted it to 817-870; the resolver-* imports, the shared
+    // tsconfig lookup, and the lookup cache argument to 824-878.
+    // 4.10.3 split the resolver into resolveModuleFile and resolveDescribedModule; the pin runs to the
+    // end of resolveDependency.
+    'bin/lib/resolved-candidate-facts.mjs:891-1120',
     // managed-upgrade force-preserve covered by fieldGapS4 unit tests; not in critical
     // mutation groups for 4.1.0 (NoCoverage noise on toml-section branch residual).
     // 4.9.0 fast residentRuntimeIdentity inserted 32 lines above residentEnvironmentIdentity;
     // same snapshot-invalidation body now sits at 152-199 (4.9.4 env rows insert above it).
-    'bin/lib/resident-hook.mjs:152-199',
-    'bin/lib/ast-scan.mjs:11-42',
-    'bin/lib/ast-scan.mjs:301-322',
-    'bin/lib/ast-scan.mjs:411-427',
+    'bin/lib/resident-hook.mjs:155-207',
+    'bin/lib/ast-scan.mjs:11-43',
+    'bin/lib/ast-scan.mjs:308-329',
+    'bin/lib/ast-scan.mjs:428-444',
     'bin/ark-shared.mjs:448-473',
     // STRUCTURE freeze target + non-freezable SCOPE_EMPTY + baselineKey join
     // (type-only fields above line 40 are not executable — do not pin them).
@@ -97,7 +100,7 @@ const config = {
     // sliceFolders parse cache moved it to 923-950; 4.8.27 entrypoints moved it to 965-992.
     // The layer classification resolver was inserted above the same function.
     // @cliMirror JSDoc on the resolver helpers moved it to 1295-1322.
-    'src/domain/layerMatch.ts:1300-1332',
+    'src/domain/layerMatch.ts:1405-1437',
     // AP02 (#264) shifted the helper; sharedImportsSlice and #308 sliceIdentity
     // compares shifted it again. Same policyDeltaAcknowledgementMatches body.
     // #326 compareChildSlices shifted the same function by 93 lines.
@@ -112,16 +115,17 @@ const config = {
     // canPromoteInvariant. #307/#310 classifyCoverage shifted them again.
     // #322 declaration-miss shifted them once more.
     // Pins stay on those decisions, not on the classifier.
-    'src/domain/invariantCoverage.ts:244-263',
-    'src/domain/invariantCoverage.ts:767-771',
-    'src/domain/invariantCoverage.ts:906-964',
-    'src/kernel/semanticAnalysis.ts:18-49',
-    'src/kernel/semanticAnalysis.ts:78-258',
-    // runtimeIds removed the module sequence above Saga: same body at 186-236.
-    'src/kernel/workflow/Saga.ts:186-236',
+    'src/domain/invariantCoverage.ts:248-267',
+    'src/domain/invariantCoverage.ts:711-715',
+    'src/domain/invariantCoverage.ts:849-907',
+    'src/kernel/semanticAnalysis.ts:22-52',
+    'src/kernel/semanticAnalysis.ts:102-468',
+    // 4.10.3 moved the failure path to compensateAndFail: resume to the end of that method.
+    'src/kernel/workflow/Saga.ts:276-351',
   ],
   testFiles: [
     'tests/unit/workflow/workflowEngine.test.ts',
+    'tests/unit/workflow/workflowRecovery.test.ts',
     'tests/unit/domain/baselineKey.test.ts',
     'tests/unit/domain/peerIsolation.test.ts',
     'tests/unit/domain/policyDelta.test.ts',
@@ -142,6 +146,12 @@ const config = {
     'tests/unit/static-check/writePathCapabilitiesCoverage.test.ts',
     'tests/unit/mcp/residentHook.test.ts',
     'tests/unit/analysis/semanticAnalysis.test.ts',
+    'tests/unit/analysis/declaredJavaScript.test.ts',
+    'tests/unit/analysis/resolverDiskProbe.test.ts',
+    'tests/unit/analysis/unbuiltPackage.test.ts',
+    'tests/unit/analysis/typeOnlyImportAgreement.test.ts',
+    'tests/unit/ai-gate/AICodeGate.test.ts',
+    'tests/unit/adapters/sourceFormsParity.test.ts',
     'tests/property/baselineKey.property.test.ts',
     'tests/property/layerMatch.property.test.ts',
     'tests/property/policyDelta.property.test.ts',

@@ -22,7 +22,7 @@ import type {
   XiRecord,
   XiSchema,
 } from './arkOrderTypes';
-import { deterministicHash, stableSerialize } from './stableHash';
+import { stableHash, stableSerialize } from './stableHash';
 
 export { DEFAULT_MAX_XI_KEYS };
 
@@ -53,7 +53,7 @@ export function freezeRecord(input: Record<string, unknown>, label: string): XiR
   if (keys.length === 0 && label === 'ξ') {
     throw new ArkOrderError('ARKORDER_EMPTY_XI', 'ξ must name at least one slow mode');
   }
-  const out: Record<string, XiPrimitive> = {};
+  const entries: Array<[string, XiPrimitive]> = [];
   for (const key of keys.sort()) {
     const value = input[key];
     if (typeof value === 'number' && !Number.isFinite(value)) {
@@ -69,9 +69,10 @@ export function freezeRecord(input: Record<string, unknown>, label: string): XiR
         `${label} key ${JSON.stringify(key)} is not a slow primitive (nested values are microstate)`
       );
     }
-    out[key] = Object.is(value, -0) ? 0 : value;
+    entries.push([key, Object.is(value, -0) ? 0 : value]);
   }
-  return Object.freeze(out);
+  // fromEntries defines own keys; assigning a JSON `__proto__` key would drop it.
+  return Object.freeze(Object.fromEntries(entries));
 }
 
 export function assertXiKeyCap(xi: Record<string, unknown>, maxXiKeys: number): void {
@@ -100,7 +101,9 @@ export function assertXiSchema(xi: XiRecord, schema: XiSchema | undefined): void
   const properties = schema.properties ?? {};
   const additional = schema.additionalProperties !== false ? true : false;
   for (const key of Object.keys(xi)) {
-    const prop = properties[key];
+    const prop = Object.prototype.hasOwnProperty.call(properties, key)
+      ? properties[key]
+      : undefined;
     if (!prop) {
       if (!additional) {
         throw new ArkOrderError(
@@ -140,18 +143,18 @@ export function hashReleasePayload(
   catalogDigest?: string
 ): string {
   const digest = catalogDigestFor(xi, catalogDigest);
-  if (digest !== undefined) return deterministicHash(stableSerialize({ xi, sigma, catalogDigest: digest }));
-  return deterministicHash(stableSerialize({ xi, sigma }));
+  if (digest !== undefined) return stableHash({ xi, sigma, catalogDigest: digest });
+  return stableHash({ xi, sigma });
 }
 
 export function hashXiIdentity(xi: XiRecord, catalogDigest?: string): string {
   const digest = catalogDigestFor(xi, catalogDigest);
-  if (digest !== undefined) return deterministicHash(stableSerialize({ xi, catalogDigest: digest }));
-  return deterministicHash(stableSerialize({ xi }));
+  if (digest !== undefined) return stableHash({ xi, catalogDigest: digest });
+  return stableHash({ xi });
 }
 
 export function hashSigmaIdentity(sigma: SigmaRecord): string {
-  return deterministicHash(stableSerialize({ sigma }));
+  return stableHash({ sigma });
 }
 
 function xiRecordsEqual(left: XiRecord, right: XiRecord): boolean {
@@ -171,6 +174,8 @@ export function assertUnvalvedRelease(current: Release | null, nextXi: XiRecord)
 export function createFrozenRelease(input: {
   xi: Record<string, unknown>;
   sigma?: Record<string, unknown>;
+  /** σ of an earlier Release, unchanged: already frozen and hashed. Wins over `sigma`. */
+  carried?: Pick<Release, 'sigma' | 'sigmaHash'>;
   version: number;
   now: number;
   maxXiKeys: number;
@@ -181,17 +186,32 @@ export function createFrozenRelease(input: {
   const xi = freezeRecord(input.xi, 'ξ');
   assertXiHasNoTtl(xi);
   assertXiSchema(xi, input.xiSchema);
-  const sigma = freezeRecord(input.sigma ?? {}, 'σ');
+  const { sigma, sigmaHash } = input.carried ?? frozenSigma(input.sigma ?? {}, input.now);
   const release: Release = Object.freeze({
     version: input.version,
     hash: hashReleasePayload(xi, sigma, input.catalogDigest),
     xiHash: hashXiIdentity(xi, input.catalogDigest),
-    sigmaHash: hashSigmaIdentity(sigma),
+    sigmaHash,
     xi,
     sigma,
     releasedAt: input.now,
   });
   return release;
+}
+
+/** New σ. Its age starts at `releasedAt`, so a future value would switch off staleness. */
+function frozenSigma(
+  input: Record<string, unknown>,
+  now: number
+): Pick<Release, 'sigma' | 'sigmaHash'> {
+  const sigma = freezeRecord(input, 'σ');
+  if (typeof sigma.releasedAt === 'number' && sigma.releasedAt > now) {
+    throw new ArkOrderError(
+      'ARKORDER_SCHEMA',
+      `σ.releasedAt ${sigma.releasedAt} is after the plane clock ${now}`
+    );
+  }
+  return { sigma, sigmaHash: hashSigmaIdentity(sigma) };
 }
 
 /** D2: refresh σ without minting a pattern. xiHash must not change. */
@@ -201,12 +221,12 @@ export function refreshSigmaRecord(input: {
   now: number;
   catalogDigest?: string;
 }): Release {
-  const sigma = freezeRecord(input.sigma, 'σ');
+  const { sigma, sigmaHash } = frozenSigma(input.sigma, input.now);
   return Object.freeze({
     version: input.current.version,
     hash: hashReleasePayload(input.current.xi, sigma, input.catalogDigest),
     xiHash: input.current.xiHash,
-    sigmaHash: hashSigmaIdentity(sigma),
+    sigmaHash,
     xi: input.current.xi,
     sigma,
     releasedAt: input.now,
@@ -268,7 +288,7 @@ export function assertSigmaFresh(input: {
 }
 
 export function fieldEventIdentity(event: FieldEvent): string {
-  return deterministicHash(stableSerialize({ kind: event.kind, payload: event.payload ?? null }));
+  return stableHash({ kind: event.kind, payload: event.payload ?? null });
 }
 
 function bindResidual(event: FieldEvent, xiHash: string) {
@@ -408,7 +428,7 @@ type PatternTransitionInput = {
 function successorRelease(input: PatternTransitionInput, xi: Record<string, unknown>): Release {
   return createFrozenRelease({
     xi,
-    sigma: { ...input.current.sigma },
+    carried: input.current,
     version: input.current.version + 1,
     now: input.now,
     maxXiKeys: input.maxXiKeys,
@@ -449,14 +469,11 @@ export function proposePatternChange(input: {
   catalogDigest?: string;
   informationBudget?: InformationBudget;
 }): ProposeResult {
-  const merged: Record<string, unknown> = { ...input.current.xi };
-  for (const [key, value] of Object.entries(input.delta)) {
-    if (value === undefined) {
-      delete merged[key];
-      continue;
-    }
-    merged[key] = value;
-  }
+  const merged = Object.fromEntries(
+    Object.entries({ ...input.current.xi, ...input.delta }).filter(
+      ([, value]) => value !== undefined
+    )
+  );
   const candidate = successorRelease(input, merged);
   if (xiRecordsEqual(candidate.xi, input.current.xi)) {
     throw new ArkOrderError(

@@ -109,10 +109,13 @@ export function projectManagedUpgradeSelfServiceHonesty(plan, options = {}) {
       ? options.hardWriteActiveByHost
       : {};
 
-  const customizedPaths = assets
-    .filter((asset) => asset?.state === 'customized' && typeof asset.path === 'string')
-    .map((asset) => asset.path)
-    .sort();
+  const customizedPaths = [
+    ...new Set(
+      assets
+        .filter((asset) => asset?.state === 'customized' && typeof asset.path === 'string')
+        .map((asset) => asset.path)
+    ),
+  ].sort();
   const conflictedPaths = assets
     .filter((asset) => asset?.state === 'conflicted' && typeof asset.path === 'string')
     .map((asset) => asset.path)

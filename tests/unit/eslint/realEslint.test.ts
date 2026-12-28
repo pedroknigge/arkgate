@@ -146,4 +146,64 @@ describe.skipIf(!deps)('real ESLint run (eslint + @typescript-eslint/parser)', (
     expect(update!.message).not.toContain('{{');
     expect(update!.message).toContain('Generic update()');
   });
+
+  it('forbidden globals: a dynamic key is one use of the path before it', async () => {
+    const root = project(
+      {
+        include: ['src'],
+        layers: [
+          { name: 'Env', patterns: ['src/env/**'], forbiddenGlobals: ['process.env', 'Date.now'] },
+          { name: 'Process', patterns: ['src/process/**'], forbiddenGlobals: ['process'] },
+        ],
+        rules: [],
+      },
+      {
+        'src/env/a.ts': [
+          'declare const k: string;',
+          'export const a = process.env[k];',
+          'export const b = (process.env as Record<string, string>)[k];',
+          'export const c = process.env![k].length;',
+          'export const d = (<any>process.env)[k].x.y;',
+          'export const e = (process.env as any).HOME;',
+          'export const f = globalThis.process.env[k];',
+          'export const g = (Date as any)[k]();',
+          'export const h = (globalThis as any)[k];',
+          'export const i = (process: any) => process.env[k];',
+          'export const { x } = (Date as any)[k];',
+        ].join('\n'),
+        'src/process/a.ts':
+          'declare const k: string;\nexport const a = (process as any)[k];\nexport const b = process.env[k];\n',
+      }
+    );
+    const rules = { plugins: { ark: plugin }, rules: { 'ark/no-forbidden-globals': 'error' } };
+    expect((await lint(root, rules, 'src/env/a.ts')).map((m) => m.line)).toEqual([2, 3, 4, 5, 6, 7]);
+    expect((await lint(root, rules, 'src/process/a.ts')).map((m) => m.line)).toEqual([2, 3]);
+  });
+
+  it('ArkRun: nested type arguments, no argument list, and a name with a dollar sign', async () => {
+    const root = project(
+      {
+        schemaVersion: '1.3',
+        include: ['src'],
+        layers: [{ name: 'App', patterns: ['src/**'] }],
+        rules: [],
+        arkRun: { mode: 'enforced', compositionRoots: ['src/main.ts'], managedLayers: ['App'] },
+      },
+      {
+        'src/main.ts': "import { createStrictArkKernel } from 'arkgate/runtime';\nexport const ark = createStrictArkKernel();\n",
+        'src/service.ts': 'export class Pay<T = unknown> { v?: T }\nexport class Pay$ {}\n',
+        'src/a.ts': [
+          "import { Pay, Pay$ } from './service';",
+          "export const accept = 'image/*';",
+          'export const a = new Pay<Map<string, Array<Array<string>>>>();',
+          'export const b = new Pay;',
+          'export const c = new Pay$();',
+          "export const d = 'new Pay()';",
+          '/** end */',
+        ].join('\n'),
+      }
+    );
+    const rules = { plugins: { ark: plugin }, rules: { 'ark/no-arkrun-direct-new': 'error' } };
+    expect((await lint(root, rules, 'src/a.ts')).map((m) => m.line)).toEqual([3, 4, 5]);
+  });
 });

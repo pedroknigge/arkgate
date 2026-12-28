@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { arkCommand } from '../ark-shared.mjs';
+import { ciRepositoryRoot, ciWorkflowFiles, projectDirInRepository } from './ci-workflow-files.mjs';
 import {
   enforcingArkRunText,
   reportGithubBranchProtection,
@@ -94,12 +95,13 @@ export function classifyArkCheckFlags(text) {
  *   hasStrictConfigOnly: boolean,
  *   failClosed: boolean,
  *   hasArchitectureJobName: boolean,
+ *   draftSkipWithoutRerun: string[],
  * }}
  */
 export function detectCiEnforcement(root) {
-  const wfDir = path.join(root, '.github', 'workflows');
+  const projectDir = projectDirInRepository(root);
   const out = {
-    hasWorkflowsDir: fs.existsSync(wfDir),
+    hasWorkflowsDir: fs.existsSync(path.join(ciRepositoryRoot(root), '.github', 'workflows')),
     workflowFiles: [],
     arkWorkflowFiles: [],
     hasArkCheckWorkflow: false,
@@ -108,15 +110,11 @@ export function detectCiEnforcement(root) {
     hasStrictConfigOnly: false,
     failClosed: false,
     hasArchitectureJobName: false,
+    draftSkipWithoutRerun: [],
   };
   if (out.hasWorkflowsDir) {
-    let files = [];
-    try {
-      files = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/i.test(f));
-    } catch {
-      files = [];
-    }
-    out.workflowFiles = files;
+    const workflows = ciWorkflowFiles(root);
+    out.workflowFiles = workflows.map(({ file }) => file);
 
     let checkArchScript = '';
     try {
@@ -128,18 +126,15 @@ export function detectCiEnforcement(root) {
     } catch {
       checkArchScript = '';
     }
-    for (const f of files) {
-      let text = '';
-      try {
-        text = fs.readFileSync(path.join(wfDir, f), 'utf8');
-      } catch {
-        continue;
-      }
-      const arkRunText = enforcingArkRunText(text, checkArchScript);
-      const mentionsArk = runsArkCheck(text, checkArchScript);
+    for (const { file: f, path: workflowPath, text } of workflows) {
+      const arkRunText = enforcingArkRunText(text, checkArchScript, projectDir);
+      const mentionsArk = runsArkCheck(text, checkArchScript, projectDir);
       if (mentionsArk) {
         out.hasArkCheckWorkflow = true;
-        out.arkWorkflowFiles.push(`.github/workflows/${f}`);
+        out.arkWorkflowFiles.push(workflowPath);
+        if (/\bpull_request\.draft\b/.test(text) && !/\bready_for_review\b/.test(text)) {
+          out.draftSkipWithoutRerun.push(workflowPath);
+        }
         const flags = classifyArkCheckFlags(arkRunText);
         if (flags.hasFailClosedFlag) {
           out.hasFailClosedFlag = true;
@@ -247,7 +242,7 @@ export function collectWeakestLinkGaps(root, opts = {}) {
     gaps.push({
       id: 'enforcement-ci-missing',
       severity: 'warn',
-      message: 'No .github/workflows directory — CI architecture gate cannot be required on merge',
+      message: 'No .github/workflows directory at the repository top — CI architecture gate cannot be required on merge',
       fix: arkCommand(root, 'ark-check', '--install-agent-gates'),
     });
   } else if (adopted && !isProducer && ci.hasWorkflowsDir && !ci.hasArkCheckWorkflow) {
@@ -266,6 +261,17 @@ export function collectWeakestLinkGaps(root, opts = {}) {
         ? 'Architecture CI uses --strict-config only (config coverage without gate-file presence). Prefer the fail-closed profile.'
         : 'Architecture CI job found but does not use the fail-closed profile (--strict-merge / --strict / --require-gates)',
       fix: 'ark-check --root . --config ark.config.json --strict-merge --baseline .ark-baseline.json',
+    });
+  }
+
+  if (ci.draftSkipWithoutRerun.length > 0) {
+    gaps.push({
+      id: 'enforcement-ci-draft-not-rechecked',
+      severity: 'warn',
+      message:
+        `${ci.draftSkipWithoutRerun.join(', ')} skips draft pull requests with a green status, and ` +
+        '"Ready for review" starts no new run: a violation in the draft can merge',
+      fix: `In ${ci.draftSkipWithoutRerun.join(', ')} set on.pull_request.types to [opened, synchronize, reopened, ready_for_review]`,
     });
   }
 

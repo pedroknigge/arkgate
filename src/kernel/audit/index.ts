@@ -1,2 +1,2 @@
 export * from './types';
-export { InMemoryAuditStore, createAuditTrail } from './AuditTrail';
+export { InMemoryAuditStore, auditTrailStore, createAuditTrail } from './AuditTrail';

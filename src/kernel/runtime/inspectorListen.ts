@@ -89,6 +89,15 @@ export type ListenArkRunInspectorOptions = {
   traceSinks?: ArkRunInspectorTraceSink[];
 };
 
+/**
+ * A stalled SSE reader is cut off past this backlog, else every trace it does not read
+ * stays in memory. EventSource reconnects and replays the ring buffer by Last-Event-ID.
+ */
+const MAX_SSE_BACKLOG_BYTES = 8 * 1024 * 1024;
+
+/** Idle or half-open sockets still alive this long after close() are destroyed. */
+const CLOSE_GRACE_MS = 250;
+
 type ActiveSseClient = {
   res: ServerResponse;
   drop: () => void;
@@ -120,6 +129,14 @@ function requestUrl(url: string | undefined): URL | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * A page that rebinds its own name to 127.0.0.1 reaches this port, but the browser
+ * still sends that name as Host. Clients that send no Host are not browsers.
+ */
+function isLoopbackRequest(host: string | undefined): boolean {
+  return host === undefined || isArkRunInspectorLoopbackHost(host.replace(/:\d+$/, ''));
 }
 
 function writeJson(
@@ -163,6 +180,11 @@ function safeSseWrite(
   }
   try {
     res.write(chunk);
+    if (res.writableLength > MAX_SSE_BACKLOG_BYTES) {
+      drop();
+      res.destroy();
+      return false;
+    }
     return true;
   } catch {
     drop();
@@ -265,12 +287,14 @@ export async function listenArkRunInspector(
   const consoleHtml = consoleEnabled ? renderArkRunInspectorConsoleHtml(consoleNonce) : '';
 
   let closed = false;
+  let closing: Promise<void> | undefined;
   let bound: ArkRunInspectorBind = options.bind;
   const snapshot = () => source.getInspectorSnapshot(bound);
 
   const detachTrace = attachTraceSubscription(source, options, (record: unknown) => {
     if (closed) return;
     const buffered = ringBuffer.push(record);
+    if (clients.size === 0) return;
     const frame = formatArkRunInspectorTraceSseEvent(buffered.event, buffered.id);
     for (const client of [...clients]) {
       safeSseWrite(client.res, frame, client.drop);
@@ -278,6 +302,10 @@ export async function listenArkRunInspector(
   });
 
   const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
+    if (!isLoopbackRequest(req.headers.host)) {
+      writeJson(res, 403, { error: 'host is not loopback' });
+      return;
+    }
     if (req.method !== 'GET') {
       writeJson(res, 405, { error: 'method not allowed' }, { allow: 'GET' });
       return;
@@ -453,6 +481,7 @@ export async function listenArkRunInspector(
     outboxUrl: arkRunInspectorUrl(bound.host, bound.port, ARK_RUN_INSPECTOR_OUTBOX_PATH),
     workflowsUrl: arkRunInspectorUrl(bound.host, bound.port, ARK_RUN_INSPECTOR_WORKFLOWS_PATH),
     close() {
+      if (closing) return closing;
       closed = true;
       detachTrace();
       for (const client of [...clients]) {
@@ -466,12 +495,15 @@ export async function listenArkRunInspector(
         }
       }
       clients.clear();
-      return new Promise<void>((resolve, reject) => {
+      closing = new Promise<void>((resolve, reject) => {
+        const cutoff = setTimeout(() => server.closeAllConnections?.(), CLOSE_GRACE_MS);
         server.close((error) => {
+          clearTimeout(cutoff);
           if (error) reject(error);
           else resolve();
         });
       });
+      return closing;
     },
   };
   if (consoleEnabled) {

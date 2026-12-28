@@ -55,7 +55,7 @@ Doctor `arkRun` residual is a finding-id count (`ARKRUN_*`), never a compass sco
 
 The CLI is a **sensor**, never the whole job. Claiming done without the exploratory bar for this skill is **incomplete**.
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;
@@ -130,6 +130,9 @@ the same files or weaken the gate.
      layer names get built-in ones); a custom deny-rule layer without prefixes is audited as
      `layer.observedFlowUnresolvable` (explicit `'hard'` throws `ArkKernelConfigError`). Enforced declarations accept a literal or a same-file
      `define(..)` creator as the call name.
+   - Call `await kernel.dispose()` at shutdown (`ArkModule.forRoot(options)` does it for Nest). It waits
+     for running work, at most `disposeTimeoutMs` (default 5000): set it below the grace time of the
+     host. Do not await it inside a handler or a step.
 6. **Delete the hand-rolled version** once call sites are moved — the point is
    less code, not a second parallel system. Deleting code is a destructive move:
    confirm with the user before removing the old implementation, and never delete
@@ -154,9 +157,8 @@ the same files or weaken the gate.
 - Skills never enforce; never weaken `ark.config.json` to skip `ARKRUN_*`.
 - Never a process-wide kernel singleton. Never shipped cloud broker SDKs.
 - Never claim in-memory stores are production-durable.
-- Plain-language reporting: one sentence per concept ("outbox = events are
-  saved in the same transaction as your data, then published — so you never
-  publish something that didn't commit").
+- Plain-language reporting: one sentence per concept ("event buffer = events wait in
+  memory until their handlers ran; it is not a transactional outbox").
 
 ## Related onboarding
 

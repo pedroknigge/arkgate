@@ -61,6 +61,8 @@ function readString(source: string, index: number): ModuleSpecifier | undefined 
     if (current === quote) {
       return { value, offset: start, excerpt: source.slice(start, index + 1) };
     }
+    // A stray quote (`/["']/`, `<p>Don't</p>`) does not open a string that hides later imports.
+    if (current === '\n' || current === '\r') return undefined;
     if (current === '\\' && index + 1 < source.length) {
       value += source[index + 1];
       index += 1;
@@ -310,6 +312,20 @@ export function moduleFactsFor(
   return { edges, capabilityUses };
 }
 
+const EMITTED_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx', '.ts'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+};
+
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+/** What an extensionless specifier can name; TypeScript sources come first. */
+const IMPLICIT_SUFFIXES = [
+  ...SOURCE_EXTENSIONS,
+  ...SOURCE_EXTENSIONS.map((extension) => `/index${extension}`),
+];
+
 function resolveSpecifier(
   from: string,
   specifier: string,
@@ -323,7 +339,11 @@ function resolveSpecifier(
     else segments.push(segment);
   }
   const base = segments.join('/');
-  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.mts`, `${base}.cts`, `${base}/index.ts`, `${base}/index.tsx`]) {
+  // A specifier names the emitted file; TypeScript looks for its source first.
+  const extension = /\.[cm]?jsx?$/.exec(base)?.[0] ?? '';
+  const stem = base.slice(0, base.length - extension.length);
+  const sources = (EMITTED_SOURCES[extension] ?? []).map((source) => `${stem}${source}`);
+  for (const candidate of [...sources, base, ...IMPLICIT_SUFFIXES.map((suffix) => base + suffix)]) {
     const found = files.get(candidate);
     if (found) return found;
   }

@@ -12,6 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { createNearestFileLookup, fileStamp, isFile } from './fileLookup';
 import { parseJsonc } from './jsonc';
 
 type TsconfigAlias = {
@@ -26,49 +27,20 @@ type TsconfigAlias = {
   targets: string[];
 };
 
-export type TsconfigAliasSet = { baseUrl: string; aliases: TsconfigAlias[] };
+export type TsconfigAliasSet = {
+  baseUrl: string;
+  aliases: TsconfigAlias[];
+  /** True when a specifier no pattern matches is looked up below `baseUrl`, like TypeScript. */
+  baseUrlLookup?: boolean;
+};
 
-type ChainStamp = { file: string; stamp: string };
+type ChainStamp = { file: string; stamp: string | null };
 type ParsedEntry = { chain: ChainStamp[]; result: TsconfigAliasSet };
 
-const nearestCache = new Map<string, string | null>();
+const nearestTsconfig = createNearestFileLookup('tsconfig.json');
 const parsedCache = new Map<string, ParsedEntry>();
 /** Keep the parsed-chain cache small in a long-lived editor process. */
 const PARSED_CACHE_CAP = 64;
-
-function fileStamp(file: string): string {
-  try {
-    const stat = fs.statSync(file);
-    return `${stat.mtimeMs}:${stat.size}`;
-  } catch {
-    return 'missing';
-  }
-}
-
-function isFile(file: string): boolean {
-  try {
-    return fs.statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/** Nearest `tsconfig.json` at or above `startDir` (memoized per directory). */
-function findNearestTsconfig(startDir: string): string | null {
-  const dir = path.resolve(startDir);
-  const cached = nearestCache.get(dir);
-  if (cached !== undefined && (cached === null || isFile(cached))) return cached;
-  const candidate = path.join(dir, 'tsconfig.json');
-  let found: string | null;
-  if (isFile(candidate)) {
-    found = candidate;
-  } else {
-    const parent = path.dirname(dir);
-    found = parent === dir ? null : findNearestTsconfig(parent);
-  }
-  nearestCache.set(dir, found);
-  return found;
-}
 
 function resolvePackageExtends(fromDir: string, spec: string): string | null {
   let dir = fromDir;
@@ -120,12 +92,10 @@ function substituteConfigDir(value: string, configDir: string): string {
 function loadChain(
   file: string,
   rootConfigDir: string,
-  depth: number,
-  seen: Set<string>,
+  ancestors: readonly string[],
   chain: ChainStamp[]
 ): Effective {
-  if (depth > 8 || seen.has(file)) return {};
-  seen.add(file);
+  if (ancestors.length > 8 || ancestors.includes(file)) return {};
   chain.push({ file, stamp: fileStamp(file) });
   let json: Record<string, unknown>;
   try {
@@ -151,7 +121,7 @@ function loadChain(
       }
       continue;
     }
-    const parent = loadChain(parentFile, rootConfigDir, depth + 1, seen, chain);
+    const parent = loadChain(parentFile, rootConfigDir, [...ancestors, file], chain);
     if (parent.baseUrl !== undefined) effective.baseUrl = parent.baseUrl;
     if (parent.paths !== undefined) {
       effective.paths = parent.paths;
@@ -177,6 +147,7 @@ function loadChain(
 function buildAliasSet(effective: Effective, rootConfigDir: string): TsconfigAliasSet {
   const baseUrl = effective.baseUrl ?? effective.pathsBase ?? rootConfigDir;
   const aliases: TsconfigAlias[] = [];
+  let baseUrlLookup = effective.baseUrl !== undefined;
   for (const [pattern, rawTargets] of Object.entries(effective.paths ?? {})) {
     if (!Array.isArray(rawTargets) || rawTargets.length === 0) continue;
     const targets = rawTargets
@@ -187,14 +158,17 @@ function buildAliasSet(effective: Effective, rootConfigDir: string): TsconfigAli
     const wildcard = star >= 0;
     const from = wildcard ? pattern.slice(0, star) : pattern;
     const suffix = wildcard ? pattern.slice(star + 1) : '';
-    if (wildcard && !from && !suffix) continue; // catch-all `*` stays CI truth
+    if (wildcard && !from && !suffix) {
+      baseUrlLookup = false; // catch-all `*` stays CI truth, and it hides `baseUrl`
+      continue;
+    }
     aliases.push({ from, to: targets[0]!.replace(/\*$/, ''), suffix, wildcard, targets });
   }
   // TypeScript: exact patterns first, then the longest matching prefix.
   aliases.sort(
     (a, b) => Number(a.wildcard) - Number(b.wildcard) || b.from.length - a.from.length
   );
-  return { baseUrl, aliases };
+  return { baseUrl, aliases, ...(baseUrlLookup ? { baseUrlLookup } : {}) };
 }
 
 /** Parsed aliases for one tsconfig file (cached; invalidated by mtime/size of its chain). */
@@ -205,7 +179,7 @@ function aliasesForTsconfig(tsconfigPath: string): TsconfigAliasSet {
   }
   const chain: ChainStamp[] = [];
   const rootConfigDir = path.dirname(tsconfigPath);
-  const effective = loadChain(tsconfigPath, rootConfigDir, 0, new Set(), chain);
+  const effective = loadChain(tsconfigPath, rootConfigDir, [], chain);
   const result = buildAliasSet(effective, rootConfigDir);
   if (!parsedCache.has(tsconfigPath) && parsedCache.size >= PARSED_CACHE_CAP) {
     const oldest = parsedCache.keys().next().value;
@@ -220,36 +194,85 @@ function aliasesForTsconfig(tsconfigPath: string): TsconfigAliasSet {
  * at or above `startDir`.
  */
 export function readTsconfigPathAliases(startDir: string): TsconfigAliasSet {
-  const configPath = findNearestTsconfig(startDir);
+  const configPath = nearestTsconfig(path.resolve(startDir));
   if (!configPath) return { baseUrl: path.resolve(startDir), aliases: [] };
   return aliasesForTsconfig(configPath);
 }
 
-/** Probe on-disk TS/JS candidates for a resolved base path (no package resolution). */
-function existingSourceFile(base: string): string | null {
-  const candidates = [
-    base,
-    `${base}.ts`,
-    `${base}.tsx`,
-    `${base}.mts`,
-    `${base}.cts`,
-    `${base}.js`,
-    `${base}.jsx`,
-    path.join(base, 'index.ts'),
-    path.join(base, 'index.tsx'),
-    path.join(base, 'index.js'),
-  ];
-  for (const candidate of candidates) {
-    if (isFile(candidate)) return candidate;
+/**
+ * Names TypeScript tries for one path, in its two passes: TypeScript and declaration files,
+ * then JavaScript. A written `.js` names the source it is compiled from (`./db.js` → `db.ts`).
+ */
+const TYPESCRIPT_PASS = {
+  '': ['.ts', '.tsx', '.d.ts'],
+  '.js': ['.ts', '.tsx', '.d.ts'],
+  '.jsx': ['.tsx', '.ts', '.d.ts'],
+  '.mjs': ['.mts', '.d.mts'],
+  '.cjs': ['.cts', '.d.cts'],
+} as const;
+const JAVASCRIPT_PASS = {
+  '': ['.js', '.jsx'],
+  '.js': ['.js', '.jsx'],
+  '.jsx': ['.jsx', '.js'],
+  '.mjs': ['.mjs'],
+  '.cjs': ['.cjs'],
+} as const;
+/** ark-check's own candidates for a relative import TypeScript does not resolve. */
+const RELATIVE_FALLBACK = ['', '.mts', '.cts', '.mjs', '.cjs', '/index.mts', '/index.cts'];
+
+type ModulePath = { base: string; directoryOnly: boolean };
+
+function modulePath(fromDir: string, specifier: string): ModulePath {
+  return {
+    base: path.resolve(fromDir, specifier),
+    // `.`, `..` and a trailing slash name a directory, never a sibling file.
+    directoryOnly: /(?:^|[\\/])\.{0,2}$/.test(specifier),
+  };
+}
+
+function* resolutionCandidates(targets: readonly ModulePath[]): Generator<string> {
+  for (const pass of [TYPESCRIPT_PASS, JAVASCRIPT_PASS]) {
+    for (const { base, directoryOnly } of targets) {
+      if (!directoryOnly) {
+        const extension = path.extname(base);
+        if (/^\.[cm]?tsx?$/.test(extension)) yield base;
+        if (extension !== '' && extension in pass) {
+          const stem = base.slice(0, -extension.length);
+          for (const next of pass[extension as keyof typeof pass]) yield `${stem}${next}`;
+        }
+        for (const next of pass['']) yield `${base}${next}`;
+      }
+      for (const next of pass['']) yield path.join(base, `index${next}`);
+    }
   }
-  return null;
+}
+
+const isSource = (file: string) => /\.[cm]?[tj]sx?$/.test(file) && !file.endsWith('.d.ts');
+
+/**
+ * First on-disk source file, or null. A declaration is not the module that runs, so the search
+ * goes on to the JavaScript it describes (`leg.d.ts` → `leg.js`). Alone it is external.
+ */
+function firstSourceFile(candidates: Iterable<string>): string | null {
+  let declaration: string | null = null;
+  for (const candidate of candidates) {
+    if (!isFile(candidate)) continue;
+    if (!/\.d\.[cm]?ts$/.test(candidate)) return isSource(candidate) ? candidate : null;
+    declaration ??= candidate;
+  }
+  return declaration && isSource(declaration) ? declaration : null;
 }
 
 /** Resolve relative import specifier to an absolute path candidate (TS-oriented). */
 export function resolveRelativeImport(fromFile: string, specifier: string): string | null {
   if (!specifier.startsWith('.')) return null;
-  const base = path.resolve(path.dirname(fromFile), specifier);
-  return existingSourceFile(base);
+  const target = modulePath(path.dirname(fromFile), specifier);
+  return firstSourceFile(
+    (function* () {
+      yield* resolutionCandidates([target]);
+      for (const suffix of RELATIVE_FALLBACK) yield `${target.base}${suffix}`;
+    })()
+  );
 }
 
 function matchAlias(alias: TsconfigAlias, specifier: string): string | null {
@@ -273,22 +296,16 @@ export function resolveImportSpecifier(
   if (specifier.startsWith('.')) return resolveRelativeImport(fromFile, specifier);
 
   const startDir = fromFile ? path.dirname(path.resolve(fromFile)) : (projectRoot ?? '.');
-  const { baseUrl, aliases } = readTsconfigPathAliases(startDir);
+  const { baseUrl, aliases, baseUrlLookup } = readTsconfigPathAliases(startDir);
   for (const alias of aliases) {
     const captured = matchAlias(alias, specifier);
     if (captured === null) continue;
-    for (const target of alias.targets) {
-      const mapped = alias.wildcard ? target.split('*').join(captured) : target;
-      const hit = existingSourceFile(path.resolve(baseUrl, mapped));
-      if (hit) return hit;
-    }
-    return null; // longest matching pattern wins, like TypeScript
+    const targets = alias.targets.map((target) =>
+      modulePath(baseUrl, alias.wildcard ? target.split('*').join(captured) : target)
+    );
+    return firstSourceFile(resolutionCandidates(targets)); // the longest match wins, like TypeScript
   }
-  return null;
-}
-
-/** Test hook: drop memoized tsconfig lookups. */
-export function clearTsconfigAliasCache(): void {
-  nearestCache.clear();
-  parsedCache.clear();
+  return baseUrlLookup
+    ? firstSourceFile(resolutionCandidates([modulePath(baseUrl, specifier)]))
+    : null;
 }

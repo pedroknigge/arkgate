@@ -6,6 +6,8 @@
  * Pure constants — no git, no LLM, no invented residual.
  */
 
+import { compareSemverCore } from './upgrade-package-decision.mjs';
+
 export const UPGRADE_WHATS_NEW_SCHEMA_VERSION = '1.0';
 
 /**
@@ -19,6 +21,7 @@ export const UPGRADE_WHATS_NEW_SCHEMA_VERSION = '1.0';
  *   title: string,
  *   items: Array<{
  *     id: string,
+ *     since: string,
  *     title: string,
  *     try: string,
  *     inspect: string,
@@ -34,7 +37,26 @@ export function buildUpgradeWhatsNewSuggestions() {
     title: 'Suggested improvements — try or inspect after this package',
     items: [
       {
+        id: 'optional-mcp',
+        since: '4.10.3',
+        title: 'The MCP server is optional',
+        try: 'npx arkgate-check --install-agent-gates --with-mcp',
+        inspect: 'The ark entry in .mcp.json, .cursor/mcp.json or .codex/config.toml',
+        why:
+          'Each agent session starts its own MCP process. The write hook, the CLI and CI do not need it. New installs leave it out; a registration that is there stays, and starts with node directly.',
+      },
+      {
+        id: 'turn-end-check',
+        since: '4.10.3',
+        title: 'Turn-end check for shell writes',
+        try: 'npx arkgate upgrade (a preview), then the apply command that it prints',
+        inspect: 'npx arkgate-check --doctor --all: the turn-end line per host. In Codex, open /hooks and trust each new or changed hook',
+        why:
+          'A heredoc or sed -i does not pass the write hook. The turn-end hook compares the work tree with the start of the session and gives the agent the first new violation. It is not a write boundary; required CI stays the gate.',
+      },
+      {
         id: 'five-door-autonomy',
+        since: '4.6.1',
         title: 'Five doors (invoke = write or map)',
         try: '/ark-adopt · /ark-place · /ark-autopilot · /ark-explore · /ark-upgrade · /ark-runtime · /ark-order',
         inspect: 'Skill bodies + doctor next action (first-class doors only)',
@@ -43,6 +65,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'team-parliament',
+        since: '4.6.1',
         title: 'Team parliament (law vs feature)',
         try: 'npx arkgate-check --changed --base origin/dev',
         inspect: 'doctor.stewardNudge · ark status --vs · optional stewards[] (GitHub handle or email)',
@@ -51,6 +74,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'plain-language-doctor',
+        since: '4.6.0',
         title: 'Doctor in plain language',
         try: 'npx arkgate-check --doctor',
         inspect: 'Status light + leftover design work (not a score)',
@@ -59,6 +83,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'shared-agent-homes',
+        since: '4.6.0',
         title: 'Shared agent skills (home)',
         try: 'npx arkgate-check --install-agent-gates --skills-only --agent-homes --force',
         inspect: 'doctor.agentHomeGaps (Claude/Grok ~/.*/skills and Antigravity ~/.gemini/config/skills when those catalogs exist)',
@@ -67,6 +92,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'codex-hard-write',
+        since: '4.6.4',
         title: 'Codex complete local apply_patch block',
         try: 'npx arkgate-check --install-agent-gates --tools codex --force',
         inspect:
@@ -76,6 +102,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'deep-module-coach',
+        since: '4.5.5',
         title: 'Deep-module coach (hot paths + deepening)',
         try: 'npx arkgate-check --doctor',
         inspect:
@@ -85,6 +112,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'improvement-compass',
+        since: '4.5.5',
         title: 'Improvement compass (residual lenses)',
         try: 'npx arkgate-check --doctor',
         inspect: 'doctor.improvementCompass or HTML data-advisory="improvementCompass"',
@@ -93,6 +121,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'session-status-honesty',
+        since: '4.5.5',
         title: 'Session recipe + status honesty',
         try: 'npx arkgate status --json',
         inspect: 'status.improvementCompass.mode (full | subset | unavailable)',
@@ -101,14 +130,16 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'two-axis-done',
+        since: '4.5.5',
         title: 'Two-axis done (Enforce green ≠ feature done)',
-        try: 'Read docs/agent-guide.md “Two-axis done” and your ticket/spec',
+        try: 'Read node_modules/arkgate/docs/agent-guide.md “Two-axis done” and your ticket/spec',
         inspect: 'Architecture residual (doctor/compass) vs feature residual (your acceptance)',
         why:
           'Gate green only clears architecture residual. Feature/ticket acceptance stays outside the package — no package LLM verdict for “done.”',
       },
       {
         id: 'upgrade-self-service',
+        since: '4.5.5',
         title: 'Upgrade self-service honesty',
         try: 'npx arkgate upgrade --json',
         inspect: 'selfService (write-path labels + customized preserve)',
@@ -117,6 +148,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'registry-aware-upgrade',
+        since: '4.5.6',
         title: 'Registry-aware package upgrade (FX field truth)',
         try: 'npx arkgate upgrade --apply',
         inspect:
@@ -126,6 +158,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'skill-drift-refresh',
+        since: '4.5.6',
         title: 'Skill content drift + opt-in refresh',
         try: 'npx arkgate upgrade --json',
         inspect: 'skillDrift (+ --refresh-skills for customized skill rewrite consent)',
@@ -134,6 +167,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'mcp-multi-project',
+        since: '4.5.6',
         title: 'Multi-project MCP process honesty',
         try: 'ark_identity with project.expectedRoot; read processPackage on every tool',
         inspect: 'processPackage.processPackageMismatch / processStale + nextAction',
@@ -142,6 +176,7 @@ export function buildUpgradeWhatsNewSuggestions() {
       },
       {
         id: 'process-version-recovery',
+        since: '4.6.4',
         title: 'Stale MCP / global CLI recovery',
         try: 'npx arkgate upgrade --json',
         inspect:
@@ -154,13 +189,17 @@ export function buildUpgradeWhatsNewSuggestions() {
 }
 
 /**
- * Human lines for upgrade preview/apply stdout.
+ * Human lines for upgrade preview/apply stdout: the items that are new after `since`, or `all`.
  * @param {ReturnType<typeof buildUpgradeWhatsNewSuggestions>} [whatsNew]
+ * @param {{ since?: string|null, all?: boolean }} [options]
  * @returns {string[]}
  */
-export function formatUpgradeWhatsNewSuggestions(whatsNew) {
+export function formatUpgradeWhatsNewSuggestions(whatsNew, { since, all = true } = {}) {
   const payload = whatsNew && typeof whatsNew === 'object' ? whatsNew : buildUpgradeWhatsNewSuggestions();
-  const items = Array.isArray(payload.items) ? payload.items : [];
+  const known = Array.isArray(payload.items) ? payload.items : [];
+  const items = all ? known : known.filter((item) => since && item?.since && compareSemverCore(since, item.since) < 0);
+  const rest = known.length - items.length;
+  const more = rest > 0 ? [`  ${rest} older suggestion(s): add --verbose or --json.`] : [];
   if (items.length === 0) return [];
   const lines = [
     payload.title || 'Suggested improvements — try or inspect after this package',
@@ -181,5 +220,5 @@ export function formatUpgradeWhatsNewSuggestions(whatsNew) {
       lines.push(`      why: ${item.why.trim()}`);
     }
   }
-  return lines;
+  return [...lines, ...more];
 }

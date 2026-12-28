@@ -89,6 +89,23 @@ export interface WorkflowEngine {
   ): Promise<WorkflowSnapshot<P> | undefined>;
   get<P extends SagaContext = SagaContext>(id: string, tx?: unknown): Promise<WorkflowSnapshot<P> | undefined>;
   list(workflowName?: string): Promise<WorkflowSnapshot[]>;
+  /**
+   * End retry delays and start no more steps. This call does not wait; `kernel.dispose()`
+   * does. A step that is running finishes and is saved. The run then rejects with
+   * `WorkflowDisposedError` and its snapshot stays `running`, so `resume()` on a new
+   * engine with the same store continues it. `start()` now saves the first snapshot and
+   * then rejects in the same way. A step that fails its last attempt is compensated.
+   */
+  dispose(): void;
+}
+
+export interface InMemoryWorkflowStoreOptions {
+  /**
+   * Maximum snapshots retained. When exceeded, the workflows that finished first
+   * (`completed` / `failed`) are evicted; unfinished workflows are never evicted.
+   * Default: unbounded. Kernels built by `createArkKernel` pass `maxHistorySize`.
+   */
+  maxRecords?: number;
 }
 
 export interface CreateWorkflowEngineOptions {

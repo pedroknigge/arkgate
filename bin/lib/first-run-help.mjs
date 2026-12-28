@@ -26,11 +26,17 @@ export function upgradeUsage() {
   return `arkgate upgrade (alias ark upgrade) — preview vs apply.
 
   arkgate upgrade            preview managed updates (no writes)
-  arkgate upgrade --apply    apply the previewed bytes (needs --plan-digest when applying managed files)
+  arkgate upgrade --apply    update the package, then the managed files
+                             (with --no-install: only the previewed bytes; needs --plan-digest)
 
-Customized files stay unless you pass --accept-conflicts or --refresh-skills.
+Files that you changed stay, and so does your own hook launcher. --accept-path <file> replaces one with the current template;
+--refresh-skills does it for every changed skill. --accept-conflicts covers only files listed as conflicted or missing.
 A gitignored missing file (absent-local) is recreated without that flag.
-Exit: 0 applied and green; 3 applied but red; 2 blocked (consent); 1 error.
+Exit: 0 applied and green, or nothing to do; 3 applied but red; 1 error;
+2 a deleted file waits for consent, the others are written;
+4 package updated, but a file with your edits has a new template: run the printed Next command;
+5 the files are up to date, but a hook command of the project fails.
+--verbose lists each current file and each older suggestion.
 Scripts comparing against 1 must switch to non-zero.
 Then: arkgate-check --doctor
 
@@ -44,10 +50,10 @@ When the agent writes a bad import, the write doesn’t land. Same check fails t
 ${NORTH_STAR_ONE_LINE}
 
 Usage:
-  arkgate start   [--root <project>] [--tools <host>] [--require-write-hook <host>] [--install] [--apply] [--json]
+  arkgate start   [--root <project>] [--tools <host>] [--require-write-hook <host>] [--with-mcp] [--install] [--apply] [--json]
   arkgate init    [--root <project>] [--preset hexagonal|layered|feature-sliced|monorepo|ui-surface|vertical-slice|ddd-bounded-contexts|clean-architecture|onion-architecture]
-              [--archetype <playbook-id>] [--tools <list>] [--require-write-hook <host>] [--yes] [--force] [--no-strict]
-  arkgate upgrade [--root <project>] [--tools <list>] [--apply] [--plan-digest <sha256>] [--accept-conflicts] [--refresh-skills] [--json] [--no-install] [--no-strict]
+              [--archetype <playbook-id>] [--tools <list>] [--require-write-hook <host>] [--with-mcp] [--yes] [--force] [--no-strict]
+  arkgate upgrade [--root <project>] [--tools <list>] [--apply] [--plan-digest <sha256>] [--accept-conflicts] [--accept-path <file[,file]>] [--refresh-skills] [--json] [--verbose] [--no-install] [--no-strict]
   arkgate preflight --changes <change-set.json> [--change-map <map.json>] [--root <project>] [--config ark.config.json] [--manifest <manifest.json>] [--tsconfig <tsconfig.json>] [--json]
   arkgate status  [--root <project>] [--config ark.config.json] [--json] [--vs <git-ref>]
               [--expected-root <abs>] [--expected-project-id sha256:…] [--tools <host>]
@@ -58,9 +64,9 @@ Commands:
   start     New here? Analyze and preview the complete setup. Read-only unless --apply.
   init      Configure Ark project enforcement with explicit prompts.
   upgrade   Preview identity-proven Ark-managed asset updates. With package install,
-            --apply bumps toward registry latest when behind (not only when CLI ≠ pin)
-            and recomputes the preview; a second explicit --apply --no-install applies
-            those exact bytes and verifies them. --refresh-skills opts in to rewrite
+            --apply bumps toward registry latest when behind (not only when CLI ≠ pin),
+            writes the managed files, and verifies them. --apply --no-install writes
+            the exact bytes of a preview (--plan-digest). --refresh-skills opts in to rewrite
             customized managed skills to package templates (never silent default).
             (alias: ark update)
   preflight Validate one atomic create/update/delete set without writing project files.
@@ -80,15 +86,18 @@ Options:
   --no-strict  Skip the final strict ark-check run.
   --install    Pin and install arkgate as a project devDependency (default for start).
   --no-install Skip adding/installing arkgate as a project devDependency (start/upgrade).
-  --apply       Apply a start plan; for upgrade, update/repreview or apply managed bytes.
+  --apply       Apply a start plan; for upgrade, update the package and the managed files.
   --accept-conflicts
                 Allow upgrade to recreate a deleted managed asset that is not gitignored, or replace a recorded conflict.
-                A missing gitignored file (absent-local, for example per-machine .mcp.json) is recreated without this flag.
+                A missing gitignored file (absent-local, for example per-machine .claude/settings.json) is recreated without this flag.
+  --accept-path <file[,file]>
+                Let upgrade replace the named generated files, also when you changed them (their edits are lost).
+                In a host hook file it renews only the Ark hooks. An AGENTS.md of the project itself is refused.
   --plan-digest Digest emitted by an upgrade preview; required to apply managed bytes.
                 upgrade --apply exits 0 when applied and the architecture check is green, 3 when applied but red,
-                2 when blocked for consent, and 1 on error. Scripts comparing against 1 must switch to non-zero.
+                2 when a file waits for consent, 4 when only the package is updated, and 1 on error. Scripts comparing against 1 must switch to non-zero.
   --json        Emit the start/upgrade/status/agents-md preview as deterministic machine-readable JSON.
-  --write       For agents-md: merge the version-matched projection into AGENTS.md.
+  --write       For agents-md: merge the version-matched projection into AGENTS.md and point CLAUDE.md at it.
   --check       For agents-md: exit 1 when projection stamp drifts from package version.
   --stdout      For agents-md: print the projection block only (no file write).
   --expected-root / --expected-project-id
@@ -104,7 +113,9 @@ Options:
                Preview or apply removal of that compact host integration; re-add it with --tools <host>.
   --require-write-hook <host>
                Require and verify a hard local write hook for Claude, Grok, Antigravity, Cursor, or Codex.
-               Codex covers complete local apply_patch only; OpenCode is advisory-write plus hard CI merge.
+               Codex covers complete local apply_patch only; OpenCode has no write hook: the CLI check and CI.
+  --with-mcp   Also register the optional Ark MCP server for the selected host (start/init). Off by default:
+               it is advisory, and it stays resident in every agent session. The write hook and CI need none.
 
 Interactive mode (TTY, no --yes): asks what application shape you are building and maps it to a preset.
 Non-interactive (no TTY): uses the same defaults as --yes — never calls readline on a null interface.
@@ -218,7 +229,7 @@ export function checkUsageAll() {
     '           with your own runner. Not a score; never part of a check. --write saves .ark/invariant-probe.json: a fresh survived or',
     '           not-reached row refuses promotion. Your files are never changed. Exit 0 caught / 1 survived or not reached / 2 could not run.',
     '       ark-check --recommend [--json] [--write-plan]  application-shape plan; --write-plan emits ark-adoption-plan.json',
-    '       ark-check --list-policy-packs            enthusiast packs (hexagonal, layered, feature-sliced, monorepo, ui-surface, vertical-slice, ddd-bounded-contexts)',
+    '       ark-check --list-policy-packs            list the enthusiast packs with their ids (enthusiast-hexagonal, enthusiast-layered, …)',
     '       ark-check --apply-policy-pack <id> [--force]  write ark.config.json from templates/policy-packs/ (uses preset factory)',
     '       ark-check --suggest-include [--json]   propose include roots (TS packages / workspaces)',
     '       ark-check --adopt-contract [--write]   expand include + layer patterns from ungoverned dirs (never bare lib→Presentation)',
@@ -230,7 +241,7 @@ export function checkUsageAll() {
     '           Best-effort open in browser (local TTY). No-op if open fails. --no-open / ARK_NO_OPEN_REPORT=1 to skip; --open forces open.',
     '       ark-check --init [--preset hexagonal|layered|feature-sliced|monorepo|ui-surface|vertical-slice|ddd-bounded-contexts|vite-vercel-spa|clean-architecture|onion-architecture] [--force] [--follow-config-root]',
     '       --follow-config-root  On writes (init/install-agent-gates/migrate --write/…), adopt walked-up monorepo config root (default: keep explicit --root)',
-    '       ark-check --install-agent-gates [--tools claude,cursor,codex,grok,antigravity] [--require-write-hook <host>] [--skills-only] [--codex-home] [--claude-home] [--grok-home] [--antigravity-home] [--agent-homes] [--force]',
+    '       ark-check --install-agent-gates [--tools claude,cursor,codex,grok,antigravity] [--require-write-hook <host>] [--with-mcp] [--skills-only] [--codex-home] [--claude-home] [--grok-home] [--antigravity-home] [--agent-homes] [--force]',
     '       ark-check --update-baseline [file] --force --contract-session --author <steward>',
     '           freeze current violations (default .ark-baseline.json). --contract-session is required;',
     '           --force when freeze-refuse fires; --author when stewards[] is set.',
@@ -301,19 +312,20 @@ export function checkUsageAll() {
     'hosted/specialized/direct-write paths and OpenCode remain CI-backed. Merge blocking requires',
     'repository policy to make the shared CI status required.',
     '',
-    '--require-gates implies --strict-config and fails when the Ark contract in AGENTS.md,',
-    'the project-rooted Ark server in .mcp.json, or fail-closed CI is missing/invalid.',
+    '--require-gates implies --strict-config and fails when the Ark contract in AGENTS.md',
+    'or fail-closed CI is missing/invalid, or a registered Ark MCP server serves another project.',
     'Included but unclassified source files therefore stay red instead of false-green.',
     'If gates are required and there is no short decision note yet, it points at docs/adr/',
     '(or docs/decisions/) — a hint, not a fail. Off without --require-gates.',
     '',
-    '--install-agent-gates writes AGENTS.md, .mcp.json, and the CI workflow for every',
-    'project, plus tool-specific templates. Known tools: claude, cursor, codex, grok, antigravity',
+    '--install-agent-gates writes AGENTS.md and the CI workflow for every project, plus',
+    'tool-specific templates. --with-mcp also registers the optional, advisory Ark MCP server',
+    'for the selected tools; without it, a registration that is there stays and none is added. Known tools: claude, cursor, codex, grok, antigravity',
     '(Claude/Grok/Antigravity/Cursor hard-write hooks when covered; Codex hard local apply_patch;',
     'shared CI check for all) and',
     'windsurf, cline, copilot, kiro, roo, continue, gemini',
     '(instruction-tier rule files derived from the same contract).',
-    'It also installs the /ark-* skills shipped in templates/skills/ into each',
+    'It also installs the /ark-* skills shipped in templates/agent-skills/ into each',
     'detected tool\'s command location (.agents/skills/ canonical catalog;',
     '.claude/skills/ and .grok/skills/ adapters; .windsurf/workflows/,',
     '.clinerules/workflows/, .github/prompts/).',

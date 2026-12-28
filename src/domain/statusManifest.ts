@@ -91,7 +91,10 @@ export type StatusActivationSlice = {
 export type StatusLastCheckSlice = {
   at: string | null;
   verdict: StatusCheckVerdict;
+  /** Findings that fail the check. */
   activeViolations: number | null;
+  /** Findings that the check reports and does not fail on. Absent when there are none. */
+  nonBlockingDebt?: number;
   frozenResidual: number | null;
 };
 
@@ -218,6 +221,7 @@ export type StatusManifestFacts = {
   lastCheckAt?: string | null;
   lastCheckVerdict?: StatusCheckVerdict;
   activeViolations?: number | null;
+  nonBlockingDebt?: number | null;
   frozenResidual?: number | null;
   arkRulesLoaded?: boolean;
   rulesInventoried?: number | null;
@@ -471,7 +475,7 @@ export function resolveStatusNextAction(
   if (lastCheck.verdict === 'fail' || (lastCheck.activeViolations ?? 0) > 0) {
     return {
       id: 'fix-active-violations',
-      summary: `Clear ${lastCheck.activeViolations ?? 'active'} blocking architecture finding(s), then re-run ark-check --report to refresh the last-check snapshot (a plain check or --doctor does not update .ark/reports/latest.json).`,
+      summary: `Clear ${lastCheck.activeViolations || 'the'} blocking architecture finding(s), then re-run ark-check --report to refresh the last-check snapshot (a plain check or --doctor does not update .ark/reports/latest.json).`,
     };
   }
   if (lastCheck.verdict === 'incomplete') {
@@ -579,6 +583,7 @@ export function buildStatusManifest(facts: StatusManifestFacts): StatusManifest 
         ? facts.lastCheckVerdict
         : null,
     activeViolations: numberOrNull(facts.activeViolations),
+    ...(numberOrNull(facts.nonBlockingDebt) ? { nonBlockingDebt: facts.nonBlockingDebt as number } : {}),
     frozenResidual: numberOrNull(facts.frozenResidual),
   };
 
@@ -883,6 +888,7 @@ export const ARK_STATUS_MANIFEST_SCHEMA = {
         at: { anyOf: [{ type: 'string', minLength: 1 }, { type: 'null' }] },
         verdict: { anyOf: [{ enum: ['pass', 'fail', 'incomplete'] }, { type: 'null' }] },
         activeViolations: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }] },
+        nonBlockingDebt: { type: 'integer', minimum: 1 },
         frozenResidual: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }] },
       },
     },

@@ -73,6 +73,7 @@ export {
 } from './weakest-link.mjs';
 
 export {
+  staleRunnerFix,
   staleRunnerGateFiles,
   warnLockfileConflict,
   runMigrateCommands,

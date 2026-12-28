@@ -320,10 +320,12 @@ export function evaluateArkOrderEditorSensors(input: {
   /** Optional injected TypeScript compiler API for AST-backed fact extraction. */
   ts?: TsAstLike | null;
   sourceFile?: TsAstSourceFile | null;
+  /** Import facts of the parser. Without them, the text of the source is scanned. */
+  dependencies?: readonly ResolvedDependencyFact[];
 }): ArkOrderSensorFinding[] {
   if (!input.arkOrder) return [];
   const astOpts = input.ts ? { ts: input.ts, ...(input.sourceFile ? { sourceFile: input.sourceFile } : {}) } : {};
-  const planeCalls = extractArkOrderPlaneCallsFromSource(input.file, input.source);
+  const planeCalls = extractArkOrderPlaneCallsFromSource(input.file, input.source, astOpts);
   const receivers = { planeRoots: input.arkOrder.planeRoots ?? [], ...astOpts };
   const genericUpdates = extractArkOrderGenericUpdatesFromSource(
     input.file,
@@ -349,11 +351,13 @@ export function evaluateArkOrderEditorSensors(input: {
     genericUpdates,
     planeRootHits: [],
     xiFieldWrites: extractArkOrderXiFieldWritesFromSource(input.file, input.source, xiKeys, astOpts),
-    ingestWritesXi: extractArkOrderIngestWritesXiFromSource(input.file, input.source),
+    ingestWritesXi: extractArkOrderIngestWritesXiFromSource(input.file, input.source, astOpts),
     releaseKeyCounts: extractArkOrderReleaseKeyCountsFromSource(input.file, input.source, receivers),
     xiTtlKeys: extractArkOrderXiTtlKeysFromSource(input.file, input.source, receivers),
     budgetLeaks: extractArkOrderBudgetLeaksFromSource(input.file, input.source, astOpts),
-    dependencies: extractArkOrderModuleImportsFromSource(input.file, input.source),
+    dependencies:
+      input.dependencies ??
+      extractArkOrderModuleImportsFromSource(input.file, input.source, astOpts),
     layerForFile: () => input.fromLayer,
     ...(input.classification ? { classification: input.classification } : {}),
   }).findings.filter(

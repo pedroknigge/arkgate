@@ -52,7 +52,7 @@ not every historical file:
 
 <!-- BEGIN GENERATED: release-truth (npm run generate:release-truth) -->
 ```text
-current release (tree): 4.10.2 — package.json + CHANGELOG head
+current release (tree): 4.10.3 — package.json + CHANGELOG head
 last published (npm `latest`): 4.10.2 — confirm with `npm view arkgate@4.10.2 version`; does not close `K01`
 ```
 <!-- END GENERATED: release-truth -->
@@ -196,6 +196,8 @@ or `dist/` except `ark-mcp` loading the built library. Shared CLI logic lives in
 | `src/domain/persistenceWriteHint.ts` | `bin/lib/persistence-write-hint.mjs` | (same `cli-pure` scripts); receiver-bound persistence write evidence shared by ArkRules + ArkOrder |
 | `src/domain/arkOrderFacts.ts` | `bin/lib/ark-order-facts.mjs` | (same `cli-pure` scripts); ADR 0029 |
 | `src/domain/arkOrderSensors.ts` | `bin/lib/ark-order-sensors.mjs` | (same `cli-pure` scripts); ADR 0029 |
+| `src/domain/sourceText.ts` | `bin/lib/source-text.mjs` | (same `cli-pure` scripts); tells comments, strings, JSX text and regex literals apart from code |
+| `src/domain/testTitles.ts` | `bin/lib/test-titles.mjs` | (same `cli-pure` scripts); titles of the tests that a file declares and does not disable |
 | `src/domain/classSourceScan.ts` | `bin/lib/class-source-scan.mjs` | (same `cli-pure` scripts); ArkRules class-shape scanner |
 | `src/domain/stableHash.ts` | kernel-consumed (no `bin/lib` generate) | FNV-1a + stable serialize for ArkOrder invariants; the CLI gets it inside `analysis-engine.mjs` |
 | `src/domain/arkOrderError.ts` | kernel-consumed (no `bin/lib` generate) | ArkOrder domain error for `arkgate/order` |

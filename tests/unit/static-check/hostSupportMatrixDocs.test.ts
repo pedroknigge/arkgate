@@ -95,7 +95,7 @@ describe('canonical public host support matrix', () => {
     });
     expect(HOST_SUPPORT_MATRIX.cursor.nativeFailClosed).toBe('required');
     expect(HOST_SUPPORT_MATRIX.opencode.nativeFailClosed).toBe('none');
-    expect(HOST_SUPPORT_MATRIX.claude.nativeFailClosed).toBe('unsupported');
+    expect(HOST_SUPPORT_MATRIX.claude.nativeFailClosed).toBe('optional');
     expect(getHostSupportProfile(' CODEX ')).toBe(HOST_SUPPORT_MATRIX.codex);
     expect(getHostSupportProfile('antigravity')).toBe(HOST_SUPPORT_MATRIX.antigravity);
     expect(getHostSupportProfile('unknown')).toBeNull();
@@ -129,7 +129,7 @@ describe('canonical public host support matrix', () => {
     expect(rendered).toMatch(/OpenAI Codex.*\*\*Hard\*\*/);
     expect(rendered).toMatch(/OpenCode.*Advisory \/ best-effort/);
     expect(rendered).toMatch(/Write-gate order:.*pre-hook first/i);
-    expect(rendered).toMatch(/MCP prepare is fallback/i);
+    expect(rendered).toMatch(/The CLI check is the fallback/i);
   });
 
   it('doctorWritePathHonestyMessage covers host × hardWrite combinations', () => {

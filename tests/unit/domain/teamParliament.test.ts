@@ -28,6 +28,11 @@ describe('team parliament — law vs feature', () => {
     expect(mixed.productPaths).toEqual(['src/app.ts']);
   });
 
+  it('counts every source extension that the gate governs as product', () => {
+    const files = ['a.cjs', 'a.cts', 'a.js', 'a.jsx', 'a.mjs', 'a.mts', 'a.ts', 'a.tsx'];
+    expect(classifyChangeSet([...files, 'a.d.ts', 'a.json', 'a.css']).productPaths).toEqual(files);
+  });
+
   it('denies mixed law+product even in a contract session', () => {
     const verdict = evaluateTeamGate({
       changeSet: classifyChangeSet(['ark.config.json', 'src/app.ts']),
@@ -114,9 +119,9 @@ describe('team parliament — law vs feature', () => {
   });
 
   it('proposes stewards from CODEOWNERS or git authors and asks — never invents', () => {
-    expect(parseCodeownersHandles('# none\n* @pedroknigge @Amarilla-David\n')).toEqual([
+    expect(parseCodeownersHandles('# none\n* @pedroknigge @Second-Steward\n')).toEqual([
       'pedroknigge',
-      'amarilla-david',
+      'second-steward',
     ]);
     const nudge = suggestStewards({
       existingStewards: [],
@@ -144,21 +149,21 @@ describe('team parliament — law vs feature', () => {
     const ownersAhead = suggestStewards({
       existingStewards: ['pedroknigge'],
       gitAuthors: ['pedroknigge'],
-      codeowners: ['pedroknigge', 'Amarilla-David'],
+      codeowners: ['pedroknigge', 'Second-Steward'],
     });
     expect(ownersAhead.drift).toBe(true);
-    expect(ownersAhead.missingFromList).toEqual(['amarilla-david']);
+    expect(ownersAhead.missingFromList).toEqual(['second-steward']);
     expect(ownersAhead.ask).toMatch(/CODEOWNERS is ahead/);
     expect(
       suggestStewards({
-        existingStewards: ['pedroknigge', 'amarilla-david'],
-        gitAuthors: ['pedroknigge', 'amarilla-david'],
-        codeowners: ['pedroknigge', 'Amarilla-David'],
+        existingStewards: ['pedroknigge', 'second-steward'],
+        gitAuthors: ['pedroknigge', 'second-steward'],
+        codeowners: ['pedroknigge', 'Second-Steward'],
       }).drift
     ).toBe(false);
     const namesOnly = suggestStewards({
       existingStewards: [],
-      gitAuthors: ['Pedro Knigge', 'David Amarilla'],
+      gitAuthors: ['Pedro Knigge', 'Second Steward'],
     });
     expect(namesOnly.needsStewards).toBe(true);
     expect(namesOnly.proposed).toEqual([]);

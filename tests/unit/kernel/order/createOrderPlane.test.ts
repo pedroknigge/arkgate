@@ -7,6 +7,7 @@ import {
   createOrderPlane,
   hashOf,
   hashReleasePayload,
+  sigmaHashOf,
   type Projector,
 } from '../../../../src/kernel/order';
 import { createMemoryReleaseStore } from '../../../../src/kernel/order/releaseStore';
@@ -555,13 +556,41 @@ describe('createOrderPlane (Haken slaving)', () => {
     expect(() => make({ ...wire, releasedAt: 9e15 })).toThrow(/releasedAt/);
     expect(() => source.restore({ ...wire, releasedAt: 9e15 })).toThrow(/releasedAt/);
     // σ.releasedAt is hashed, but a recomputed hash is not a signature: bounded too.
-    const futureSigma = createOrderPlane({ projector: billingProjector, clocks: { now: () => 50 } })
+    const futureSigma = createOrderPlane({ projector: billingProjector, clocks: { now: () => 9e15 } })
       .release({ plan: 'free', cycle: 'monthly', tenancy: 'single' }, { releasedAt: 9e15 });
-    expect(() => make(JSON.parse(JSON.stringify(futureSigma)))).toThrow(/σ\.releasedAt/);
+    const forged = { ...JSON.parse(JSON.stringify(futureSigma)), releasedAt: 50 };
+    expect(() => make(forged)).toThrow(/σ\.releasedAt/);
     // The untampered copy loads and goes stale on schedule.
     const loaded = make(wire);
     now = 100_000;
     expect(loaded.ingest({ kind: 'InvoicePosted' }).kind).toBe('hold');
+  });
+
+  it('STORE-004: release() and refreshSigma() refuse a σ.releasedAt that load() would refuse', () => {
+    const store = createMemoryReleaseStore();
+    let now = 1_000;
+    const boot = () =>
+      createOrderPlane({
+        projector: billingProjector,
+        store,
+        sigmaMaxAgeMs: 10,
+        clocks: { now: () => now },
+      });
+    const xi = { plan: 'free', cycle: 'monthly', tenancy: 'single' };
+    const p = boot();
+    expect(() => p.release(xi, { releasedAt: 5_000 })).toThrow(/σ\.releasedAt 5000 is after/);
+    expect(store.load()).toBeNull();
+    const frozen = p.release(xi, { releasedAt: 1_000 });
+    expect(() => p.refreshSigma({ releasedAt: 9e15 })).toThrow(ArkOrderError);
+    expect(p.current()).toBe(frozen);
+    expect(store.load()).toBe(frozen);
+    now = 1_005;
+    expect(boot().current()?.hash).toBe(frozen.hash);
+    now = 1_500;
+    expect(p.ingest({ kind: 'InvoicePosted' })).toMatchObject({
+      kind: 'hold',
+      reasonCode: 'stale-sigma',
+    });
   });
 
   it('STORE-001: ReleaseStore.load() output is validated; tampering fails closed at construction', () => {
@@ -850,5 +879,55 @@ describe('createOrderPlane (Haken slaving)', () => {
     });
     expect(proposal.nextXi.plan).toBe('pro');
     expect(proposal.blastRadius).toContain('SeatAdded');
+  });
+
+  it('XI-OWN-001: a JSON `__proto__` key stays data and never empties or reparents ξ', () => {
+    const make = () =>
+      createOrderPlane({
+        projector: (r) => ({ allowedKinds: Object.keys(r.xi), invalidated: [] }),
+        clocks: { now: () => 1 },
+      });
+    const frozen = make().release(JSON.parse('{"__proto__":null,"plan":"free"}'));
+    expect(Object.keys(frozen.xi)).toEqual(['__proto__', 'plan']);
+    expect(Object.getPrototypeOf(frozen.xi)).toBe(Object.prototype);
+    expect(make().restore(JSON.parse(JSON.stringify(frozen))).hash).toBe(frozen.hash);
+
+    const p = make();
+    p.release({ plan: 'free' });
+    const proposal = p.proposeRelease(JSON.parse('{"__proto__":"x"}'));
+    expect(proposal.blastRadius).toEqual(['__proto__']);
+    expect(() => p.proposeRelease(JSON.parse('{"__proto__":{"plan":"pro"}}'))).toThrow(
+      /not a slow primitive/
+    );
+  });
+
+  it('XI-OWN-002: additionalProperties false rejects ξ keys named like Object.prototype members', () => {
+    for (const key of ['constructor', 'toString', 'hasOwnProperty']) {
+      expect(() =>
+        plane().release({ plan: 'free', cycle: 'monthly', tenancy: 'single', [key]: 'x' })
+      ).toThrow(/is not in xiSchema\.properties/);
+    }
+  });
+
+  it('EVENT-ID-001: events that differ only in a Date have different eventIds', () => {
+    const p = plane();
+    p.release({ plan: 'free', cycle: 'monthly', tenancy: 'single' });
+    const idOf = (at: unknown) => p.ingest({ kind: 'InvoicePosted', payload: { at } }).eventId;
+    const day = new Date('2026-01-01T00:00:00.000Z');
+    expect(idOf(day)).not.toBe(idOf(new Date('2026-01-02T00:00:00.000Z')));
+    // The same event keeps its identity after it travels as JSON.
+    expect(idOf(day)).toBe(idOf(day.toISOString()));
+  });
+
+  it('SIGMA-002: apply() carries σ over by reference with hashes a reader can recompute', () => {
+    const p = plane();
+    const first = p.release(
+      { plan: 'free', cycle: 'monthly', tenancy: 'single' },
+      { zeta: 1, alpha: 2 }
+    );
+    const next = p.apply(p.proposeRelease({ plan: 'pro' }));
+    expect(next.sigma).toBe(first.sigma);
+    expect(next.sigmaHash).toBe(sigmaHashOf({ alpha: 2, zeta: 1 }));
+    expect(next.hash).toBe(hashOf(next.xi, { alpha: 2, zeta: 1 }));
   });
 });

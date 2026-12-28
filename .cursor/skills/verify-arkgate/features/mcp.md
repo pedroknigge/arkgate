@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-- The host starts `npx arkgate-mcp`.
+- Only after `--with-mcp`: the host starts `node node_modules/arkgate/bin/ark-mcp.mjs`.
 - The agent calls `ark_identity`, then `ark_manifest` or `ark_prepare_write`. This proof calls `initialize` and `validate_code`.
 
 ## Driving it with verify.mjs

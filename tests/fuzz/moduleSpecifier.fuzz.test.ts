@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import ts from 'typescript';
 import { createModuleResolutionHost, resolveImport } from '../../bin/lib/ts-resolve.mjs';
 import { runFuzz } from '../helpers/fuzz';
@@ -24,12 +24,12 @@ describe('module specifier fuzzing', () => {
 
   afterAll(() => fs.rmSync(parent, { recursive: true, force: true }));
 
-  it('never resolves a generated relative specifier outside the project root', () => {
+  it('never resolves a generated relative specifier outside the project root', async () => {
     const segments = fc.array(fc.constantFrom('.', '..', 'inside', 'missing'), {
       minLength: 1,
       maxLength: 8,
     });
-    runFuzz(
+    await runFuzz(
       'module-specifier',
       fc.property(segments, (parts) => {
         const specifier = `./${parts.join('/')}`;

@@ -19,14 +19,10 @@ import {
   resolveStewardHandle,
   suggestStewards,
 } from './team-parliament.mjs';
-import {
-  TEAM_BASE_CANDIDATES,
-  discoverTeamBaseRef,
-  gitShowText,
-  listChangedPaths,
-  runGit,
-  safeGitRef,
-} from './git-change-scope.mjs';
+import { baseHasNoLaw, gitShowText, listChangedPaths, runGit, safeGitRef } from './git-change-scope.mjs';
+import { changedResolutionInputs } from './resolution-inputs.mjs';
+import { isLeftOfFrozenCycle, violationFiles } from './violations.mjs';
+import { TEAM_BASE_CANDIDATES, ciDiffIsBlind, discoverTeamBaseRef } from './team-base-ref.mjs';
 
 // prettier-ignore
 export { discoverTeamBaseRef, safeGitRef };
@@ -117,11 +113,12 @@ export function applyPersonaDefaults(args) {
   return next;
 }
 
-export function bindTeamBaseRefs(args, root) {
+export function bindTeamBaseRefs(args, root, env = process.env) {
   const next = applyPersonaDefaults(args);
   const teamBase = discoverTeamBaseRef(
     root,
-    next.base || next.against || next.policyBaseRef || next.baseRef
+    next.base || next.against || next.policyBaseRef || next.baseRef,
+    env
   );
   if (teamBase) {
     if (!next.against && (next.changed || next.contractDiff || next.persona)) {
@@ -134,6 +131,20 @@ export function bindTeamBaseRefs(args, root) {
       next.policyBaseFromTeam = true;
     }
     if (!next.baseRef && next.failOnNewSmells) next.baseRef = teamBase;
+    if (next.changed && ciDiffIsBlind(root, teamBase, env)) {
+      next.changed = false;
+      next.local = false;
+      const notice = `Note: HEAD is already in ${teamBase}, so the changed files of this CI run are unknown. Checking the whole tree. Pass --base <commit before the push> to check only the change.`;
+      return { args: next, teamBase, notice };
+    }
+    // An unchanged file can import another layer now, and it is not in the changed scope.
+    const moved = next.changed ? changedResolutionInputs(root, next.against, next.tsconfig) : [];
+    if (moved.length > 0) {
+      next.changed = false;
+      next.local = false;
+      const notice = `Note: ${moved.slice(0, 3).join(', ')}${moved.length > 3 ? '…' : ''} changed and can move the imports of unchanged files. Checking the whole tree.`;
+      return { args: next, teamBase, notice };
+    }
   }
   return { args: next, teamBase };
 }
@@ -197,20 +208,25 @@ export function runTeamPreflight({ root, args, config, policyDelta, teamBase }) 
     : { ok: false, paths: [], error: 'No git base ref resolved.' };
   const changedPaths = listed.ok ? listed.paths : [];
   const changeSet = classifyChangeSet(changedPaths);
-  const baseBaselineRaw = againstRef
-    ? readJsonMaybe(gitShowText(root, againstRef, '.ark-baseline.json'))
-    : null;
+  // Adoption: the base has no law that a mixed change could weaken.
+  const adoption = listed.ok && changeSet.hasLaw && baseHasNoLaw(root, againstRef, [...changeSet.lawPaths, args.config]);
   const localBaselinePath = path.join(root, args.baseline || '.ark-baseline.json');
   const localBaselineRaw = fs.existsSync(localBaselinePath)
     ? readJsonMaybe(fs.readFileSync(localBaselinePath, 'utf8'))
     : null;
+  // The baseline of the first adoption freezes debt from before the contract, so it is the base.
+  const baseBaseline = adoption
+    ? localBaselineRaw
+    : againstRef
+      ? readJsonMaybe(gitShowText(root, againstRef, '.ark-baseline.json'))
+      : null;
   const baselineDelta = classifyBaselineKeyDelta(
-    baselineKeysFromDocument(baseBaselineRaw),
+    baselineKeysFromDocument(baseBaseline),
     baselineKeysFromDocument(localBaselineRaw)
   );
   const policyKind = mapPolicyClassToKind(policyDelta?.classification ?? null);
   const verdict = evaluateTeamGate({
-    changeSet,
+    changeSet: adoption ? { ...changeSet, mixed: false, hasLaw: false } : changeSet,
     contractSession: contractSessionFrom(args),
     policyKind,
     baselineGrowCount: baselineDelta.grow.length,
@@ -251,7 +267,7 @@ export function runTeamPreflight({ root, args, config, policyDelta, teamBase }) 
       changedPaths,
     };
   }
-  return { halt: null, teamParliament, changedPaths };
+  return { halt: null, teamParliament, changedPaths, baseBaseline };
 }
 
 /** `--changed` / `--persona touch|contributor|agent` without a resolvable merge base. */
@@ -307,16 +323,15 @@ export function applyAgainstRatchet({
   occurrenceKeys,
   rules,
   layers,
+  baseBaseline = readJsonMaybe(gitShowText(root, againstRef, '.ark-baseline.json')),
 }) {
-  const baseRaw = readJsonMaybe(gitShowText(root, againstRef, '.ark-baseline.json'));
-  const baseKeys = new Set(baselineKeysFromDocument(baseRaw));
-  const judged = baseRaw ? applyAdvisorySiblingRatchet(violations, occurrenceKeys, baseKeys, { rules, layers }) : violations;
+  const baseKeys = new Set(baselineKeysFromDocument(baseBaseline));
+  const judged = baseBaseline ? applyAdvisorySiblingRatchet(violations, occurrenceKeys, baseKeys, { rules, layers }) : violations;
   const vsBaseActive = judged.filter((_, index) => !baseKeys.has(occurrenceKeys[index]));
   const changedSet = new Set(changedPaths ?? []);
-  // A CROSS_PARENT_VIA_SHARED path belongs to the change when any file on it changed.
-  const touched = (v) => [v.file, ...(Array.isArray(v.via) ? v.via : []), ...(v.reasonId === 'CROSS_PARENT_VIA_SHARED' ? [v.target] : [])];
+  const isOwned = (v) => violationFiles(v).some((f) => changedSet.has(String(f || '').replace(/\\/g, '/')));
   const activeViolations = changed
-    ? vsBaseActive.filter((v) => touched(v).some((f) => changedSet.has(String(f || '').replace(/\\/g, '/'))))
+    ? vsBaseActive.filter((v) => isOwned(v) && !isLeftOfFrozenCycle(v, baseKeys))
     : vsBaseActive;
   return {
     activeViolations,

@@ -24,6 +24,7 @@ export function isTypeOnlyModuleReference(ts, node) {
     const clause = node.importClause;
     if (!clause) return false; // side-effect import — runtime edge
     if (clause.isTypeOnly) return true; // `import type …`
+    if (clause.name) return false; // default binding of a value
     const named = clause.namedBindings;
     if (named && ts.isNamedImports(named) && named.elements.length > 0) {
       return named.elements.every((element) => element.isTypeOnly);
@@ -177,34 +178,24 @@ export function valueExportNames(ts, sourceFile) {
  * Literals, identifiers, pure object/array/as/parenthesized trees are pure.
  */
 export function expressionMayHaveSideEffects(ts, expr) {
-  if (!expr) return false;
-  if (
-    ts.isCallExpression(expr) ||
-    ts.isNewExpression(expr) ||
-    ts.isAwaitExpression(expr) ||
-    ts.isTaggedTemplateExpression(expr) ||
-    ts.isYieldExpression?.(expr)
-  ) {
-    return true;
-  }
-  // Walk children; short-circuit on first impure.
-  let impure = false;
-  const visit = (node) => {
-    if (impure) return;
+  // An explicit stack: a generated file can hold thousands of nested `a + b + …` nodes.
+  const pending = expr ? [expr] : [];
+  while (pending.length > 0) {
+    const node = pending.pop();
     if (
       ts.isCallExpression(node) ||
       ts.isNewExpression(node) ||
       ts.isAwaitExpression(node) ||
       ts.isTaggedTemplateExpression(node) ||
-      (typeof ts.isYieldExpression === 'function' && ts.isYieldExpression(node))
+      ts.isYieldExpression?.(node)
     ) {
-      impure = true;
-      return;
+      return true;
     }
-    ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(expr, visit);
-  return impure;
+    ts.forEachChild(node, (child) => {
+      pending.push(child);
+    });
+  }
+  return false;
 }
 
 /**
@@ -282,8 +273,8 @@ export function typeOnlyExportNames(ts, sourceFile) {
     for (const el of clause.elements) {
       // `export type { X }` or `export { type X }` — type-only re-exports.
       if (stmt.isTypeOnly || el.isTypeOnly) {
-        const local = el.propertyName && 'text' in el.propertyName ? el.propertyName.text : el.name?.text;
-        if (local) names.add(local);
+        // `export { type X as Y }` exports the name Y.
+        if (el.name && 'text' in el.name) names.add(el.name.text);
       }
     }
   }
@@ -291,6 +282,22 @@ export function typeOnlyExportNames(ts, sourceFile) {
   const values = valueExportNames(ts, sourceFile);
   for (const v of values) names.delete(v);
   return [...names];
+}
+
+/** Exported names that a declaration file gives in `export { Row }` to an interface or a type of its own. */
+export function exportedLocalTypes(ts, sourceFile) {
+  const types = new Set();
+  const values = new Set();
+  for (const statement of sourceFile.statements) {
+    const isType = ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement);
+    const names = ts.isVariableStatement(statement) ? statement.declarationList.declarations : [statement];
+    for (const { name } of names) if (name?.text) (isType ? types : values).add(name.text);
+  }
+  return sourceFile.statements
+    .filter((statement) => ts.isExportDeclaration(statement) && !statement.moduleSpecifier)
+    .flatMap((statement) => statement.exportClause?.elements ?? [])
+    .filter(({ propertyName, name }) => types.has((propertyName ?? name).text) && !values.has((propertyName ?? name).text))
+    .map(({ name }) => name.text);
 }
 
 /**
@@ -408,10 +415,20 @@ export function publishHasSource(ts, node) {
     objectHasProperty(ts, thirdArg, 'source')
   );
 }
+/** The callee of `import('m')`, `import.defer('m')` and `import.source('m')`. */
+export function isDynamicImportCallee(ts, callee) {
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
+  return (
+    ts.isMetaProperty?.(callee) === true &&
+    callee.keywordToken === ts.SyntaxKind.ImportKeyword &&
+    (callee.name.text === 'defer' || callee.name.text === 'source')
+  );
+}
+
 export function moduleSpecifierFromCall(ts, node) {
   if (!ts.isCallExpression(node)) return undefined;
 
-  if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+  if (isDynamicImportCallee(ts, node.expression)) {
     const first = node.arguments[0];
     const value = stringLiteralText(ts, first);
     return value ? { value, kind: 'dynamic-import' } : undefined;

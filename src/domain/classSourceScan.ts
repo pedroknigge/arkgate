@@ -9,6 +9,8 @@
  * No filesystem, no TypeScript compiler (Domain stays zero-dependency).
  */
 
+import { blankText, commentEnd, skipRegexLiteral, stringEnd } from './sourceText';
+
 const MEMBER_MODIFIERS = new Set([
   'public',
   'private',
@@ -23,95 +25,17 @@ const MEMBER_MODIFIERS = new Set([
   'set',
 ]);
 
-/** Characters after which a `/` starts a regular-expression literal, not a division. */
-const REGEX_PRECEDING_CHARS = new Set([
-  '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '+', '-', '*', '%', '<', '>', '~', '^',
-]);
-
-/** Keywords after which a `/` starts a regular-expression literal. */
-const REGEX_PRECEDING_KEYWORDS = new Set([
-  'return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw',
-  'instanceof', 'yield', 'await',
-]);
-
-/**
- * True when the `/` at `index` sits where an expression starts (so it opens a
- * regex literal). Looks back to the previous significant character; identifiers,
- * numbers, `)` and `]` mean division.
- */
-function slashStartsRegex(src: string, index: number): boolean {
-  let j = index - 1;
-  while (j >= 0 && /\s/.test(src[j]!)) j -= 1;
-  if (j < 0) return true;
-  const prev = src[j]!;
-  if (/[A-Za-z0-9_$]/.test(prev)) {
-    let k = j;
-    while (k >= 0 && /[A-Za-z0-9_$]/.test(src[k]!)) k -= 1;
-    return REGEX_PRECEDING_KEYWORDS.has(src.slice(k + 1, j + 1));
-  }
-  // `*/` ends a comment; what came before it is not examined (treated as division, rare).
-  if (prev === '/' && src[j - 1] === '*') return false;
-  return REGEX_PRECEDING_CHARS.has(prev);
-}
-
-/**
- * Index after the regex literal starting at `index` (`/…/flags`), or `index` when
- * none starts there. Character classes (`[/]`) and escapes are honoured; a line
- * break before the closing `/` means it was not a regex after all.
- */
-function skipRegexLiteral(src: string, index: number): number {
-  if (!slashStartsRegex(src, index)) return index;
-  let j = index + 1;
-  let inClass = false;
-  while (j < src.length) {
-    const ch = src[j];
-    if (ch === '\n' || ch === '\r') return index;
-    if (ch === '\\') {
-      j += 2;
-      continue;
-    }
-    if (inClass) {
-      if (ch === ']') inClass = false;
-    } else if (ch === '[') {
-      inClass = true;
-    } else if (ch === '/') {
-      j += 1;
-      while (j < src.length && /[A-Za-z]/.test(src[j]!)) j += 1;
-      return j;
-    }
-    j += 1;
-  }
-  return index;
-}
-
 /**
  * Index after a string / comment / regex literal starting at `index`, or `index`
  * when none starts there.
  */
 function skipStringOrComment(src: string, index: number): number {
-  const ch = src[index];
-  if (ch === '/' && src[index + 1] === '/') {
-    const nl = src.indexOf('\n', index);
-    return nl === -1 ? src.length : nl;
+  if (src[index] === '/') {
+    const end = commentEnd(src, index);
+    return end === index ? skipRegexLiteral(src, index) : end === -1 ? src.length : end;
   }
-  if (ch === '/' && src[index + 1] === '*') {
-    const end = src.indexOf('*/', index + 2);
-    return end === -1 ? src.length : end + 2;
-  }
-  if (ch === '/') return skipRegexLiteral(src, index);
-  if (ch === "'" || ch === '"' || ch === '`') {
-    let j = index + 1;
-    while (j < src.length) {
-      if (src[j] === '\\') {
-        j += 2;
-        continue;
-      }
-      if (src[j] === ch) return j + 1;
-      j += 1;
-    }
-    return src.length;
-  }
-  return index;
+  const end = stringEnd(src, index);
+  return end === -1 ? src.length : end;
 }
 
 function skipWsAndComments(src: string, index: number): number {
@@ -167,10 +91,13 @@ function skipBalanced(
 }
 
 export type ScannedClassMember = {
+  /** A private name keeps its `#` and has the `private` modifier. */
   name: string;
   modifiers: string[];
   kind: 'method' | 'field';
   body: string;
+  /** Text between the parentheses of a method. */
+  parameters?: string;
 };
 
 export function scanClassMembers(body: string): {
@@ -205,11 +132,14 @@ export function scanClassMembers(body: string): {
       i = afterBlock;
       continue;
     }
-    const nameTok = readIdent(body, cursor);
+    const isPrivateName = body[cursor] === '#';
+    const nameTok = readIdent(body, isPrivateName ? cursor + 1 : cursor);
     if (!nameTok) {
       i += 1;
       continue;
     }
+    const name = isPrivateName ? `#${nameTok.ident}` : nameTok.ident;
+    if (isPrivateName) modifiers.push('private');
     cursor = skipWsAndComments(body, nameTok.end);
     if (body[cursor] === '<') {
       const afterGeneric = skipBalanced(body, cursor, '<', '>');
@@ -225,6 +155,7 @@ export function scanClassMembers(body: string): {
         truncatedAt = body.length;
         break;
       }
+      const parameters = body.slice(cursor + 1, afterParen - 1);
       cursor = skipWsAndComments(body, afterParen);
       if (body[cursor] === ':') {
         cursor += 1;
@@ -244,10 +175,11 @@ export function scanClassMembers(body: string): {
           break;
         }
         members.push({
-          name: nameTok.ident,
+          name,
           modifiers,
           kind: 'method',
           body: body.slice(cursor + 1, afterBrace - 1),
+          parameters,
         });
         i = afterBrace;
         continue;
@@ -288,7 +220,7 @@ export function scanClassMembers(body: string): {
       truncatedAt = body.length;
     }
     members.push({
-      name: nameTok.ident,
+      name,
       modifiers,
       kind: 'field',
       body: '',
@@ -382,18 +314,19 @@ export function findClassDeclarations(
 /** Same length as `content`; string and comment characters become spaces (newlines kept). */
 export function maskStringsAndComments(content: string): string {
   let out = '';
+  let copied = 0;
   let i = 0;
   while (i < content.length) {
     const next = skipStringOrComment(content, i);
     if (next !== i) {
-      out += content.slice(i, next).replace(/[^\n]/g, ' ');
+      out += content.slice(copied, i) + blankText(content.slice(i, next));
+      copied = next;
       i = next;
       continue;
     }
-    out += content[i];
     i += 1;
   }
-  return out;
+  return out + content.slice(copied);
 }
 
 /** A non-class declaration whose body can hold `Name.member` members. */

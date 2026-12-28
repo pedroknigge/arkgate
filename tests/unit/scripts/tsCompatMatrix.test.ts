@@ -17,9 +17,9 @@ import {
 
 describe('Z02 packed TypeScript compatibility harness', () => {
   it('preserves the positional local invocation and accepts an explicit CI matrix cell', () => {
-    expect(parseArguments(['7.0.2'])).toMatchObject({
+    expect(parseArguments(['7.1.2'])).toMatchObject({
       packageManager: 'npm',
-      typescriptVersions: ['7.0.2'],
+      typescriptVersions: ['7.1.2'],
     });
     expect(
       parseArguments([
@@ -28,7 +28,7 @@ describe('Z02 packed TypeScript compatibility harness', () => {
         '--manager-version',
         '4.17.1',
         '--typescript',
-        '5.9.3,6.0.3,7.0.2',
+        '5.9.3,6.0.3,7.1.2',
         '--tarball',
         '/tmp/arkgate.tgz',
         '--out',
@@ -37,7 +37,7 @@ describe('Z02 packed TypeScript compatibility harness', () => {
     ).toMatchObject({
       packageManager: 'yarn',
       managerVersion: '4.17.1',
-      typescriptVersions: ['5.9.3', '6.0.3', '7.0.2'],
+      typescriptVersions: ['5.9.3', '6.0.3', '7.1.2'],
       tarball: '/tmp/arkgate.tgz',
       out: '/tmp/report.json',
     });
@@ -87,7 +87,7 @@ describe('Z02 packed TypeScript compatibility harness', () => {
       version: '6.0.3',
       debugLine: '[ark-check] TypeScript 6.0.3 via project',
     });
-    expect(expectedTypeScriptHost('7.0.2')).toEqual({
+    expect(expectedTypeScriptHost('7.1.2')).toEqual({
       source: 'arkgate-fallback',
       version: '6.0.3',
       debugLine: '[ark-check] TypeScript 6.0.3 via arkgate-fallback (fallback)',
@@ -176,7 +176,7 @@ describe('Z02 packed TypeScript compatibility harness', () => {
       prepareConsumerProject({
         root: consumer,
         candidateTarball: candidate,
-        typescriptVersion: '7.0.2',
+        typescriptVersion: '7.1.2',
         packageManager: 'yarn',
         managerVersion: '4.17.1',
       });

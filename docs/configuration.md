@@ -97,7 +97,8 @@ Top-level fields:
   by `include` nor listed here emits `CONFIG_WORKSPACE_OUT_OF_INCLUDE`; silence would let
   coverage of the included files read as coverage of the repo.
 - **`coverage`** (optional) — invariant-coverage scan controls: `testGlobs` (globs that decide
-  which files count as tests, replacing the built-in `*.test.*` / `tests/` name heuristic),
+  which files count as tests, in the glob dialect of `layers[].patterns`, replacing the built-in `*.test.*` / `tests/` name heuristic;
+  a backslash is a path separator, except before `{`, `}`, `,` or another backslash),
   `maxFiles` (evidence file budget, default `400`) and `coverageRoots` (path prefixes where the
   project declares its runner actually executes tests). Absence is silent unless the tree is
   **adopted** (required CI or `.ark/adoption-stance.json` advisory-only) **and** the catalog
@@ -132,7 +133,8 @@ Top-level fields:
   covered.
 
   `coverageRoots` closes a false green ArkGate could otherwise produce. Coverage is proven by
-  matching an invariant id in a test title — a filesystem walk plus a text match. **ArkGate never
+  matching an invariant id in the title of a test that is not disabled — a filesystem walk plus a
+  text match. The whole id must be there: write `INV-TOTAL: cap`, not `INV-TOTAL-cap`. **ArkGate never
   executes tests and never reads a runner config**, so a test in a folder no runner runs certifies
   the invariant just as well as one that runs. Declaring `coverageRoots` gives ArkGate a second
   declaration to compare the first against: when the only covering test falls outside them, it
@@ -291,7 +293,7 @@ That sentence is product copy. Not “Rich domain model, business rules, and dom
   with no `intentPrefixes` cannot map any intent: `createStrictArkKernelFromConfig` /
   `createArkKernelFromConfig` still build (strict default) and record one
   `layer.observedFlowUnresolvable` audit record (`ARKRUN_LAYER_FLOW_UNRESOLVABLE`), and
-  `ark doctor` lists those layers when the `arkRun` extra is on. Passing
+  `ark-check --doctor` lists those layers when the `arkRun` extra is on. Passing
   `enforceObservedLayerFlow: 'hard'` explicitly throws `ArkKernelConfigError` instead.
   `peerIsolation` rules are file-path slice walls; runtime flow (producer/intent names only)
   does not evaluate them.
@@ -339,7 +341,7 @@ Rule fields:
   `stars` names a starred prefix as the last literal plus every star binding. It
   drops only the literals before the last literal; a star before it is kept, so
   `modules/*/api/*` binds `orders/api/v1` and `users/api/v1`, never one shared `api/v1`.
-  arkgate 4.8.23 dropped that star too (`api/v1`). For one release a `sliceAliases`
+  arkgate 4.8.23 dropped that star too (`api/v1`). A `sliceAliases`
   `to`, an `allowedCrossSlice` entry, or a `childSlices.allowedCrossSlice` entry written
   against the 4.8.23 id still loads and keeps its 4.8.23 verdict: a legacy alias target
   (`api/v1/x`) joins the universe whose 4.8.23 id it names on each edge, and a legacy
@@ -347,8 +349,8 @@ Rule fields:
   (`failsStrict: false`) and names the new id to write (`orders/api/v1/x`, or one entry
   per module when several modules share that old id). A legacy alias target is rejected at
   config load only when it maps to more than one universe shape of the rule
-  (`maps to more than one universe shape`). Rewrite these entries before the next minor
-  release, which drops the legacy form.
+  (`maps to more than one universe shape`). Rewrite these entries: a later release can
+  drop the legacy form.
   `lib/features/*/*` and `lib/repositories/features/*/*` both yield
   `features/projects/rfi`, so one feature has one id across parallel trees. Bare names
   (`features`) are unchanged. Doctor warns when two different prefixes bind as the
@@ -703,8 +705,8 @@ Each `arkrules/<Layer>.json` may declare:
 
 | Section | Purpose | Modes | What it really enforces |
 |---------|---------|--------|-------------------------|
-| `structure[]` | Closed sensor ids (e.g. `orchestration-only`, `thin-adapter`, `writes-via-aggregate`, `aggregate-private-state`, `always-valid-factory`, `domain-event-on-mutation`, `no-anemic-model`) | `advisory` (default) or `enforced` | **Heuristics of module shape** — not proof that logic was extracted to Domain. `writes-via-aggregate` is a driver import plus a write token, or a SQL write head inside a tagged template, in the declaring layer (ADR 0032). `domain-event-on-mutation` evaluates public/protected entrypoints through `this.<helper>()` calls: a private helper is covered by its caller, and the finding points at the public method that must record or guard. Tier-2 sensors (`no-anemic-model`) stay advisory-only (cannot promote to enforced). Class shapes come from a tokenizer that skips strings, comments, template literals and regex literals; a class it cannot walk to its end is reported as `shape analysed until character N` (an error under an enforced sensor), never passed in silence. |
-| `invariants[]` | Stable ids + description + `coverage` (`test` / `symbol`) + optional `appliesTo` globs | `advisory` or `enforced` | **Named policy + evidence.** `coverage.symbol` means a declaration of that identifier in a non-test file (witness path `symbolEvidenceFile`, project-relative; additive `shape`: `function`, `class`, `const`, `method`, `type`, `interface`, or `enum`). A `Class.member` symbol (e.g. `Order.ensureInvariants`) requires a member with that name inside the body of `class Class`, a `const Class = class { … }` expression, a `namespace Class { … }` (function or const), or a top-level key of a `const Class = { … }` object literal; a member of another container, a nested object key, a free function, or a file that only mentions the class name does not count. The search is not restricted to the invariant's layer. `coverage.test: false` without a `coverage.symbol` declares no evidence: it is advisory-only (an enforced invariant with that shape reports `INVARIANT_UNCOVERED` and fails strict; the rest of the catalog still evaluates) and cannot be promoted. Imports and test calls do not count. A `describe` / `it` / `test` / `context` title may also name the invariant id. A comment, string, or other bare mention does not. Does **not** execute tests or business logic and does **not** replace behavior/property tests. Doctor and `--rules-inventory` print the witness path and discard counts on green runs too. A declaration match is not “the tests pass.” |
+| `structure[]` | Closed sensor ids (e.g. `orchestration-only`, `thin-adapter`, `writes-via-aggregate`, `aggregate-private-state`, `always-valid-factory`, `domain-event-on-mutation`, `no-anemic-model`) | `advisory` (default) or `enforced` | **Heuristics of module shape** — not proof that logic was extracted to Domain. `writes-via-aggregate` is a driver import plus a write token, or a SQL write head inside a tagged template, in the declaring layer (ADR 0032). A public parameter property (`constructor(public total: number)`) is public state, a `#name` member is private, and `this.n++` and `this[key] = v` are mutations. `domain-event-on-mutation` evaluates public/protected entrypoints through `this.<helper>()` calls: a private helper is covered by its caller, and the finding points at the public method that must record or guard. Tier-2 sensors (`no-anemic-model`) stay advisory-only (cannot promote to enforced). Class shapes come from a tokenizer that skips strings, comments, template literals and regex literals; a class it cannot walk to its end is reported as `shape analysed until character N` (an error under an enforced sensor), never passed in silence. |
+| `invariants[]` | Stable ids + description + `coverage` (`test` / `symbol`) + optional `appliesTo` globs | `advisory` or `enforced` | **Named policy + evidence.** `coverage.symbol` means a declaration of that identifier in a non-test file (witness path `symbolEvidenceFile`, project-relative; additive `shape`: `function`, `class`, `const`, `method`, `type`, `interface`, or `enum`). A `Class.member` symbol (e.g. `Order.ensureInvariants`) requires a member with that name inside the body of `class Class`, a `const Class = class { … }` expression, a `namespace Class { … }` (function or const), or a top-level key of a `const Class = { … }` object literal; a member of another container, a nested object key, a free function, or a file that only mentions the class name does not count. The search is not restricted to the invariant's layer. `coverage.test: false` without a `coverage.symbol` declares no evidence: it is advisory-only (an enforced invariant with that shape reports `INVARIANT_UNCOVERED` and fails strict; the rest of the catalog still evaluates) and cannot be promoted. Imports and test calls do not count. A `describe` / `it` / `test` / `context` title may also name the whole invariant id; a disabled test (`it.skip`, `xit`, a test inside `describe.skip`) proves nothing. A comment, string, or other bare mention does not. Does **not** execute tests or business logic and does **not** replace behavior/property tests. Doctor and `--rules-inventory` print the witness path and discard counts on green runs too. A declaration match is not “the tests pass.” |
 
 **Reporting:** diagnostics carry `evidence.arkruleId` + `evidence.arkruleSource`. Label residual
 **`[Layer]`** vs **`[ArkRules]`** in agent output. Doctor / HTML: `rulesUnderContract` (catalog +
@@ -815,10 +817,10 @@ type than product source:
 | Check | What it does |
 |-------|----------------|
 | `ark-check --local --base origin/dev` | Opt-in local / multi-worktree cheap check. Same engine as `--changed`. Refused with `--strict-merge` and with `--update-baseline`. `ARK_CHECK_LOCAL=1` is the same unless CI, a full-tree report mode, or `--update-baseline` is on. |
-| `ark-check --changed --base origin/dev` | Layer check on touched sources only. A CSS/i18n PR pays almost nothing. |
+| `ark-check --changed --base origin/dev` | Layer check on touched sources only. A CSS/i18n PR pays almost nothing. A change of module resolution checks the whole tree. |
 | `ark-check --against origin/dev` | New violation keys vs **that ref's** baseline (not only HEAD). |
 | `ark-check --contract-diff --base origin/dev` | Classifies tighten / loosen / reclassify / baseline-grow. |
-| `--contract-session --author <id>` | Law-only PR. Mixed law+product still fails. Loosen/grow need a session even with an empty `stewards[]`; a non-empty list also needs a matching listed author. A session always classifies the law change against the team base (`--base`, or the discovered `main`/`dev`), including under `--strict-merge`. If that base has no contract yet (the adoption PR that adds `ark.config.json`), there is nothing to loosen and the session proceeds; an explicit `--policy-base-ref` without a contract at that ref still exits 2. |
+| `--contract-session --author <id>` | Law-only PR. Mixed law+product still fails. Loosen/grow need a session even with an empty `stewards[]`; a non-empty list also needs a matching listed author. A session always classifies the law change against the team base (`--base`, or the discovered `main`/`dev`), including under `--strict-merge`. If that base has no contract yet (the adoption PR that adds `ark.config.json`), there is nothing to loosen, so the session proceeds and the mixed law+product rule does not apply. A contract in a directory above the root in that base counts as a contract; an explicit `--policy-base-ref` without a contract at that ref still exits 2. |
 | `--persona touch\|contributor\|agent\|steward` | Budget presets for the same teeth. |
 | `ark status --vs origin/dev` | One line: pin / contract / baseline drift vs that ref. |
 
@@ -829,7 +831,16 @@ How the changed-file set is computed (`--changed`, `--local`, `--against`, `--pe
   root are not part of that package's diff.
 - Committed changes since the merge base, staged, unstaged, and untracked files all count.
   File names with spaces, quotes, or non-ASCII characters are kept exactly.
-- Without `--base` / `--against`, the base is the first of `origin/dev`, `origin/main`,
+- Without `--base` / `--against`, the base is the one that the CI job names:
+  `ARK_POLICY_BASE_REF`, or else `origin/<target branch>` of the pull request (`GITHUB_BASE_REF`).
+  A named base that is not in the checkout stops with **exit 2**; use `fetch-depth: 0`.
+- In CI, when `HEAD` is already in the base (a push to `main`), the diff is empty and shows nothing.
+  `--changed` says so and checks the whole tree.
+- A changed `tsconfig*.json`, `jsconfig*.json`, or resolution field of `package.json` (`name`,
+  `imports`, `exports`, `main`, `module`, `types`), in the root or in a directory above it, can move
+  the imports of unchanged files. `--changed` then names the file and checks the whole tree. A base
+  config with another name does not do this.
+- When nothing names a base, it is the first of `origin/dev`, `origin/main`,
   `origin/master`, `dev`, `main`, `master` that exists. When none exists (or the root is
   not a git repository), `--changed` and a non-steward `--persona` stop with **exit 2**
   (`reasonId: changed-needs-base`; `--local` uses `local-needs-base`). `--contract-diff`
@@ -861,7 +872,7 @@ see that closure, so a new illegal import or a cycle the change can complete sti
 fails. When a touched file sits under the `sharedRoots` of a `"deny-cross-parent"` rule,
 the graph runs full-tree: the finding belongs to the slice that imports the shared root,
 which may be outside the closure. A `CROSS_PARENT_VIA_SHARED` path counts as part of the
-change when any file on it changed. Untouched files outside the closure are left to the full-tree CI check. Same
+change when any file on it changed, and an import cycle when any file in it changed. Untouched files outside the closure are left to the full-tree CI check. Same
 engine; not a second analysis path. A `--changed` pass is not a full-tree structural
 verdict.
 

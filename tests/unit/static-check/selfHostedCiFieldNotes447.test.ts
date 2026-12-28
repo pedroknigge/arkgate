@@ -72,8 +72,8 @@ describe('#447 --json-out', () => {
 
 describe('#447 --tree-cache', () => {
   it('names the check from merge flags and detects draft PRs', () => {
-    expect(treeCacheCheckName({ strictMerge: true, failOnNewSmells: true })).toBe(
-      'ark-check+strict-merge+fail-on-new-smells'
+    expect(treeCacheCheckName({ strictMerge: true, failOnNewSmells: true })).toMatch(
+      /^ark-check\+strict-merge\+fail-on-new-smells\+[0-9a-f]{16}$/
     );
     expect(isDraftPullRequest({ ARK_PR_DRAFT: '1' })).toBe(true);
     expect(isDraftPullRequest({})).toBe(false);
@@ -96,17 +96,18 @@ describe('#447 --tree-cache', () => {
     spawnSync('git', ['commit', '-m', 'init'], { cwd: root });
 
     const checkName = treeCacheCheckName({ strictMerge: true });
-    expect(maybeTreeCacheHit({ root, cacheDir, checkName }).hit).toBe(false);
-    const marker = recordTreeCacheSuccess({ root, cacheDir, checkName });
+    const lookup = maybeTreeCacheHit({ root, cacheDir, checkName });
+    expect(lookup.hit).toBe(false);
+    const run = { args: { root }, checkName, treeSha: lookup.treeSha, startedAtMs: Date.now(), observed: [] };
+    const marker = recordTreeCacheSuccess({ ...run, cacheDir });
     expect(marker).toBeTruthy();
     expect(fs.existsSync(marker!)).toBe(true);
     expect(maybeTreeCacheHit({ root, cacheDir, checkName }).hit).toBe(true);
 
     expect(
       recordTreeCacheSuccess({
-        root,
+        ...run,
         cacheDir: path.join(cacheDir, 'draft'),
-        checkName,
         env: { ARK_PR_DRAFT: 'true' },
       })
     ).toBeNull();
@@ -121,6 +122,52 @@ describe('#447 --tree-cache', () => {
 
     const sha = maybeTreeCacheHit({ root, cacheDir, checkName }).treeSha!;
     expect(treeCacheMarkerPath(cacheDir, sha, checkName)).toBe(marker);
+  });
+
+  it('never reuses a marker for another check, project directory, base commit, or a dirty tree', () => {
+    const top = makeTempDir('ark-tree-key-');
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: top, encoding: 'utf8' });
+    git('init', '-q', '--initial-branch=work');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    for (const name of ['a', 'b']) {
+      fs.mkdirSync(path.join(top, name));
+      fs.writeFileSync(path.join(top, name, 'x.ts'), 'export {};\n');
+    }
+    git('add', '.');
+    git('commit', '-qm', 'one');
+    git('branch', 'base');
+    const root = path.join(top, 'a');
+    const argv = ['--strict-merge', '--base-ref', 'base'];
+    const name = treeCacheCheckName({ root, strictMerge: true }, argv);
+    expect(treeCacheCheckName({ root, strictMerge: true }, [...argv, '--json', '--tree-cache', '/x'])).toBe(name);
+    expect(treeCacheCheckName({ root: path.join(top, 'b'), strictMerge: true }, argv)).not.toBe(name);
+    expect(treeCacheCheckName({ root, strictMerge: true }, [...argv, '--config', 'other.json'])).not.toBe(name);
+
+    const cacheDir = makeTempDir('ark-tree-key-cache-');
+    const { treeSha } = maybeTreeCacheHit({ root, cacheDir, checkName: name });
+    const record = (seen?: string) =>
+      recordTreeCacheSuccess({
+        args: { root },
+        cacheDir,
+        checkName: name,
+        treeSha: seen,
+        startedAtMs: Date.now(),
+        observed: [],
+      });
+    expect(record(treeSha)).toBeTruthy();
+    expect(maybeTreeCacheHit({ root, cacheDir, checkName: name }).hit).toBe(true);
+    fs.writeFileSync(path.join(root, 'untracked.ts'), 'export {};\n');
+    expect(maybeTreeCacheHit({ root, cacheDir, checkName: name }).hit).toBe(false);
+    expect(record(treeSha)).toBeNull();
+    // Dirty at the lookup, clean at the end: nobody knows which text the check read.
+    const dirty = maybeTreeCacheHit({ root, cacheDir, checkName: name });
+    fs.rmSync(path.join(root, 'untracked.ts'));
+    expect(record(dirty.treeSha)).toBeNull();
+
+    git('commit', '-qm', 'same tree', '--allow-empty');
+    git('branch', '-f', 'base', 'HEAD');
+    expect(treeCacheCheckName({ root, strictMerge: true }, argv)).not.toBe(name);
   });
 
   it('parseArgs requires a non-empty --tree-cache directory', () => {
@@ -141,7 +188,14 @@ describe('#447 generated workflow field notes', () => {
       { cache: 'npm', setup: [], install: 'npm ci', run: 'npx ark-check --strict-merge' },
       { kind: 'version', value: '22' }
     );
-    expect(yml).toContain('ARK_CACHE_DIR: .ark/cache');
+    // Outside the checkout, so a pull request cannot commit cache files.
+    expect(yml).toContain('path: ${{ runner.temp }}/arkgate-cache');
+    expect(yml).toContain('ARK_CACHE_DIR: ${{ runner.temp }}/arkgate-cache');
+    expect(yml).not.toContain('.ark/cache');
+    const action = fs.readFileSync(path.resolve('action.yml'), 'utf8');
+    expect(action).toContain('path: ${{ runner.temp }}/arkgate-cache');
+    expect(action).toContain("format('{0}/arkgate-cache', runner.temp)");
+    expect(action).not.toContain('.ark/cache');
     expect(yml).toContain('draft PR');
     expect(yml).toContain('fail closed');
     expect(yml).toContain('fromJSON');

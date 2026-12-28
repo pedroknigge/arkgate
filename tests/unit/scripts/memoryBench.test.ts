@@ -25,7 +25,8 @@ describe('memory regression guard', () => {
     // hook allows a clean one-line write, the complete patch preflight denies.
     expect(check.status).toBe(1);
     expect(hookWrite.status).toBe(0);
-    expect(hookPatch.status).toBe(2);
+    // The patch adds a comment; the violation that the fixture already has does not block it.
+    expect(hookPatch.status).toBe(0);
     for (const row of [check, doctor, doctorAll, hookWrite, hookPatch, mcp]) {
       expect(row.peakRssBytes).toBeGreaterThan(0);
     }

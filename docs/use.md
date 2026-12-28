@@ -25,12 +25,12 @@ For **anyone** shipping TypeScript with an AI coding agent.
 
 ```bash
 npx arkgate start                 # preview what will change
-npx arkgate start --apply         # install compact config + host router + CI; merge write-path gates into existing AGENTS.md / .mcp.json
+npx arkgate start --apply         # install compact config + host router + CI; merge write-path gates into existing AGENTS.md / host hooks
 npx --package=arkgate arkgate-check --doctor        # status — one next step
 npx --package=arkgate arkgate-check --doctor --all  # full details
 ```
 
-`start --apply` pins arkgate with this repo's package manager (`pnpm add -w` / `yarn add -W` at a workspace root). Do not run `npm install -D arkgate` at a `workspace:*` root — npm rejects that protocol. After a local install, `npx arkgate-check --doctor` also works. `arkgate-check` is a command in the `arkgate` package, not its own npm package. If pnpm Age (`minimumReleaseAge`) blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
+`start --apply` pins arkgate with this repo's package manager (`pnpm add -w`, or `yarn add -W` with Yarn 1, at a workspace root). Do not run `npm install -D arkgate` at a `workspace:*` root — npm rejects that protocol. After a local install, `npx arkgate-check --doctor` also works. `arkgate-check` is a command in the `arkgate` package, not its own npm package. If pnpm Age (`minimumReleaseAge`) blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
 
 `start --apply` refuses when projected governed coverage is below 50% or
 shape confidence is weak (below 0.6 with coverage under 80%), or when the
@@ -169,9 +169,11 @@ npx arkgate-check --install-agent-gates --skills-only --force
 
 Short loop so agents do not invent residual or re-run doctor every message:
 
-1. **Bind identity** — MCP: call `ark_identity` with `project.expectedRoot` set to the project’s
-   exact absolute root; reuse that root plus the returned `projectId` on later Ark tools. CLI:
-   pass `--expected-root /abs/project/root` on `ark status` when you need matched vs stale binding.
+1. **Bind identity** — pass `--expected-root /abs/project/root` on `ark status` when you need
+   matched vs stale binding. If you registered the
+   [optional MCP server](ai-gates.md#optional-mcp-server): call `ark_identity` first with
+   `project.expectedRoot` set to that exact root; reuse it plus the returned `projectId` on later
+   Ark tools.
 2. **Read status** — `npx ark status --json` (or MCP `ark_status`) for identity, write-path
    activation honesty, last-check summary, residual lens ids, and primary next action.
 3. **Act** — work the residual / next action / stable `findingRef` from check diagnostics. Do not

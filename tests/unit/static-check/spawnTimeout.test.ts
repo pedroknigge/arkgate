@@ -17,9 +17,9 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const TIMED_OUT = { status: null, error: { code: 'ETIMEDOUT' }, stdout: '', stderr: '' };
 
 describe('git/gh spawnSync timeout', () => {
-  it('uses the shared 8000ms bound on git/gh helpers', () => {
-    expect(policyTimeout).toBe(8000);
-    expect(teamTimeout).toBe(8000);
+  it('bounds git/gh helpers, with more time where no answer fails the gate', () => {
+    expect(policyTimeout).toBe(30_000);
+    expect(teamTimeout).toBe(30_000);
     expect(ghTimeout).toBe(8000);
     expect(coachTimeout).toBe(8000);
     const files = [

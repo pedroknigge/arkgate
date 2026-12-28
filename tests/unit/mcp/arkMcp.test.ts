@@ -1785,9 +1785,11 @@ describe('ark-mcp --hook (PreToolUse gate)', () => {
       conversationId: 'test-agy',
       workspacePaths: [root],
     });
-    expect(result.status).toBe(2);
+    // Antigravity ignores the decision of a hook that exits non-zero.
+    expect(result.status).toBe(0);
     expect(result.stderr).toContain('FORBIDDEN_IMPORT');
     const decision = JSON.parse(result.stdout.trim());
+    expect(Object.keys(decision)).toEqual(['decision', 'reason']);
     expect(decision.decision).toBe('deny');
     expect(decision.reason).toContain('FORBIDDEN_IMPORT');
   });
@@ -1805,7 +1807,8 @@ describe('ark-mcp --hook (PreToolUse gate)', () => {
         },
       },
     });
-    expect(result.status).toBe(2);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout).decision).toBe('deny');
     expect(result.stderr).toContain('typeorm');
   });
 
@@ -1826,7 +1829,8 @@ describe('ark-mcp --hook (PreToolUse gate)', () => {
         },
       },
     });
-    expect(result.status).toBe(2);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout).decision).toBe('deny');
     expect(result.stderr).toMatch(/LAYER_IMPORT_VIOLATION|FORBIDDEN_IMPORT|typeorm|infra/i);
   });
 

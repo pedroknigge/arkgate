@@ -23,7 +23,7 @@ describe('shared kernel chunk for runtime + nestjs entries', () => {
   it('ArkModule kernel errors are instances of the arkgate/runtime classes', async () => {
     const runtime = requireFromRoot(path.join(root, 'dist/runtime/index.cjs'));
     const nest = requireFromRoot(path.join(root, 'dist/nestjs/index.cjs'));
-    const kernel = nest.ArkModule.forRoot().providers[0].useValue;
+    const kernel = nest.ArkModule.forRoot().providers[0].useFactory();
     const OrderPlaced = kernel.registry.define('Domain.Order.Placed');
     kernel.registry.define('Application.PlaceOrder', { produces: ['Domain.Order.Placed'] });
     let caught: unknown;

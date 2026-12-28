@@ -2,6 +2,12 @@
  * Event bus governance errors.
  */
 
+/** Rethrow collected failures: one as it is, several as an `AggregateError`. */
+export function throwFailures(failures: unknown[], message: string): void {
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, message);
+}
+
 export class UnregisteredIntentError extends Error {
   readonly intentName: string;
 

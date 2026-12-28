@@ -1,6 +1,6 @@
 /**
  * Regression: ark start --apply must succeed when AR08 emits arkrules/*.json
- * (field amarilla: 10/8 gate budget refusal). Pure setupBudget negatives included.
+ * (field: 10/8 gate budget refusal). Pure setupBudget negatives included.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -171,7 +171,7 @@ describe('ark start ArkRules budget (AR08 / field P0-1)', () => {
     };
     const arkrules = preview.changes.filter((c) => c.path.startsWith('arkrules/'));
     const nonArkRules = preview.changes.filter(
-      (c) => !c.path.startsWith('arkrules/') && c.path !== 'package.json'
+      (c) => !c.path.startsWith('arkrules/') && !['package.json', 'ark.managed.json'].includes(c.path)
     );
     expect(arkrules.length).toBeGreaterThanOrEqual(1);
     expect(preview.setupBudget.gateFiles).toBeDefined();
@@ -213,11 +213,11 @@ describe('ark start ArkRules budget (AR08 / field P0-1)', () => {
     }
   });
 
-  it('compact start for antigravity writes official workspace MCP within the gate budget', () => {
+  it('compact start --with-mcp for antigravity writes official workspace MCP within the gate budget', () => {
     const root = createFixture();
     const stdout = execFileSync(
       process.execPath,
-      [ARK, 'start', '--root', root, '--no-strict', '--no-install', '--json'],
+      [ARK, 'start', '--root', root, '--no-strict', '--no-install', '--json', '--with-mcp'],
       {
         encoding: 'utf8',
         env: { ...process.env, ARK_ACTIVE_HOST: 'antigravity', CODEX_HOME: path.join(root, '.codex-home') },
@@ -230,6 +230,7 @@ describe('ark start ArkRules budget (AR08 / field P0-1)', () => {
     const paths = preview.changes.map((change) => change.path);
     expect(paths).toContain('.agents/hooks.json');
     expect(paths).toContain('.agents/mcp_config.json');
+    expect(paths).not.toContain('.mcp.json');
     expect(preview.setupBudget.ok).toBe(true);
     expect(preview.setupBudget.gateFiles).toBeLessThanOrEqual(preview.setupBudget.maxFiles);
   });

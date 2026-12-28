@@ -116,6 +116,8 @@ describe('deploy path direct coverage', () => {
       engines: [],
       hasLintScript: false,
       hasTypecheckScript: false,
+      lintScript: null,
+      typecheckScript: null,
       ciRunsLint: false,
       ciRunsTypecheck: false,
       eslintIgnoreDuringBuilds: false,

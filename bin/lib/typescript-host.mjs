@@ -5,6 +5,25 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { usableTypescript, typescriptUsabilityHint } from '../ark-shared.mjs';
 
+/**
+ * Entry files `loadTypeScript` would try, in order, without evaluating them:
+ * which host loads (and its version) is a function of these files.
+ */
+export function typescriptHostCandidates(root) {
+  const candidates = [];
+  for (const [from, name] of [
+    [path.join(root, 'package.json'), 'typescript'],
+    [import.meta.url, 'typescript-ark-host'],
+  ]) {
+    try {
+      candidates.push(createRequire(from).resolve(name));
+    } catch {
+      candidates.push(null);
+    }
+  }
+  return candidates;
+}
+
 export async function loadTypeScript(root) {
   const loaders = [];
   try {

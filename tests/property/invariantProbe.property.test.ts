@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { canPromoteInvariant, type InvariantCoverageEvidence } from '../../src/domain/invariantCoverage';
 import {
   INVARIANT_PROBE_REASONS,
@@ -33,8 +33,8 @@ describe('invariant probe promotion properties (ADR 0039 D2)', () => {
    * survived / not-reached, promotion equals today's promotion (no probe).
    * A fresh survived / not-reached never turns a refusal into an allow.
    */
-  it('changes promotion only for a fresh survived or not-reached row', () => {
-    runFuzz(
+  it('changes promotion only for a fresh survived or not-reached row', async () => {
+    await runFuzz(
       'invariant-probe-only-subtracts',
       fc.property(idToken, evidenceArb, probeArb, (invariantId, base, probe) => {
         const coverage: InvariantCoverageEvidence = {
@@ -59,7 +59,7 @@ describe('invariant probe promotion properties (ADR 0039 D2)', () => {
     );
   });
 
-  it('plans the same mutants whatever order the sites arrive in', () => {
+  it('plans the same mutants whatever order the sites arrive in', async () => {
     const siteArb: fc.Arbitrary<ProbeSite> = fc
       .record({
         kind: fc.constantFrom('guard', 'throw', 'comparison', 'numeric', 'boolean'),
@@ -68,7 +68,7 @@ describe('invariant probe promotion properties (ADR 0039 D2)', () => {
         text: fc.constantFrom('<', '>=', '===', '!=', '42', 'true', 'x > 1', 'throw e;'),
       })
       .map(({ kind, start, width, text }) => ({ kind, start, end: start + width, line: 1, column: start + 1, text }));
-    runFuzz(
+    await runFuzz(
       'invariant-probe-plan-deterministic',
       fc.property(fc.array(siteArb, { maxLength: 12 }), (sites) => {
         const forward = planMutants(sites);

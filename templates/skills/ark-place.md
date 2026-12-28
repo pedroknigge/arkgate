@@ -14,15 +14,15 @@ right house. Skills never enforce — CLI / hooks / CI do.
 
 ## Steps
 
-1. CLI-first: if the local CLI already resolved the root, skip waiting on MCP. Identity is optional then.
-2. Place with **filePath required** (`ark_place` or read `ark.config.json` + `.ark/golden-pattern.json`). Fail-closed without a path — never invent `components/*.tsx` or default to Presentation.
+1. Use the local CLI. The Ark MCP server is optional; only if it is registered and you use it, call `ark_identity` first.
+2. Place with **filePath required** (read `ark.config.json` + `.ark/golden-pattern.json`; `ark_place` when the MCP server is registered). Fail-closed without a path — never invent `components/*.tsx` or default to Presentation.
 3. Write it there. Then `arkgate-check`.
 
 ## Checklist
 
 - `filePath` is known before the call. Description alone is not a path.
-- Host write gate: prefer the installed pre-hook. MCP `ark_prepare_write` is
-  fallback when that hook is missing or fail-open. Skills never enforce.
+- Host write gate: the installed pre-hook. Where the host has none, `arkgate-check`
+  after the edit and CI are the gate. Skills never enforce.
 - Golden pattern is load-bearing when present. Adopt generates it.
 - An included file that matches no layer is not a pass. The write gate denies it
   (`CONFIG_UNCLASSIFIED_FILES`). Place it in a layer folder, or send include/layer
@@ -49,10 +49,10 @@ right house. Skills never enforce — CLI / hooks / CI do.
   to the layer name and globs. Omit when absent — do not invent a person or `/ark-owners`.
   When `requireLayerOwners` is on and the house has no owners, send that gap to
   `/ark-adopt` before writing.
-- When `ark_place` / `ark_prepare_write` returns `entrypoints` or `targetEntrypoints`,
-  import allowed layers through their listed public entrypoints (barrels/facades) rather
-  than deep internal paths. When `ark_prepare_write` returns `judgmentBrief.blueprint`,
-  use that TypeScript Port/valve/entrypoint skeleton to satisfy the boundary before writing.
+- When a layer that you import has `layers[].entrypoints`, import it through those public
+  entrypoints (barrels/facades), not through deep internal paths. With the optional MCP server,
+  `ark_place` / `ark_prepare_write` return them as `entrypoints` / `targetEntrypoints`, and
+  `judgmentBrief.blueprint` is a Port/valve/entrypoint skeleton to satisfy the boundary.
 - When `arkRun` is on: scaffold through the kernel (no `new` of managed types; declare
   `uses` / `reactsTo` / `raises` / `sends`; factory only in `arkRun.kernelRoots`,
   `compositionRoots` alias). Extra off → do not introduce the kernel. Enable it
@@ -64,10 +64,9 @@ right house. Skills never enforce — CLI / hooks / CI do.
 ## Autonomy contract
 
 Invoking this skill **is** the approval. If the user described an artifact, **write the
-files** in this turn (prepare-write + scaffold). A path table alone is incomplete.
-The CLI is a **sensor and gate**. **CLI budget:** `ark_identity` then `ark_place` when using MCP
-(or skip identity if the CLI already resolved the root); otherwise read `ark.config.json`; write;
-`ark-check`. Do not ask which layer they prefer.
+files** in this turn (place + scaffold). A path table alone is incomplete.
+The CLI is a **sensor and gate**. **CLI budget:** read `ark.config.json` (or, when the optional
+Ark MCP server is registered, `ark_identity` then `ark_place`); write; `ark-check`. Do not ask which layer they prefer.
 
 **Still never:** weaken `ark.config.json`; invent `mechanical-safe` kinds; claim leftover
 design work is finished because one file landed.
@@ -154,7 +153,7 @@ The CLI is a **sensor**, never the whole job. Claiming done without the explorat
 
 
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;
@@ -185,7 +184,7 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
 
 
 ### Place + ArkRules
-- `arkRules[<Layer>]` may be one path or a list of paths. A child wall may set `childSlices.arkRulesFile` to `arkrules.<Layer>.json`. That file lives at the slice root. Its id in findings is `<childId>#<localId>`. Doctor lists it on `rulesUnderContract.bySlice`. When `ark_place` returns `sliceRules`, those are the ids for this file's slice.
+- `arkRules[<Layer>]` may be one path or a list of paths. A child wall may set `childSlices.arkRulesFile` to `arkrules.<Layer>.json`. That file lives at the slice root. Its id in findings is `<childId>#<localId>`. Doctor lists it on `rulesUnderContract.bySlice`. The rules of the slice file apply to a new file in that slice (`sliceRules` in `ark_place`, when MCP is registered).
 - A `sliceAliases` entry with `"pinned": true` stays put (a framework route). `reason` is a label only. Do not treat a pinned route as finished while another alias is still an owed move.
 - Choose layer from contract **and** check structure sensors for that layer (private state, factory, thin adapter, writes-via-aggregate).
 - Scaffold to satisfy **[ArkRules]** when present; state which sensors apply.
@@ -221,11 +220,11 @@ the same files or weaken the gate.
 
 ## Steps
 
-1. **Read the contract, not your intuition.** If the `ark` MCP server is available, complete
-   the mandatory `ark_identity` preflight first, then call **`ark_place`** with the target file
-   path and bound `project` envelope — it returns the layer,
-   its forbidden globals, and exactly which layers the file may / must not import,
-   straight from the contract (no guessing). When the matched layer has
+1. **Read the contract, not your intuition.** Load `ark.config.json`: match the target file
+   path against `layers[].patterns` for the layer, then read its `forbiddenGlobals` and the
+   `rules` for the layers it may / must not import. Only if the optional Ark MCP server is
+   registered: complete the `ark_identity` preflight, then **`ark_place`** with the file path
+   and the bound `project` envelope returns the same facts. When the matched layer has
    `layers[].description`, print that caption next to the layer name and globs;
    omit it when absent. When the matched layer has `layers[].trustBoundary`,
    print `trust: <tag>` next to the layer name and globs; omit it when absent.
@@ -234,10 +233,8 @@ the same files or weaken the gate.
    When present, also honor optional
    **`goldenPattern`** (from `.ark/golden-pattern.json`) for **NEW code only** —
    advisory layout norm; never overrides the gate and never clears design-weak.
-   Absent golden is normal. Otherwise load `ark.config.json`; after the matched preflight,
-   `ark_manifest` with the same bound envelope includes `suggestedLayers` with conventional
-   directories for layers not yet adopted. The `ark://manifest` resource is compatibility-only and always
-   unverified/non-authoritative. The project's `AGENTS.md` placement table, if present, is
+   Absent golden is normal. For layers not yet adopted, `ark-check --coverage` proposes a layer
+   for each ungoverned directory. The project's `AGENTS.md` placement table, if present, is
    authoritative too.
 2. **Classify the artifact** by what it does, not what it's called:
    - Pure business rules/entities/value objects → domain-model layer.
@@ -273,7 +270,7 @@ the same files or weaken the gate.
    that glob) **then** write the file. Don't silently drop the code into a
    wrong-but-existing layer.
 5. **Write it.** If the user described the artifact, scaffold the file(s) in
-   place this turn (prepare-write), following the nearest existing sibling's
+   place this turn, following the nearest existing sibling's
    style, and any port/adapter split the rules force. A path table without
    files is incomplete unless they asked “where only.”
 
@@ -304,9 +301,9 @@ the same files or weaken the gate.
 
 - Run **after** session 0: `/ark-adopt` (or `ark init --archetype` / `ark-check --recommend`
   on greenfield). Brownfield: `/ark-adopt` first if the config is missing or lying.
-- `ark-check --recommend` / MCP `ark_recommend` picks phase-1 dirs; gallery starters in
-  `examples/*-starter/` show correct placement per archetype.
-- Related demos: `docs/demos/` (write-gate self-correction, brownfield, autopilot).
+- `ark-check --recommend` picks phase-1 dirs. Gallery starters show correct placement per
+  archetype: `github.com/pedroknigge/arkgate/tree/main/examples` (not in the npm package).
+- Related demos: `node_modules/arkgate/docs/demos/` (write-gate self-correction, brownfield).
 
 ## Verify and report
 

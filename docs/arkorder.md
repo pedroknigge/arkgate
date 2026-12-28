@@ -111,14 +111,16 @@ hashOf(xi, sigma);             // same bytes as hashReleasePayload; no freeze si
 
 There is no `update()`. Calling `update` / `patch` / `set` on the plane throws
 `ARKORDER_FORBIDDEN_METHOD` and, on the write path, emits
-`ARKORDER_GENERIC_UPDATE`. A second `release()` whose ξ differs fails
-`ARKORDER_UNVALVED_RELEASE`.
+`ARKORDER_GENERIC_UPDATE`. A second `release()` fails
+`ARKORDER_UNVALVED_RELEASE`, also with the same ξ (use `refreshSigma`).
 
 `release`, `proposeRelease`, `apply`, `refreshSigma`, and `restore` check the
 candidate projection against `informationBudget` before the Release is offered
 or persisted (`ARKORDER_INFORMATION_BUDGET`), so a denied pattern never lands.
 σ goes stale after a numeric `σ.freshUntil` on its own, or after
-`sigmaMaxAgeMs` when σ has no `freshUntil`.
+`sigmaMaxAgeMs` when σ has no `freshUntil`. The age starts at `σ.releasedAt` when σ has
+one. `release` and `refreshSigma` refuse a `σ.releasedAt` after the plane clock
+(`ARKORDER_SCHEMA`), because it would switch staleness off and `load()` would refuse it.
 
 | Field write | Verb |
 |-------------|------|
@@ -229,7 +231,7 @@ promoted by `arkOrder.mode`):
 |------|-------------|
 | `ARKORDER_STALE_SIGMA` | ingest after σ.freshUntil, or after `release.releasedAt` + `sigmaMaxAgeMs` (ingest returns `hold`, reason `stale-sigma`) |
 | `ARKORDER_STALE_PROPOSAL` | `apply` gets a proposal not computed against the current Release |
-| `ARKORDER_UNVALVED_RELEASE` | a second `release` with a different ξ, or a `restore` that changes ξ / rolls the version back |
+| `ARKORDER_UNVALVED_RELEASE` | any second `release`, or a `restore` that changes ξ / rolls the version back |
 | `ARKORDER_INFORMATION_BUDGET` / `ARKORDER_XI_TTL` | also thrown at runtime, whatever the static sensor saw |
 
 Why / fix: [diagnostics.md](diagnostics.md#ARKORDER_MISSING_PLANE).
@@ -243,6 +245,13 @@ it can ever be enforced.
 Shadow, replay, provenance, and compare belong to **ArkRun** (information
 package, inspector, in-memory compare). ArkOrder does not grow a bus, outbox,
 or hosted replay. [ADR 0033](adr/0033-arkorder-runtime-half-is-arkrun.md).
+
+`wireOrderPlane(kernel, plane, { source, onAbsorb, onEscalate })` connects the two.
+`ingest()` first writes the decision tape, then the `order.decision` audit record, then
+calls the callback. If the audit store rejects, `ingest()` rejects and nothing is sent, so
+a retry is safe. `ingest()` waits for each `send` or `raise` that the callback started,
+also without `await`, and rejects when one fails and the callback does not handle it.
+A callback can also return `{ intent, payload }`, and the bridge sends or raises it.
 
 Durability (`K01`) stays parked. In-memory is the honesty line.
 `restore(release)` reinstalls a validated Release in this process: onto an
@@ -277,17 +286,18 @@ In-memory `ReleaseStore` is **not** durable. Doctor / status `arkOrder` stays
 
 ## Doctor / start / status
 
-`--doctor` always emits an ArkOrder row (`notAScore`). Verdicts stay silent
-when the extra is off (Layers unchanged, not a score). The first human line
-is always the one-breath — including the compact first screen:
+`--doctor --json` always has a `doctor.arkOrder` section (`notAScore`). Verdicts stay
+silent when the extra is off (Layers unchanged, not a score). Human status prints
+ArkOrder only when the extra is on, or when the source names a billing, pricing, or
+subscription candidate. The first line is then the one-breath:
 
 **Layers stop a bad import. ArkOrder stops rewriting a big product choice —
 like the billing plan — as if it were a seat count. Change those choices
 through a valve, not a generic update.**
 
 `ark start` leaves extras off (`Optional extras stay off. This start is
-layers only — they stop bad imports.`) and still prints that one-breath plus
-`Next: examples/arkorder-billing`, then `/ark-adopt` and `/ark-order`.
+layers only — they stop bad imports.`). For such a candidate the preview also prints that
+one-breath and a `Next:` line with the billing gallery, `/ark-adopt`, and `/ark-order`.
 `ark status` projects a thin `arkOrder` slice (present / mode / leftover
 count). A deny prints `[ArkOrder]` next to `ARKORDER_*`, the same envelope
 as a bad import.

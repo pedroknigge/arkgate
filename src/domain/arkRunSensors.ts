@@ -11,6 +11,7 @@ import {
   extractArkRunValueImportDependenciesFromSource,
   isArkRunKernelModuleSpecifier,
   isArkRunTransportBypassSpecifier,
+  type ArkRunConstructionScope,
 } from './arkRunFacts';
 import type { ArkConfigArkRun, ArkConfigLayer } from './configTypes';
 import {
@@ -19,6 +20,7 @@ import {
 } from './extraMergeTeeth';
 import { deterministicNextAction } from './remediation';
 import { isDomainRoleLayer } from './sourcePolicy';
+import type { SourceAstOptions } from './sourceText';
 import type {
   ResolvedArkRunCompositionRootHitFact,
   ResolvedArkRunDeclarationFact,
@@ -504,9 +506,10 @@ function fileMatchesCompositionRoot(pattern: string, file: string): boolean {
 function compositionRootHitsForSource(
   extra: ArkConfigArkRun,
   file: string,
-  source: string
+  source: string,
+  options: SourceAstOptions
 ): ResolvedArkRunCompositionRootHitFact[] {
-  const hasFactory = extractArkRunKernelCallsFromSource(file, source).some(
+  const hasFactory = extractArkRunKernelCallsFromSource(file, source, options).some(
     (call) => call.kind === 'factory'
   );
   const hits: ResolvedArkRunCompositionRootHitFact[] = [];
@@ -529,18 +532,35 @@ export function evaluateArkRunEditorSensorsFromSource(input: {
   source: string;
   layerForFile: EvaluateArkRunSensorsInput['layerForFile'];
   classification?: ExtraMergeTeethClassification;
+  /** TypeScript compiler API: facts come from the syntax tree, as in ark-check. */
+  ts?: SourceAstOptions['ts'];
+  /** Import facts of the parser. Without them, the text of the source is scanned. */
+  dependencies?: readonly ResolvedDependencyFact[];
+  /** Class names of this project that the file can construct; default: its named imports. */
+  admittedConstructors?: readonly string[];
+  /** Tells a class of the project from another one with its name. */
+  constructionScope?: ArkRunConstructionScope;
 }): EvaluateArkRunSensorsResult {
   const extra = input.arkRun;
   if (!extra) return { findings: [], completenessReasons: [] };
-  const admitted = new Set(extractArkRunImportedConstructorNamesFromSource(input.source));
+  const options = { ts: input.ts, file: input.file };
+  const admitted = new Set(
+    input.admittedConstructors ??
+      extractArkRunImportedConstructorNamesFromSource(input.source, options)
+  );
   return evaluateArkRunEditorSensors({
     arkRun: extra,
     layers: input.layers,
     kernelCalls: [],
-    managedNews: extractArkRunManagedNewsFromSource(input.file, input.source, admitted),
-    compositionRootHits: compositionRootHitsForSource(extra, input.file, input.source),
+    managedNews: extractArkRunManagedNewsFromSource(input.file, input.source, admitted, {
+      ...options,
+      scope: input.constructionScope,
+    }),
+    compositionRootHits: compositionRootHitsForSource(extra, input.file, input.source, options),
     declarations: [],
-    dependencies: extractArkRunValueImportDependenciesFromSource(input.file, input.source),
+    dependencies:
+      input.dependencies ??
+      extractArkRunValueImportDependenciesFromSource(input.file, input.source, options),
     layerForFile: input.layerForFile,
     classification: input.classification,
   });

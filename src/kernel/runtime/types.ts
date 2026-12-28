@@ -89,8 +89,14 @@ export interface ArkKernel extends ArkRunComponentContainer {
    */
   startInspector(options?: StartArkRunInspectorOptions): Promise<ArkRunInspectorHandle>;
   /**
-   * Tear down kernel resources: unsubscribes broker.onInbound, stops any started
-   * inspectors, clears trace sinks, bus subscriptions, and pending timers.
+   * Shut the kernel down in this order: unsubscribe broker.onInbound, start no more
+   * workflow steps, end workflow retry delays, and stop the inspectors; wait for the
+   * running steps, handlers, projections, and broker handoffs, at most
+   * `disposeTimeoutMs`; clear the bus subscriptions and trace sinks.
+   *
+   * A running workflow stops after its current step and stays resumable. A step that
+   * ends after the limit is not saved, so `resume()` runs it again. A handler or a step
+   * that awaits `dispose()` waits for itself until the limit.
    */
   dispose(): Promise<void>;
   /** Alias for `dispose()`. */
@@ -118,7 +124,8 @@ export interface CreateArkKernelOptions {
   metadata?: MetadataRegistry;
   projections?: ProjectionRegistry;
   /**
-   * Cap for in-memory event history, trace, and audit records.
+   * Cap for in-memory event history, trace, audit, and event-buffer records, and
+   * for finished workflows in the default workflow store.
    * Defaults to DEFAULT_MAX_HISTORY_SIZE (1000); oldest records are evicted
    * first. Pass Infinity for unbounded retention (pre-1.6 behavior).
    */
@@ -127,6 +134,12 @@ export interface CreateArkKernelOptions {
    * Maximum entries kept in the Order decision tape. Default: 500.
    */
   maxDecisionTapeSize?: number;
+  /**
+   * Longest time in milliseconds that `dispose()` waits for running steps, handlers,
+   * projections, and broker handoffs. Default: 5000. Keep it below the grace time of the
+   * host (often 10 to 30 seconds). 0 does not wait for work that needs a timer or I/O.
+   */
+  disposeTimeoutMs?: number;
   autoApplyProjections?: boolean;
   strictRegistry?: boolean;
   validateIntentNaming?: boolean;

@@ -1265,3 +1265,95 @@ describe('§10 enforced invariant requires coverageRoots', () => {
     expect(hit[0]?.ruleId).toBe(INVARIANT_COVERAGE_ROOTS_RULE_ID);
   });
 });
+
+describe('which titles name an invariant', () => {
+  const covered = (id: string, title: string) =>
+    countsAsCoverage(
+      classifyCoverage(
+        { id, coverage: { test: true } },
+        { fileContents: { 'a.test.ts': `it(${JSON.stringify(title)}, () => {});` }, testFiles: ['a.test.ts'] }
+      )
+    );
+
+  it.each([
+    ['INV-TOTAL', 'INV-TOTAL holds'],
+    ['INV-TOTAL', 'INV-TOTAL: holds'],
+    ['INV-TOTAL', '[INV-TOTAL] holds'],
+    ['INV-TOTAL', 'holds (INV-TOTAL).'],
+    ['INV-TOTAL', 'INV-TOTAL/INV-CAP hold'],
+    ['INV-TOTAL', 'inv-total holds'],
+    ['order.total', 'order.total holds'],
+  ])('%s: %s', (id, title) => {
+    expect(covered(id, title)).toBe(true);
+  });
+
+  it.each([
+    ['INV-TOTAL', 'INV-TOTAL-CAP holds'],
+    ['INV-1', 'INV-10 holds'],
+    ['INV-TOTAL', 'MY-INV-TOTAL holds'],
+    ['INV-TOTAL', 'INV-TOTAL_max holds'],
+    ['order.total', 'order.total.cap holds'],
+    ['total', 'order.total holds'],
+  ])('%s is not in: %s', (id, title) => {
+    expect(covered(id, title)).toBe(false);
+  });
+
+  it('a longer id is not a mention of the shorter one', () => {
+    expect(
+      classifyCoverage(
+        { id: 'INV-1', coverage: { test: true } },
+        { fileContents: { 'a.test.ts': "it('INV-10 holds', () => {});" }, testFiles: ['a.test.ts'] }
+      )
+    ).toEqual({ kind: 'none' });
+  });
+
+  it('says where a disabled title was found', () => {
+    expect(
+      classifyCoverage(
+        { id: 'INV-1', coverage: { test: true } },
+        { fileContents: { 'a.test.ts': "xit('INV-1 holds', () => {});" }, testFiles: ['a.test.ts'] }
+      )
+    ).toEqual({ kind: 'mention-only', file: 'a.test.ts', context: 'string' });
+  });
+
+  it('a private member proves `Class.member`', () => {
+    for (const symbol of ['Order.ensure', 'Order.#ensure']) {
+      expect(
+        classifyCoverage(
+          { id: 'INV-1', coverage: { test: false, symbol } },
+          { fileContents: { 'src/order.ts': 'export class Order { #ensure() { return 1; } }' } }
+        )
+      ).toMatchObject({ kind: 'declaration', shape: 'method' });
+    }
+  });
+});
+
+describe('a suite that names no invariant', () => {
+  const evaluate = (extra: Record<string, unknown>) =>
+    evaluateInvariantCoverage({
+      arkRules: catalog(),
+      fileContents: {},
+      testFiles: [],
+      ...extra,
+    }).violations[0]!;
+  const stats = (testFilesRead: number, budget = 0) => ({
+    filesRead: testFilesRead,
+    filesLoaded: 0,
+    testFilesRetained: 0,
+    testFilesRead,
+    maxFiles: 400,
+    discarded: { budget, noInvariantMention: testFilesRead, oversize: 0, unreadable: 0, depthLimited: 0, outOfRoot: 0 },
+  });
+
+  it('is a proven gap when the scan read test files', () => {
+    const violation = evaluate({ coverageStats: stats(1) });
+    expect(violation).toMatchObject({ kind: 'tests-disappeared', failsStrict: true });
+    expect(violation.message).toContain('a suite exists');
+  });
+
+  it('stays partial when no test file was read', () => {
+    for (const extra of [{}, { coverageStats: stats(0) }, { coverageStats: stats(1), testGlobsMissing: true }]) {
+      expect(evaluate(extra)).toMatchObject({ kind: 'never-had-tests', failsStrict: false });
+    }
+  });
+});

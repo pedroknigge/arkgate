@@ -6,83 +6,69 @@ import path from 'node:path';
 import {
   arkCommand,
   detectPackageManager,
-  execCommandParts,
   execRunner,
   presentLockfiles,
 } from '../ark-shared.mjs';
-import { npxArkgatePrefixLength } from './package-manager.mjs';
+import { projectDirInRepository } from './ci-workflow-files.mjs';
+import { withCompactHost } from './compact-router.mjs';
+import { hookRunner, npxArkgatePrefixLength } from './package-manager.mjs';
 import {
   codexPromptsDir,
   codexSkillsDir,
   codexConfigPath,
+  codexHomeHasOwnOrBrokenArk,
   isTempOrUpgradeRoot,
-  upsertCodexMcpTable,
   usesDefaultCodexHome,
   wireCodexMcp,
 } from './codex-home.mjs';
+import { PREFERRED_MCP_BIN } from './hook-templates.mjs';
+import { addMissingArkHooks } from './hook-merge.mjs';
 import {
-  PREFERRED_MCP_BIN,
-  antigravityHooks,
-  claudeSettings,
-  codexHooks,
-  codexProjectConfig,
-  cursorHooks,
-  grokHooks,
-  grokProjectConfig,
-  mergeAntigravityArkHook,
-  mergeClaudeStyleArkHooks,
-  mergeCursorArkHook,
-  mergeOpencodeArkMcp,
-  opencodeProjectConfig,
-} from './hook-templates.mjs';
+  GENERATED_WORKFLOW,
+  buildManagedAssetCatalog,
+  mergeableGateFile,
+} from './managed-asset-catalog.mjs';
+import {
+  isManagedAssetCustomizedOnDisk,
+  syncManagedManifestFromDisk,
+  tryReadManagedManifest,
+} from './managed-upgrade.mjs';
 import {
   hasCheckArchitectureScript,
   ensureTypecheckScript,
   compactRouterHost,
-  mergeArkMcpJson,
-  MCP_JSON_GATE_FILES,
-  CLAUDE_STYLE_HOOK_FILES,
+  inspectArkCiGate,
   writeTemplate,
 } from './gate-files.mjs';
 import {
-  packageManager,
-  agentInstructions,
-  mcpJson,
-  githubWorkflow,
-  detectCiNode,
-  cursorRule,
-  instructionRule,
-  compactAgentInstructions,
-  codexTomlSnippet,
+  repositoryTopWorkflow,
+  repositoryTopWorkflowNote,
   arkCheckCommand,
   checkArchitectureScriptSnippet,
   ensureCheckArchitectureScript,
 } from './ci-and-commands.mjs';
-// Break cycle with managed-upgrade (it imports buildManagedAssetCatalog from here).
-// Static import would form CIRCULAR_DEPENDENCY under mother --strict.
-import { createRequire } from 'node:module';
-const requireFromHere = createRequire(import.meta.url);
-function loadManagedUpgrade() {
-  return requireFromHere('./managed-upgrade.mjs');
-}
+import { KNOWN_TOOLS, resolveTools, verifyHostSkillCatalog } from './skill-install.mjs';
 import {
-  resolveTools,
-  SKILL_TOOL_TARGETS,
-  skillTemplates,
-  stampSkill,
-  arkPackageVersion,
-  verifyHostSkillCatalog,
-  canonicalSkillPath,
-  usesCanonicalSkillCatalog,
-} from './skill-install.mjs';
+  MCP_REGISTRATION_FILES,
+  arkMcpRegistrationState,
+  mcpRegistrationFilesFor,
+  refreshArkMcpRegistration,
+  registerArkMcp,
+  repairArkMcpRegistration,
+} from './mcp-registration.mjs';
+import {
+  MANAGED_MANIFEST_PATH,
+  acceptPathCommand,
+  isInstallRecord,
+  recordInstall,
+  withManagedRecord,
+} from './managed-record.mjs';
 import { applySkillCatalogFollowup } from './skill-catalog-apply.mjs';
 import { installRepoSkillFile, skillInstallNote } from './skill-write.mjs';
 import { detectDeployPathQuality } from './deploy-path.mjs';
 import {
-  stripMcpServerArgs,
-  stripOpencodeMcpCommand,
   COMMAND_GATE_TEXT_FILES,
-  COMMAND_GATE_JSON_FILES,
+  HOST_HOOK_FILES,
   PREFERRED_CHECK_BIN,
   RUNNER_BEFORE_ARK,
 } from './mcp-adoption.mjs';
@@ -93,40 +79,44 @@ import {
   validateSelectedTools,
 } from './enforcement-profiles.mjs';
 
+export { buildManagedAssetCatalog };
+
+/** The runner that the installer writes before an Ark command in this file. */
+function runnerForFile(root, rel) {
+  return HOST_HOOK_FILES.includes(rel) ? hookRunner(root) : execRunner(root);
+}
+
+/** Files that Ark writes whose Ark command does not use the runner of this project. */
 export function staleRunnerGateFiles(root) {
-  const want = execRunner(root);
-  if (want === 'npx') return [];
   const stale = [];
-  for (const rel of COMMAND_GATE_TEXT_FILES) {
-    let text;
-    try {
-      text = fs.readFileSync(path.join(root, rel), 'utf8');
-    } catch {
-      continue;
-    }
-    RUNNER_BEFORE_ARK.lastIndex = 0;
-    let match;
-    while ((match = RUNNER_BEFORE_ARK.exec(text))) {
-      if (match[0] !== want) {
-        stale.push(rel);
-        break;
-      }
-    }
+  const workflow = projectDirInRepository(root) === '.' ? [GENERATED_WORKFLOW] : [];
+  for (const rel of [...COMMAND_GATE_TEXT_FILES, ...workflow]) {
+    const runners = readRegistration(root, rel)?.match(RUNNER_BEFORE_ARK) ?? [];
+    const want = runners.length > 0 ? runnerForFile(root, rel) : '';
+    if (runners.some((runner) => runner !== want)) stale.push(rel);
   }
-  for (const rel of COMMAND_GATE_JSON_FILES) {
-    let json;
-    try {
-      json = JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
-    } catch {
-      continue;
-    }
-    const ark = json?.mcpServers?.ark;
-    if (!ark || !ark.command) continue;
+  for (const rel of MCP_REGISTRATION_FILES) {
+    const { command, args } = arkMcpRegistrationState(rel, readRegistration(root, rel));
+    // `node` starts the installed launcher; an absent or custom launch has no command here.
+    if (!command || command === 'node') continue;
+    const want = execRunner(root);
     // Unpinned project: a bare `npx <bin>` MCP entry 404s the same way a text command does.
-    const barePinnedNpx = want.startsWith('npx ') && npxArkgatePrefixLength(ark.args) === 0;
-    if (ark.command !== want.split(' ')[0] || barePinnedNpx) stale.push(rel);
+    const barePinnedNpx = want.startsWith('npx ') && npxArkgatePrefixLength(args) === 0;
+    if (command !== want.split(' ')[0] || barePinnedNpx) stale.push(rel);
   }
   return stale;
+}
+
+/** The migration does not touch the workflow: its setup and install steps change with the runner. */
+export function staleRunnerFix(root, stale) {
+  const migrate = `run ${arkCommand(root, 'ark-check', '--install-agent-gates --migrate-commands')}`;
+  const workflow =
+    `change the install step and the runner in ${GENERATED_WORKFLOW}, ` +
+    `or delete it and run ${arkCommand(root, 'ark', 'start --apply')} again`;
+  return [
+    ...(stale.some((rel) => rel !== GENERATED_WORKFLOW) ? [migrate] : []),
+    ...(stale.includes(GENERATED_WORKFLOW) ? [workflow] : []),
+  ].join('; ');
 }
 
 // When more than one lockfile is present the project is ambiguous. detectPackageManager()
@@ -150,130 +140,16 @@ export function warnLockfileConflict(root) {
   );
 }
 
-/**
- * Canonical, side-effect-free catalog of project assets emitted by the gate installer.
- * Upgrade consumes this same allowlist; a manifest can record identities but can never
- * introduce a new write path.
- */
-export function buildManagedAssetCatalog({ root, tools, compact = false, skillsOnly = false }) {
-  const selectedTools = tools instanceof Set ? tools : new Set(tools ?? []);
-  const assets = [];
-  // Path-keyed: codex + antigravity both target `.agents/skills/*/SKILL.md` (and
-  // antigravity + gemini share GEMINI.md). Duplicate plan entries caused apply to
-  // write once then fail the second pre-image assert (field: web-predial-ar).
-  const byPath = new Map();
-  const add = (relativePath, content, kind = 'gate', scope = 'whole-file') => {
-    const existing = byPath.get(relativePath);
-    if (existing) {
-      // Shared destinations (codex+antigravity skills, antigravity+gemini GEMINI.md)
-      // must agree on bytes; silent first-wins would hide divergent host templates.
-      if (existing.content !== content || existing.kind !== kind || existing.scope !== scope) {
-        throw new Error(
-          `managed asset catalog conflict at ${JSON.stringify(relativePath)}: ` +
-            `hosts produced different content/kind/scope for the same path`
-        );
-      }
-      return;
-    }
-    const asset = {
-      relativePath,
-      content,
-      kind,
-      scope,
-      templateId: `${kind}:${relativePath}`,
-    };
-    byPath.set(relativePath, asset);
-    assets.push(asset);
-  };
-
-  if (!skillsOnly) {
-    const compactHost = compact ? [...selectedTools][0] ?? null : null;
-    add(
-      'AGENTS.md',
-      compact ? compactAgentInstructions(root, compactHost) : agentInstructions(root)
-    );
-    // Always write project MCP registration — compact hosts other than Claude still need
-    // project-bound ark_identity/ark_manifest (field: compact Grok start left doctor reporting Missing .mcp.json
-    // when AGENTS lost compact markers or hosts were mixed).
-    add('.mcp.json', mcpJson(root));
-    const deploy = detectDeployPathQuality(root);
-    add(
-      '.github/workflows/ark-check.yml',
-      githubWorkflow(packageManager(root), detectCiNode(root), {
-        hasLintScript: deploy.hasLintScript,
-        hasTypecheckScript: deploy.hasTypecheckScript,
-      })
-    );
-    if (selectedTools.has('cursor')) {
-      // Write-gate order: pre-hook first, MCP prepare as fallback + identity.
-      add('.cursor/hooks.json', cursorHooks(root));
-      add('.cursor/mcp.json', mcpJson(root));
-      if (!compact) add('.cursor/rules/ark.mdc', cursorRule(root));
-    }
-    if (selectedTools.has('claude')) add('.claude/settings.json', claudeSettings(root));
-    if (selectedTools.has('codex')) {
-      add('.codex/hooks.json', codexHooks(root));
-      add('.codex/config.toml', codexProjectConfig(root), 'gate', 'toml-section');
-      if (!compact) add('docs/ark-codex-config.toml', codexTomlSnippet(root));
-    }
-    if (selectedTools.has('grok')) {
-      add('.grok/hooks/ark-write-gate.json', grokHooks(root));
-      // #406: same primary-table merge as Codex — never overwrite user TOML wholesale.
-      add('.grok/config.toml', grokProjectConfig(root), 'gate', 'toml-section');
-    }
-    if (selectedTools.has('antigravity')) {
-      add('.agents/hooks.json', antigravityHooks(root));
-      // Official workspace MCP. Antigravity does not load repo-root `.mcp.json`.
-      add('.agents/mcp_config.json', mcpJson(root));
-      // Still useful for Gemini CLI / legacy Gemini consumers sharing the tree.
-      add('GEMINI.md', instructionRule(root));
-    }
-    if (selectedTools.has('opencode')) {
-      add('opencode.json', opencodeProjectConfig(root), 'gate', 'json-merge');
-    }
-    if (selectedTools.has('windsurf')) add('.windsurf/rules/ark.md', instructionRule(root));
-    if (selectedTools.has('cline')) add('.clinerules/ark.md', instructionRule(root));
-    if (selectedTools.has('copilot')) {
-      add('.github/copilot-instructions.md', instructionRule(root));
-    }
-    if (selectedTools.has('kiro')) add('.kiro/steering/ark.md', instructionRule(root));
-    if (selectedTools.has('roo')) add('.roo/rules/ark.md', instructionRule(root));
-    if (selectedTools.has('continue')) add('.continue/rules/ark.md', instructionRule(root));
-    if (selectedTools.has('gemini')) add('GEMINI.md', instructionRule(root));
-  }
-
-  const version = arkPackageVersion();
-  const skills = skillTemplates().map(([name, content]) => [name, stampSkill(content, version)]);
-  const skillPaths = new Set();
-  if (!compact) {
-    const skillTools = [...selectedTools].filter((tool) => SKILL_TOOL_TARGETS[tool]);
-    const writeCanonical = skillTools.some((tool) => usesCanonicalSkillCatalog(tool));
-    if (writeCanonical) {
-      for (const [name, content] of skills) {
-        const relativePath = canonicalSkillPath(name);
-        skillPaths.add(relativePath);
-        add(relativePath, content, 'skill');
-      }
-    }
-    for (const tool of skillTools) {
-      if (usesCanonicalSkillCatalog(tool)) continue;
-      const target = SKILL_TOOL_TARGETS[tool];
-      for (const [name, content] of skills) {
-        const relativePath = target(name);
-        skillPaths.add(relativePath);
-        add(relativePath, content, 'skill');
-      }
-    }
-  }
-  return { assets, skills, skillPaths, version };
-}
-
 // --migrate-commands: rewrite ONLY the Ark command runner in existing gate files to the
 // project's package manager (no --force clobber). Closes the upgrade gap where a repo that
 // adopted before the package-manager-aware templates keeps a stale `npx`.
-// Also normalizes MCP JSON to a single preferred bin (arkgate-mcp), stripping any dual
-// ark-mcp + arkgate-mcp residue left by partial renames during package identity cutover.
+// A registered Ark MCP server gets its current launch command; dual ark-mcp + arkgate-mcp
+// residue from partial renames collapses to one.
 export function runMigrateCommands(root) {
+  withManagedRecord(root, () => migrateCommands(root));
+}
+
+function migrateCommands(root) {
   const runner = execRunner(root);
   const changed = [];
   for (const rel of COMMAND_GATE_TEXT_FILES) {
@@ -284,53 +160,28 @@ export function runMigrateCommands(root) {
     } catch {
       continue;
     }
-    let next = text.replace(RUNNER_BEFORE_ARK, runner);
+    let next = text.replace(RUNNER_BEFORE_ARK, runnerForFile(root, rel));
     // Prefer primary product bins in command strings (aliases still work if left alone).
     next = next
-      .replace(/\bark-mcp\b/g, PREFERRED_MCP_BIN)
-      .replace(/\bark-check\b/g, PREFERRED_CHECK_BIN);
+      .replace(/\bark-mcp\b(?!\.mjs)/g, PREFERRED_MCP_BIN)
+      .replace(/\bark-check\b(?!\.mjs)/g, PREFERRED_CHECK_BIN);
     // Do not blanket-replace bare `ark` — it appears in prose ("Ark check", product name).
     if (next !== text) {
       fs.writeFileSync(full, next);
       changed.push(rel);
     }
   }
-  for (const rel of COMMAND_GATE_JSON_FILES) {
+  for (const rel of MCP_REGISTRATION_FILES) {
     const full = path.join(root, rel);
-    let json;
+    let text;
     try {
-      json = JSON.parse(fs.readFileSync(full, 'utf8'));
+      text = fs.readFileSync(full, 'utf8');
     } catch {
       continue;
     }
-    // OpenCode: mcp.ark.command is a single argv array (type: local), not mcpServers.ark.args.
-    if (rel === 'opencode.json') {
-      const ark = json?.mcp?.ark;
-      if (!ark || typeof ark !== 'object' || !Array.isArray(ark.command)) continue;
-      const argv = ark.command.filter((entry) => typeof entry === 'string');
-      if (argv.length === 0) continue;
-      // Drop runners + any ark* bin names; keep only server flags (e.g. --root .).
-      const binArgs = stripOpencodeMcpCommand(argv);
-      const parts = execCommandParts(root, PREFERRED_MCP_BIN, binArgs);
-      const preferredArgv = [parts.command, ...parts.args];
-      if (JSON.stringify(argv) === JSON.stringify(preferredArgv)) continue;
-      json.mcp.ark = {
-        ...ark,
-        type: ark.type ?? 'local',
-        command: preferredArgv,
-        enabled: ark.enabled !== false,
-      };
-      fs.writeFileSync(full, `${JSON.stringify(json, null, 2)}\n`);
-      changed.push(rel);
-      continue;
-    }
-    const ark = json?.mcpServers?.ark;
-    if (!ark) continue;
-    const binArgs = stripMcpServerArgs(ark.args);
-    const parts = execCommandParts(root, PREFERRED_MCP_BIN, binArgs);
-    if (ark.command !== parts.command || JSON.stringify(ark.args) !== JSON.stringify(parts.args)) {
-      json.mcpServers.ark = { ...ark, ...parts };
-      fs.writeFileSync(full, `${JSON.stringify(json, null, 2)}\n`);
+    const next = repairArkMcpRegistration(rel, text, root);
+    if (next !== text) {
+      fs.writeFileSync(full, next);
       changed.push(rel);
     }
   }
@@ -341,22 +192,47 @@ export function runMigrateCommands(root) {
   } else {
     for (const rel of changed) console.log(`  updated ${rel}`);
     console.log(
-      `  (runner + single MCP bin \`${PREFERRED_MCP_BIN}\`; customized non-command content is untouched.)`
+      '  (runner + single MCP launch command; customized non-command content is untouched.)'
     );
   }
+  const stale = staleRunnerGateFiles(root);
+  if (stale.length > 0) console.log(`  Still stale: ${stale.join(', ')} — ${staleRunnerFix(root, stale)}.`);
   warnLockfileConflict(root);
 }
 
-/** Shared host files Ark merges into (keeps sibling servers / hooks / keys). */
-function mergeableGateFile(relativePath) {
-  if (relativePath === 'opencode.json') return { fn: mergeOpencodeArkMcp, forceReplaces: false };
-  if (relativePath === '.cursor/hooks.json') return { fn: mergeCursorArkHook, forceReplaces: false };
-  if (relativePath === '.agents/hooks.json') return { fn: mergeAntigravityArkHook, forceReplaces: false };
-  if (CLAUDE_STYLE_HOOK_FILES.includes(relativePath)) {
-    return { fn: mergeClaudeStyleArkHooks, forceReplaces: true };
+/** Text of a host registration file: '' when there is none, null when it cannot be read. */
+function readRegistration(root, relativePath) {
+  try {
+    return fs.readFileSync(path.join(root, relativePath), 'utf8');
+  } catch (error) {
+    return error?.code === 'ENOENT' ? '' : null;
   }
-  if (MCP_JSON_GATE_FILES.includes(relativePath)) return { fn: mergeArkMcpJson, forceReplaces: true };
-  return null;
+}
+
+/** Keep registrations that are there current; add one only when `--with-mcp` asks for it. */
+function installArkMcpRegistrations(root, tools, args) {
+  const requested = args.withMcp ? mcpRegistrationFilesFor(tools) : [];
+  return MCP_REGISTRATION_FILES.flatMap((relativePath) => {
+    const asked = requested.includes(relativePath);
+    const existing = readRegistration(root, relativePath);
+    if (existing === null) return asked ? { relativePath, status: 'failed' } : [];
+    let next = existing;
+    if (asked) next = registerArkMcp(relativePath, existing, root, args.force);
+    else if (args.skillsOnly || arkMcpRegistrationState(relativePath, existing).state !== 'managed') return [];
+    else next = refreshArkMcpRegistration(relativePath, existing, root);
+    if (next === null) return { relativePath, status: 'skipped-non-ark' };
+    if (next === existing) return { relativePath, status: 'skipped' };
+    return writeTemplate(root, relativePath, next, true);
+  });
+}
+
+/** False only when the compact AGENTS.md is proven to be as Ark wrote it. A link gives no proof. */
+function isEditedRouter(root, content) {
+  try {
+    return isManagedAssetCustomizedOnDisk(root, 'AGENTS.md', content);
+  } catch {
+    return true;
+  }
 }
 
 export function runInstallAgentGates(args) {
@@ -401,13 +277,8 @@ export function runInstallAgentGates(args) {
   // --install-agent-gates (no --force / --compact) defaults to skills-only so a
   // refresh cannot clobber customized gates or invalidate upgrade planDigest.
   // Missing AGENTS still gets a full install (gates need repair).
-  const {
-    MANAGED_MANIFEST_PATH,
-    tryReadManagedManifest,
-    isManagedAssetCustomizedOnDisk,
-    syncManagedManifestFromDisk,
-  } = loadManagedUpgrade();
-  const managedPresent = Boolean(tryReadManagedManifest(root));
+  const manifest = tryReadManagedManifest(root);
+  const managedPresent = manifest !== null && !isInstallRecord(manifest);
   let defaultedSkillsOnly = false;
   if (
     managedPresent &&
@@ -419,8 +290,11 @@ export function runInstallAgentGates(args) {
     args.skillsOnly = true;
     defaultedSkillsOnly = true;
   }
+  // Without --tools, a compact run keeps the host that AGENTS.md already names.
+  const priorCompactHost = compactRouterHost(root);
+  const keptHost = KNOWN_TOOLS.includes(priorCompactHost) ? priorCompactHost : null;
   const { tools, source } = args.compact && args.tools == null
-    ? { tools: new Set(), source: 'compact-none' }
+    ? { tools: new Set(keptHost ? [keptHost] : []), source: keptHost ? 'compact-kept' : 'compact-none' }
     : resolveTools(args);
   if (args.compact && tools.size > 1) {
     console.error('--compact accepts exactly one selected host. Pass --tools <host>.');
@@ -432,6 +306,8 @@ export function runInstallAgentGates(args) {
       ? 'from --tools'
       : source === 'detected'
         ? 'auto-detected from config dirs'
+        : source === 'compact-kept'
+          ? 'from AGENTS.md'
         : source === 'compact-none'
           ? 'no active host detected'
         : 'default set — no agent config dirs found';
@@ -483,27 +359,13 @@ export function runInstallAgentGates(args) {
     tools,
     compact: args.compact,
     skillsOnly: args.skillsOnly,
+    codexMcpSnippet: args.withMcp,
   });
   const { skills, version } = catalog;
   const assetKindByPath = new Map(
     catalog.assets.map((asset) => [asset.relativePath, asset.kind ?? 'gate'])
   );
   const templates = catalog.assets.map(({ relativePath, content }) => [relativePath, content]);
-
-  // A compact router can be moved back from an explicit host removal. Delete the
-  // generic MCP file only when it exactly matches Ark's generated artifact.
-  const priorCompactHost = compactRouterHost(root);
-  if (args.compact && priorCompactHost === 'none' && [...tools][0]) {
-    const genericMcp = path.join(root, '.mcp.json');
-    try {
-      if (fs.readFileSync(genericMcp, 'utf8') === mcpJson(root)) {
-        fs.rmSync(genericMcp);
-        earlyWritten.add('.mcp.json');
-      }
-    } catch {
-      // Missing or customized user MCP configuration is deliberately retained.
-    }
-  }
 
   const results = templates.map(([relativePath, content]) => {
     // S4.1: preserve content-identity customized/conflicted managed assets even under --force.
@@ -514,38 +376,14 @@ export function runInstallAgentGates(args) {
     if (
       args.force &&
       managedPresent &&
-      kind !== 'skill' &&
       isManagedAssetCustomizedOnDisk(root, relativePath, content, kind)
     ) {
+      const existing = readRegistration(root, relativePath);
+      const upgraded = addMissingArkHooks(relativePath, existing, content) ?? existing;
+      if (upgraded !== existing) return writeTemplate(root, relativePath, upgraded, true);
       return { relativePath, status: 'skipped-customized' };
     }
-    if (relativePath === '.codex/config.toml' || relativePath === '.grok/config.toml') {
-      const fullPath = path.join(root, relativePath);
-      let existing = '';
-      try {
-        existing = fs.readFileSync(fullPath, 'utf8');
-      } catch {
-        // A missing project config starts from the generated Ark table.
-      }
-      const tableStart = content.indexOf('[mcp_servers.ark]');
-      const generatedPrelude = tableStart > 0 ? content.slice(0, tableStart) : '';
-      const mergeBase = generatedPrelude
-        ? existing
-            .replace(generatedPrelude, '')
-            .replace(
-              /^# Generated by ark-check --install-agent-gates \(Codex project scope\)\.\n# Restart Codex after changes; MCP servers are loaded when the project session starts\.\n/m,
-              ''
-            )
-            .replace(
-              /^# Generated by ark-check --install-agent-gates \(Grok Build project scope\)\.\n# Restart Grok \(or \/mcps → refresh\) after changes\. Also loads repo-root \.mcp\.json\.\n/m,
-              ''
-            )
-        : existing;
-      const merged = upsertCodexMcpTable(mergeBase, 'ark', content);
-      if (merged === existing) return { relativePath, status: 'skipped' };
-      return writeTemplate(root, relativePath, merged, true);
-    }
-    const merge = mergeableGateFile(relativePath);
+    const merge = mergeableGateFile(relativePath, args.force);
     if (merge) {
       // Upsert Ark's entry into a shared host file without --force; never wipe sibling keys.
       let existing = '';
@@ -565,13 +403,17 @@ export function runInstallAgentGates(args) {
       if (merged === existing) return { relativePath, status: 'skipped' };
       return writeTemplate(root, relativePath, merged, true);
     }
-    return writeTemplate(
-      root,
-      relativePath,
-      content,
-      args.force || (args.compact && relativePath === 'AGENTS.md' && priorCompactHost !== null)
-    );
+    const isRouter = args.compact && relativePath === 'AGENTS.md' && priorCompactHost !== null;
+    if (isRouter && !args.force && isEditedRouter(root, content)) {
+      // The user edited this router: change only the parts that Ark writes in it.
+      const existing = readRegistration(root, relativePath);
+      const next = withCompactHost(existing, root, priorCompactHost, [...tools][0] ?? 'none');
+      if (next === null || next === existing) return { relativePath, status: 'skipped' };
+      return writeTemplate(root, relativePath, next, true);
+    }
+    return writeTemplate(root, relativePath, content, args.force || isRouter);
   });
+  results.push(...installArkMcpRegistrations(root, tools, args));
 
   console.log(
     `Ark agent gate templates (scope=repo; source=${version ? `arkgate@${version}` : 'arkgate@unknown'}):`
@@ -606,9 +448,11 @@ export function runInstallAgentGates(args) {
     console.log(`  ${marker.padEnd(7)} ${result.relativePath}${note}`);
   }
   if (preservedCustomized > 0 && !args.json) {
+    const kept = results.filter((result) => result.status === 'skipped-customized');
     console.log(
-      `  ${preservedCustomized} customized managed asset(s) preserved (use ark upgrade --accept-conflicts to overwrite deliberately).`
+      `  ${preservedCustomized} customized managed asset(s) preserved. To replace them (their edits are lost):`
     );
+    console.log(`    ${acceptPathCommand(root, kept.map((result) => result.relativePath))}`);
   }
   if (staleSkipped > 0 && !args.skillsOnly) {
     console.log('');
@@ -626,8 +470,8 @@ export function runInstallAgentGates(args) {
     args,
   });
 
-  // Optional legacy/home fallback. Normal Codex installs use the project-scoped
-  // .codex/config.toml above, avoiding cross-project primary binding conflicts.
+  // Optional legacy/home fallback. A project-scoped .codex/config.toml registration
+  // (above) is preferred: it avoids cross-project primary binding conflicts.
   //
   // Skip home MCP mutation when the project root is a temp/upgrade scratch *and*
   // CODEX_HOME is the default (~/.codex). Fixtures and agent smokes must not rewrite
@@ -635,8 +479,14 @@ export function runInstallAgentGates(args) {
   // home *skills* below; MCP binding of a temp root into default home is never safe.
   // A redirected CODEX_HOME (tests/isolation) may still wire as requested.
   let codexMcp = null;
-  const wantCodexWire = !args.compact && !args.skillsOnly && args.codexHome;
-  const projectCodexMcp = fs.existsSync(path.join(root, '.codex', 'config.toml'));
+  const codexProjectConfig = '.codex/config.toml';
+  const projectCodexMcp =
+    arkMcpRegistrationState(codexProjectConfig, readRegistration(root, codexProjectConfig)).state !==
+    'absent';
+  const wantCodexWire =
+    !args.compact &&
+    args.codexHome &&
+    (args.withMcp || (!args.skillsOnly && codexHomeHasOwnOrBrokenArk(root)));
   const skipHomeWire =
     wantCodexWire &&
     ((isTempOrUpgradeRoot(root) && usesDefaultCodexHome()) || projectCodexMcp);
@@ -676,6 +526,8 @@ export function runInstallAgentGates(args) {
   if (reportPartialInstall({
     root,
     tools,
+    withMcp: args.withMcp,
+    codexHome: args.codexHome,
     results,
     homeResults,
     earlyWritten,
@@ -692,6 +544,14 @@ export function runInstallAgentGates(args) {
       return;
     }
     console.log(`\nHard-write hook verified for ${writeRequest.host}.`);
+  }
+  if (!managedPresent || !args.force) {
+    recordInstall(root, {
+      assets: catalog.assets,
+      hosts: [...tools].sort(),
+      profile: args.compact ? 'compact' : 'full',
+      updateOnly: args.skillsOnly,
+    });
   }
   // S4.1: after --force, recompute ark.managed.json so a prior upgrade planDigest
   // is not left silently broken (field: force clobber → digest mismatch).
@@ -730,6 +590,12 @@ export function runInstallAgentGates(args) {
     }
   }
 
+  const topWorkflow =
+    args.skillsOnly || inspectArkCiGate(root).present
+      ? null
+      : repositoryTopWorkflow(root, detectDeployPathQuality(root));
+  if (topWorkflow) console.log(`\n${repositoryTopWorkflowNote(topWorkflow)}`);
+
   console.log('');
   console.log('Next steps:');
   console.log('  1. Review the generated files and commit the ones that match your tools.');
@@ -741,19 +607,19 @@ export function runInstallAgentGates(args) {
   if (tools.has('antigravity') && !args.compact) {
     console.log('');
     console.log('  Antigravity: PreToolUse deny is hard for listed write tools when hooks are trusted.');
-    console.log('    - Install path: `.agents/hooks.json` + `.agents/mcp_config.json` (+ GEMINI.md for legacy Gemini consumers).');
-    console.log('    - Trust project hooks; refresh MCP (`/mcp` or restart); pair with required CI --strict-merge.');
+    console.log('    - Install path: `.agents/hooks.json` (+ GEMINI.md for legacy Gemini consumers).');
+    console.log('    - Trust project hooks; pair with required CI --strict-merge.');
   }
   if (tools.has('opencode') && !args.compact) {
     console.log('');
     console.log('  OpenCode write path (honest):');
-    console.log('    - Local: advisory MCP in opencode.json (optional experimental plugin only).');
+    console.log('    - Local: no write hook. Run the check above after edits (optional experimental plugin only).');
     console.log('    - Hard merge backstop: CI --strict-merge + required status check.');
     console.log('    - Not equivalent to Claude/Grok/Antigravity PreToolUse hard-write.');
   }
   if ((tools.has('codex') || args.codexHome)) {
     console.log('');
-    if (tools.has('codex') && !args.skillsOnly) {
+    if (projectCodexMcp && tools.has('codex') && !args.skillsOnly) {
       printCodexActivationHandoff(root, codexProjectConfigured, runtimeActivation);
     }
     if (codexMcp && codexMcp.status !== 'failed') {
@@ -766,6 +632,7 @@ export function runInstallAgentGates(args) {
       console.log('  Codex write path (honest):');
       console.log('    - Local: .codex/hooks.json PreToolUse hard-blocks a complete local apply_patch (Codex CLI / local Desktop) once the project is trusted and a hook run is runtime-observed; on disk it is configured, not verified.');
       console.log('    - Outside that claim (hosted tools, hook opt-out, shell writes, incomplete patch reconstruction): CI --strict-merge + required status check.');
+      console.log('    - Codex skips a new or changed hook until you trust it: open /hooks and review each Ark hook.');
       console.log('    - Repair envelopes may emit, but Codex reinjection is not guaranteed (unlike Claude/Grok hard-write + repair).');
     }
     if (args.codexHome) {

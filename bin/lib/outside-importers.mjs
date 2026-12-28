@@ -4,7 +4,7 @@
  * Shared by files nothing imports (ADR 0037), which counts test and outside
  * importers, and the invariant mutation probe (ADR 0039), which needs the
  * test files that import a symbol file to pick covering tests. One walk, one
- * test classifier, one lexical resolver, so the two never disagree on which
+ * test classifier, one resolver, so the two never disagree on which
  * test imports what.
  *
  * Bounded: at most 5000 non-governed files of 256 KB each, depth 8.
@@ -13,8 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { namedModuleBindings } from './ast-scan.mjs';
 import { probeGoverned } from './entry-points-io.mjs';
-import { readTsconfigAliases, resolveSpecifierToRel } from './import-resolve.mjs';
 import { coverageOptionsFromConfig, matchSimpleGlob } from './invariant-coverage-io.mjs';
+import { openSpecifierResolver } from './resolved-candidate-facts.mjs';
 
 export const MAX_EXTERNAL_IMPORTER_FILES = 5000;
 const MAX_FILE_BYTES = 256 * 1024;
@@ -120,25 +120,18 @@ export function fileImports(ts, rel, text, withBindings) {
 }
 
 /**
- * Relative and tsconfig-alias specifiers → a governed file (same lexical
- * resolver as the flat-parent graph and the write hook). Bare packages are
- * never project files.
+ * A specifier → the governed file it names, with the module resolution of ark-check
+ * (nearest tsconfig, workspace links, package imports). A relative path that TypeScript
+ * does not find is still matched by name.
  */
 export function createResolver(ts, root, governed) {
-  const aliases = readTsconfigAliases(ts, root);
-  const memo = new Map();
+  const resolver = ts?.resolveModuleName ? openSpecifierResolver({ root, ts }) : null;
   return (specifier, fromRel) => {
-    const key = `${dirOf(fromRel)}\0${specifier}`;
-    if (memo.has(key)) return memo.get(key);
-    let hit = null;
-    try {
-      const rel = resolveSpecifierToRel(specifier, fromRel, root, aliases);
-      hit = rel ? (governed.has(rel) ? rel : probeGoverned(stripExt(rel), governed)) : null;
-    } catch {
-      hit = null;
-    }
-    memo.set(key, hit);
-    return hit;
+    const importer = resolver && path.join(resolver.root, ...fromRel.split('/'));
+    const target = resolver?.resolve(specifier, importer).target;
+    if (target && governed.has(target)) return target;
+    if (!/^\.{1,2}(?:\/|$)/.test(specifier)) return null;
+    return probeGoverned(stripExt(path.posix.join(dirOf(fromRel), specifier)), governed);
   };
 }
 

@@ -5,8 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   arkCommand,
-  detectPackageManager,
-  execCommandParts,
   DEFAULT_INTENT_PREFIXES,
   DEFAULT_LAYER_DIRECTORIES,
 } from '../ark-shared.mjs';
@@ -17,10 +15,18 @@ import {
 import { getDiagnosticCatalogEntry } from './diagnostic-catalog.mjs';
 import { addPackageJsonPropertyPreservingFormat } from './field-install.mjs';
 import { renderHostSupportMatrixMarkdown } from './host-support-matrix.mjs';
-import { PREFERRED_MCP_BIN } from './hook-templates.mjs';
+import { ciRepositoryRoot, ciWorkflowFiles, projectDirInRepository } from './ci-workflow-files.mjs';
 import { hasCheckArchitectureScript, readPackageJson } from './gate-files.mjs';
 import { arkPackageVersion } from './skill-install.mjs';
-import { arkgateIsProjectDependency, pinnedArkgateRunner } from './package-manager.mjs';
+import {
+  arkMcpCommandParts,
+  arkgateIsProjectDependency,
+  packageManagerEvidence,
+  pinnedArkgateRunner,
+} from './package-manager.mjs';
+
+/** The hosted runner images have no Bun. */
+const SETUP_BUN = { uses: 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0' };
 
 export function checkArgsForRoot(root, { requireGates = false } = {}) {
   const baselineFlag = fs.existsSync(path.join(root, '.ark-baseline.json'))
@@ -46,13 +52,13 @@ function localPackageManager(root) {
   const checkArgs = checkArgsForRoot(root, { requireGates: true });
   // Same detection as every emitted command (execRunner): honors the packageManager field and
   // won't let a stray pnpm-lock.yaml hijack an npm project (package-lock.json wins the tie).
-  const pm = detectPackageManager(root);
+  const { pm, dir: packageManagerRoot } = packageManagerEvidence(root);
   if (pm === 'bun') {
     // #415: wire the existing `bun run` branch so a bun repo gets a bun gate instead of
     // an npm gate that can never go green. setup-node has no bun cache; omit it.
     return {
       cache: null,
-      setup: [],
+      setup: [SETUP_BUN],
       install: 'bun install',
       run: `bunx ark-check ${checkArgs}`,
     };
@@ -78,7 +84,7 @@ function localPackageManager(root) {
   // arkgate while real app deps live in frontend/package.json. Install both so CI can resolve
   // the tree; ark-check itself only needs the root arkgate install.
   const frontendPkg = fs.existsSync(path.join(root, 'frontend', 'package.json'));
-  const rootInstall = fs.existsSync(path.join(root, 'package-lock.json')) ? 'npm ci' : 'npm install';
+  const rootInstall = fs.existsSync(path.join(packageManagerRoot, 'package-lock.json')) ? 'npm ci' : 'npm install';
   const install = frontendPkg
     ? `${rootInstall} && (cd frontend && ${fs.existsSync(path.join(root, 'frontend', 'package-lock.json')) ? 'npm ci' : 'npm install'})`
     : rootInstall;
@@ -115,8 +121,7 @@ function addPackageScriptPreservingFormat(source, scriptName, scriptValue) {
     source,
     'scripts',
     scriptName,
-    scriptValue,
-    'package.json scripts'
+    scriptValue
   );
 }
 
@@ -146,19 +151,15 @@ export function ensureCheckArchitectureScript(root, opts = {}) {
 // source so the steps can never drift out of sync between the two files. `steps(checkCommand)`
 // is a builder because the check command's runner prefix varies with the package manager.
 const AGENT_CONTRACT = {
-  manifestTool: 'ark_manifest',
-  compatibilityManifestResource: 'ark://manifest',
+  mcpHandshake: `Only if the optional Ark MCP server is registered: call \`ark_identity\` first, with \`project.expectedRoot\` set to the exact project root's absolute path, then reuse that root plus the returned \`projectIdentity.projectId\` on every Ark MCP call. A descendant path is authoritative only when the matching project id is also supplied. If the binding is not \`matched\` or the reported root differs, do not use MCP evidence: use the local CLI. The \`ark://manifest\` resource is compatibility-only and always unverified/non-authoritative.`,
   steps: (checkCommand) => [
-    `Before trusting Ark MCP evidence, call \`ark_identity\` with \`project.expectedRoot\` set to the exact project root's absolute path. Reuse that root plus the returned \`projectIdentity.projectId\` on every Ark MCP call. A descendant path is authoritative only when the matching project id is also supplied. If the tool is missing, the binding is not \`matched\`, or the reported root differs, restart the host and use the local CLI until identity matches.`,
-    `Read the authoritative Ark contract with \`ark_manifest\` using the same project expectation. The \`ark://manifest\` resource is compatibility-only and always unverified/non-authoritative.`,
+    `Read \`ark.config.json\`: it is the authoritative Ark contract. The local CLI is the way to check it.`,
     `Keep source files inside the layer boundaries declared in \`ark.config.json\`.`,
     `Do not bypass Ark publishers, event contracts, or source metadata for runtime mutations.`,
     `After edits, run \`${checkCommand}\`.`,
     `If Ark reports violations, fix the architecture instead of weakening the gate.`,
+    AGENT_CONTRACT.mcpHandshake,
   ],
-  // Cursor-only guidance: the write-time validate_code tool is available in
-  // Cursor's runtime but has no equivalent in a plain AGENTS.md read.
-  cursorValidateStep: `The write gate is the host pre-hook when \`.cursor/hooks.json\` is installed, trusted, and \`failClosed\`. Call \`ark_prepare_write\` / \`validate_code\` only as fallback if that hook is missing or fail-open.`,
 };
 
 /**
@@ -334,14 +335,14 @@ The project is only considered Ark-enforced when its host-appropriate write path
 and the CI check passes. Claude/Grok/Antigravity/Cursor provide hard local boundaries for their
 listed operations. Codex provides a hard boundary for complete local apply_patch when
 .codex/hooks.json is trusted and runtime-observed; hosted/specialized/direct-write paths remain
-CI-backed. OpenCode uses advisory MCP plus CI. The experimental runtime is not required.
+CI-backed. OpenCode has no write hook: the CLI check and CI are its gate. The Ark MCP server is
+optional and advisory on every host. The experimental runtime is not required.
 `;
 }
 
 /**
  * Compact onboarding uses one project router instead of copied slash-command
- * skills. The package and ark MCP tools remain the canonical capability
- * source; the marker makes the selected host verifiable by the strict gate.
+ * skills. The package CLI remains the canonical capability source; the marker makes the selected host verifiable by the strict gate.
  */
 export function compactAgentInstructions(root, host = null) {
   const selectedHost = host || 'none';
@@ -370,9 +371,9 @@ Contener · Guiar · Ordenar — contain the write, guide the next step, order l
 
 1. Status anytime: \`${doctorCmd}\` — what's wrong and what to do first.
 2. Read the **Improvement compass** section (not a score). Name residual lenses in plain language when present (SoC, DIP, domain, …). Out-of-scope lenses (performance, app security tooling, full resilience) stay honest — do not invent Ark enforcement for them.
-3. CLI-first: if the local CLI already resolved this project root, do not wait on MCP “still connecting”. Identity handshake is optional in that case. When you do trust MCP evidence: call \`ark_identity\` with \`project.expectedRoot\` set to this project's exact absolute root, then reuse that root plus the returned \`projectIdentity.projectId\` on every Ark MCP call. A descendant path is authoritative only with that matching id. Missing tool, non-\`matched\` binding, or wrong root means this is not proven to be the right project: restart the host and use the local CLI meanwhile.
-4. Day to day: call \`ark_manifest\` with the same project expectation (or skip if CLI already bound the root); place new files with \`ark_place\` (filePath required — fail-closed); run \`${checkCmd}\`. The host pre-hook is the write gate when installed; MCP \`ark_prepare_write\` is fallback if that hook is missing or fail-open. The \`ark://manifest\` resource is compatibility-only and always unverified. On a deny, fix the illegal import — do not weaken \`ark.config.json\`.
-5. If MCP is unavailable: inspect \`ark.config.json\` and run \`${checkCmd}\`. The host-readable projection is AGENTS.md and CLAUDE.md (same schema).
+3. Day to day: read \`ark.config.json\` to place a new file in its layer, then run \`${checkCmd}\` after edits. The host pre-hook is the write gate when installed; where the host has none, this check and CI are the gate. On a deny, fix the illegal import — do not weaken \`ark.config.json\`.
+4. ${AGENT_CONTRACT.mcpHandshake}
+5. The host-readable projection is AGENTS.md and CLAUDE.md (same schema).
 
 **Single door when residual remains:**
 - **Edges debt** (import/capability violations) → fix with the gate / plan; skill pack only if doctor names a skill.
@@ -401,8 +402,7 @@ export function mcpJson(root) {
     mcpServers: {
       ark: {
         type: 'stdio',
-        // Prefer arkgate-mcp; ark-mcp alias still works for one major.
-        ...execCommandParts(root, PREFERRED_MCP_BIN, ['--root', '.', '--config', 'ark.config.json']),
+        ...arkMcpCommandParts(root, ['--root', '.', '--config', 'ark.config.json']),
       },
     },
   }, null, 2)}\n`;
@@ -411,12 +411,13 @@ export function mcpJson(root) {
 // Optional home fallback reference. Normal Codex installs write the project-scoped
 // `.codex/config.toml`; `--codex-home` is for older clients or an explicit global binding.
 export function codexTomlSnippet(root) {
-  const { command, args } = execCommandParts(root, PREFERRED_MCP_BIN, [
+  const { command, args } = arkMcpCommandParts(root, [
     '--root',
     '/absolute/path/to/project',
     '--config',
     '/absolute/path/to/project/ark.config.json',
   ]);
+  if (command === 'node') args[0] = `/absolute/path/to/project/${args[0]}`;
   const argsToml = args.map((value) => `"${value}"`).join(', ');
   return `# Optional global fallback for older Codex clients. Modern Codex uses the generated
 # project-scoped .codex/config.toml instead. If you install this fallback manually, restart
@@ -429,7 +430,7 @@ args = [${argsToml}]
 
 /**
  * Compact always-on rule for instruction-tier hosts (Windsurf, Cline, GitHub Copilot,
- * Kiro, ...): agents that read a project rule file but have no MCP tools or hooks.
+ * Kiro, ...): agents that read a project rule file but have no hooks.
  * Derived from the same AGENT_CONTRACT as AGENTS.md and the Cursor rule so the steps
  * can never drift; points at AGENTS.md for the full placement table.
  */
@@ -454,22 +455,17 @@ description: Ark architecture contract
 alwaysApply: true
 ---
 
-Before trusting Ark MCP evidence, call \`ark_identity\` with \`project.expectedRoot\`
-set to the exact project root's absolute path. Reuse that root plus the returned
-\`projectIdentity.projectId\` on every Ark MCP call. A descendant path is authoritative only
-when that matching id is also supplied. If the tool is missing, the binding is not \`matched\`,
-or the root differs, restart the host and use the local CLI until identity matches. Then call
-\`${AGENT_CONTRACT.manifestTool}\` with the same project expectation. The
-\`${AGENT_CONTRACT.compatibilityManifestResource}\` resource is compatibility-only and always
-unverified/non-authoritative.
-
-${AGENT_CONTRACT.cursorValidateStep} After edits, run:
+\`ark.config.json\` is the authoritative Ark contract: place each file in the layer it declares.
+The write gate is the host pre-hook when \`.cursor/hooks.json\` is installed, trusted, and
+\`failClosed\`. After edits, run:
 
 \`\`\`bash
 ${arkCheckCommand(root)}
 \`\`\`
 
 If Ark reports violations, fix the architecture instead of bypassing the gate.
+
+${AGENT_CONTRACT.mcpHandshake}
 `;
 }
 
@@ -487,25 +483,10 @@ const DEFAULT_CI_NODE_VERSION = '24';
  * @returns {string | null} highest major found, or null
  */
 export function detectNodeMajorFromWorkflows(root) {
-  const dir = path.join(root, '.github', 'workflows');
-  if (!fs.existsSync(dir)) return null;
-  let entries;
-  try {
-    entries = fs.readdirSync(dir);
-  } catch {
-    return null;
-  }
   const majors = [];
-  for (const name of entries) {
-    if (!/\.ya?ml$/i.test(name)) continue;
+  for (const { file, text } of ciWorkflowFiles(root)) {
     // Ignore our own template so regenerating does not re-read a stale 20/22 pin.
-    if (/^ark-check\.ya?ml$/i.test(name)) continue;
-    let text;
-    try {
-      text = fs.readFileSync(path.join(dir, name), 'utf8');
-    } catch {
-      continue;
-    }
+    if (/^ark-check(?:-.*)?\.ya?ml$/i.test(file)) continue;
     // node-version: '24' | "24" | 24 | 24.x  (skip node-version-file: lines)
     for (const match of text.matchAll(/(?:^|\n)\s*(?:- )?node-version:\s*['"]?(\d+)/g)) {
       majors.push(Number(match[1]));
@@ -524,8 +505,13 @@ export function detectNodeMajorFromWorkflows(root) {
 //   3. sibling workflows' node-version (highest major; excludes ark-check.yml)
 //   4. a current-LTS default
 export function detectCiNode(root) {
-  for (const file of ['.nvmrc', '.node-version']) {
-    if (fs.existsSync(path.join(root, file))) return { kind: 'file', value: file };
+  // setup-node reads the file path from the repository top.
+  const projectDir = projectDirInRepository(root);
+  const places = projectDir === '.' ? [[root, '']] : [[root, `${projectDir}/`], [ciRepositoryRoot(root), '']];
+  for (const [directory, prefix] of places) {
+    for (const file of ['.nvmrc', '.node-version']) {
+      if (fs.existsSync(path.join(directory, file))) return { kind: 'file', value: `${prefix}${file}` };
+    }
   }
   const enginesNode = readPackageJson(root)?.engines?.node;
   if (typeof enginesNode === 'string') {
@@ -537,29 +523,82 @@ export function detectCiNode(root) {
   return { kind: 'default', value: DEFAULT_CI_NODE_VERSION };
 }
 
+const LOCKFILES = {
+  npm: ['package-lock.json'],
+  pnpm: ['pnpm-lock.yaml'],
+  yarn: ['yarn.lock'],
+};
+
+/** setup-node looks for the lockfile at the repository top only, and fails when there is none. */
+function lockfileCache(root, cache) {
+  const { dir } = packageManagerEvidence(root);
+  const lockfile = LOCKFILES[cache]?.find((file) => fs.existsSync(path.join(dir, file)));
+  if (!lockfile) return { cache: null };
+  const place = dir === root
+    ? projectDirInRepository(root)
+    : path.relative(ciRepositoryRoot(root), dir).split(path.sep).join('/');
+  return place && place !== '.' ? { cache, cacheDependencyPath: `${place}/${lockfile}` } : { cache };
+}
+
 /**
- * @param {{ name: string, install: string, run: string, cache: string, setup: string[] }} pm
- * @param {{ kind: string, value: string }} ciNode
- * @param {{ hasLintScript?: boolean, hasTypecheckScript?: boolean }} [quality]
+ * The workflow of a project below the repository top. GitHub reads it only at the top, which is
+ * outside `--root`, so Ark gives the text and does not write the file. Null at the top.
+ * @param {string} root
+ * @param {{ lintScript?: string | null, typecheckScript?: string | null }} [quality]
+ * @returns {{ path: string, projectDir: string, content: string } | null}
  */
-export function githubWorkflow(pm, ciNode, quality = {}) {
+export function repositoryTopWorkflow(root, quality) {
+  const projectDir = projectDirInRepository(root);
+  if (projectDir === '.') return null;
+  const pm = packageManager(root);
+  return {
+    path: `.github/workflows/ark-check-${workflowSlug(projectDir)}.yml`,
+    projectDir,
+    content: githubWorkflow({ ...pm, ...lockfileCache(root, pm.cache) }, detectCiNode(root), quality, projectDir),
+  };
+}
+
+/** Text that hands the workflow above to the user. */
+export function repositoryTopWorkflowNote({ path: file, projectDir, content }) {
+  return [
+    `GitHub runs workflows only from the top of the Git repository, and this project is ${projectDir}.`,
+    `Ark did not write a CI workflow. To get the merge gate, save this as ${file} at the repository top:`,
+    '',
+    content,
+  ].join('\n');
+}
+
+const workflowSlug = (projectDir) => projectDir.replace(/[^A-Za-z0-9_-]+/g, '-');
+const yamlPath = (value) => (/^[\w./-]+$/.test(value) ? value : JSON.stringify(value));
+
+/**
+ * @param {{ install: string, run: string, cache: string, cacheDependencyPath?: string, setup: (string | { uses: string })[] }} pm
+ * @param {{ kind: string, value: string }} ciNode
+ * @param {{ lintScript?: string | null, typecheckScript?: string | null }} [quality]
+ * @param {string} [projectDir] project below the repository top
+ */
+export function githubWorkflow(pm, ciNode, quality = {}, projectDir = '.') {
+  const nested = projectDir !== '.';
+  const suffix = nested ? `-${workflowSlug(projectDir)}` : '';
   // pnpm/yarn setup (corepack enable) MUST run before actions/setup-node so the package
   // manager is on PATH when setup-node's `cache: pnpm|yarn` tries to resolve the store —
   // otherwise the cache step fails on a fresh runner ("Unable to locate executable file: pnpm").
-  const setupSteps = pm.setup.map((command) => `      - run: ${command}`).join('\n');
+  const setupSteps = pm.setup
+    .map((step) => (typeof step === 'string' ? `      - run: ${step}` : `      - uses: ${step.uses}`))
+    .join('\n');
   // node-version-file keeps CI locked to the dev's exact toolchain; an explicit
   // version comes from engines.node; the default carries a hint for the mismatch
   // symptom since we can't know which npm wrote the lockfile.
   const nodeSetup =
     ciNode.kind === 'file'
-      ? `          node-version-file: ${ciNode.value}`
+      ? `          node-version-file: ${yamlPath(ciNode.value)}`
       : ciNode.kind === 'version'
         ? `          node-version: '${ciNode.value}'`
         : `          # If the install step fails with "missing from lock file" / lockfile out
           # of sync, your local package manager is newer than this Node's — add a
           # .nvmrc with your Node version so CI matches the dev environment.
           node-version: '${ciNode.value}'`;
-  // When package.json already has lint/typecheck, emit CI steps so deploy-path
+  // When the root package.json already has lint/typecheck, emit CI steps so deploy-path
   // honesty matches local scripts (Next/CRA often run these in production build).
   const install = pm.install || '';
   const runPrefix = install.startsWith('pnpm')
@@ -570,46 +609,46 @@ export function githubWorkflow(pm, ciNode, quality = {}) {
         ? 'bun run'
         : 'npm run';
   const qualityBlock = [
-    quality.hasTypecheckScript
-      ? `      - name: Typecheck\n        run: ${runPrefix} typecheck`
-      : '',
-    quality.hasLintScript ? `      - name: Lint\n        run: ${runPrefix} lint` : '',
+    quality.typecheckScript ? `      - name: Typecheck\n        run: ${runPrefix} ${quality.typecheckScript}` : '',
+    quality.lintScript ? `      - name: Lint\n        run: ${runPrefix} ${quality.lintScript}` : '',
   ]
     .filter(Boolean)
     .join('\n');
-  return `name: Ark architecture gate
+  return `name: Ark architecture gate${nested ? ` (${projectDir})` : ''}
 
 on:
   pull_request:
+    # ready_for_review: the draft skip below is green, so "Ready for review" must start a new run.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main, master]
 
 jobs:
   # Optional per-author self-hosted map (compatible with --strict-merge; no job-level if:):
   # runs-on: \${{ fromJSON('{"alice":["self-hosted","ci-alice"],"bob":["self-hosted","ci-bob"]}')[github.event.pull_request.user.login || github.actor] || 'ubuntu-latest' }}
-  ark-check:
+  ark-check${suffix}:
     runs-on: ubuntu-latest
-    steps:
+${nested ? `    defaults:\n      run:\n        working-directory: ${yamlPath(projectDir)}\n` : ''}    steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 ${setupSteps ? `${setupSteps}\n` : ''}      - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
 ${nodeSetup}
-${pm.cache ? `          cache: ${pm.cache}\n` : ''}${pm.install ? `      - name: Install dependencies\n        run: ${pm.install}\n` : ''}${qualityBlock ? `${qualityBlock}\n` : ''}      - name: Restore ArkGate facts cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+${pm.cache ? `          cache: ${pm.cache}\n` : ''}${pm.cacheDependencyPath ? `          cache-dependency-path: ${yamlPath(pm.cacheDependencyPath)}\n` : ''}${pm.install ? `      - name: Install dependencies\n        run: ${pm.install}\n` : ''}${qualityBlock ? `${qualityBlock}\n` : ''}      - name: Restore ArkGate facts cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .ark/cache
-          key: arkgate-facts-\${{ runner.os }}-\${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-\${{ github.sha }}
+          path: \${{ runner.temp }}/arkgate-cache
+          key: arkgate-facts${suffix}-\${{ runner.os }}-\${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-\${{ github.sha }}
           restore-keys: |
-            arkgate-facts-\${{ runner.os }}-\${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-
-            arkgate-facts-\${{ runner.os }}-
+            arkgate-facts${suffix}-\${{ runner.os }}-\${{ hashFiles('**/ark.config.json', '**/tsconfig*.json', '**/arkrules/**') }}-
+            arkgate-facts${suffix}-\${{ runner.os }}-
       - name: Ark architecture check
         env:
-          # Self-hosted runners keep this warm across jobs (~20x faster second run).
-          ARK_CACHE_DIR: .ark/cache
+          # Outside the checkout, so a pull request cannot commit cache files.
+          ARK_CACHE_DIR: \${{ runner.temp }}/arkgate-cache
           ARK_POLICY_BASE_REF: \${{ github.event.pull_request.base.sha || github.event.before }}
           ARK_POLICY_BASE_BRANCH: \${{ github.base_ref }}
         run: |

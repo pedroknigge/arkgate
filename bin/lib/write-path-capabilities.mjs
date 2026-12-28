@@ -20,7 +20,8 @@ import {
 import { detectActiveAgentHost } from './skill-install.mjs';
 import { detectCiEnforcement } from './weakest-link.mjs';
 import { buildEnforcementState, packageInstallation } from './enforcement-state.mjs';
-import { npxArkgatePrefixLength } from './package-manager.mjs';
+import { runnerPrefixLength, viaHookRunner } from './package-manager.mjs';
+import { turnHookEvidence } from './turn-hooks.mjs';
 
 const WRITE_CAPABILITY_NAMES = [
   'hard-write',
@@ -162,9 +163,9 @@ function arkMcpInvocation(server) {
   if (argv.filter(isArkMcpToken).length !== 1) return false;
   if (isArkMcpToken(server.command)) return { argv, binIndex: 0 };
   const runner = path.basename(server.command.trim().replace(/\\/g, '/'));
-  const npxPrefix = runner === 'npx' ? npxArkgatePrefixLength(args) : 0;
-  if (['npx', 'yarn'].includes(runner) && isArkMcpToken(args[npxPrefix])) {
-    return { argv, binIndex: npxPrefix + 1 };
+  const prefix = runnerPrefixLength(runner, args);
+  if (['npx', 'yarn', 'bunx'].includes(runner) && isArkMcpToken(args[prefix])) {
+    return { argv, binIndex: prefix + 1 };
   }
   if (runner === 'node') {
     const script = args[0]?.replace(/\\/g, '/');
@@ -192,7 +193,7 @@ function mcpServerRunsArk(server) {
 function commandArkMcpInvocation(command) {
   if (typeof command !== 'string') return false;
   const words = [];
-  for (const match of command.matchAll(/"([^"]*)"|'([^']*)'|(&&|\|\||[;|#])|([^\s;&|#]+)/g)) {
+  for (const match of viaHookRunner(command).matchAll(/"([^"]*)"|'([^']*)'|(&&|\|\||[;|#])|([^\s;&|#]+)/g)) {
     if (match[3]) break;
     words.push(match[1] ?? match[2] ?? match[4]);
   }
@@ -216,7 +217,7 @@ function commandArkMcpInvocation(command) {
 function requiredWriteOperations(relativePath) {
   if (relativePath.startsWith('.grok/')) return ['write', 'search_replace'];
   if (relativePath === '.agents/hooks.json' || relativePath.startsWith('.agents/')) {
-    return ['write_to_file', 'replace_file_content', 'multi_replace_file_content'];
+    return ['write_file', 'edit_file'];
   }
   if (relativePath === '.cursor/hooks.json' || relativePath.startsWith('.cursor/hooks')) {
     return ['Write', 'StrReplace'];
@@ -508,6 +509,7 @@ function detectWritePathInventory(root) {
 
   const evidence = emptyEvidence();
   for (const host of KNOWN_HOSTS) {
+    Object.assign(hosts[host], turnHookEvidence(root, host));
     for (const capability of WRITE_CAPABILITY_NAMES) {
       evidence[capability].push(...hosts[host].evidence[capability]);
     }

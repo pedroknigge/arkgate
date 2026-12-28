@@ -546,9 +546,21 @@ describe('ark-check refuses an empty analysis', () => {
     // --strict reads a Git predecessor. On the trunk no base ref is discovered,
     // and the config copy is still outside the repository, so the run refuses
     // before it can certify that file.
+    // The project is its own repository: a mutation run holds this tree in a subfolder of Git.
+    const project = mk();
+    spawnSync(process.execPath, [
+      path.join(repoRoot, 'bin/ark.mjs'), 'start', '--root', project,
+      '--apply', '--yes', '--no-install', '--preset', 'hexagonal', '--tools', 'claude',
+    ]);
+    const git = (...args: string[]) => spawnSync('git', ['-C', project, ...args]);
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'start');
+    const projectCopy = path.join(outside, 'project.config.json');
+    fs.copyFileSync(path.join(project, 'ark.config.json'), projectCopy);
     const strict = run(
-      ['--root', repoRoot, '--config', configCopy, '--strict', '--json', '--no-cache'],
-      repoRoot
+      ['--root', project, '--config', projectCopy, '--strict', '--json', '--no-cache'],
+      project
     );
     const strictOut = `${strict.stdout || ''}${strict.stderr || ''}`;
     expect(strict.status, strictOut.slice(-800)).toBe(2);

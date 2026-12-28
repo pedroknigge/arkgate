@@ -46,7 +46,8 @@
         "bin/lib/ark-order-facts.mjs",
         "bin/lib/ark-order-sensors.mjs",
         "bin/lib/ark-order-types.mjs",
-        "bin/lib/persistence-write-hint.mjs"
+        "bin/lib/persistence-write-hint.mjs",
+        "bin/lib/source-text.mjs"
       ],
       "intentPrefixes": [
         "Domain."

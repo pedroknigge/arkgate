@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -47,14 +48,19 @@ function writeProject(forbiddenGlobals: string[] = ['fetch']) {
   return root;
 }
 
-function invoke(root: string, payload: unknown, resident: boolean) {
+function invoke(
+  root: string,
+  payload: unknown,
+  resident: boolean,
+  env: Record<string, string> = {}
+) {
   return spawnSync(
     process.execPath,
     [launcher, '--hook', '--hook-repair', '--root', root, '--config', 'ark.config.json'],
     {
       input: JSON.stringify(payload),
       encoding: 'utf8',
-      env: { ...process.env, ARK_RESIDENT_HOOK: resident ? '1' : '0' },
+      env: { ...process.env, ARK_RESIDENT_HOOK: resident ? '1' : '0', ...env },
     }
   );
 }
@@ -100,7 +106,7 @@ function requestDoctor(root: string, endpoint: { socket: string }) {
   });
 }
 
-async function startResident(root: string) {
+function spawnServer(root: string) {
   const child = spawn(
     process.execPath,
     [launcher, '--root', root, '--config', 'ark.config.json'],
@@ -111,6 +117,16 @@ async function startResident(root: string) {
     }
   ) as ChildProcessWithoutNullStreams;
   children.push(child);
+  return child;
+}
+
+async function startResident(root: string) {
+  const child = spawnServer(root);
+  return { child, ...(await residentAnswer(root, () => child.exitCode === null)) };
+}
+
+/** Polls until some resident server of `root` answers a clean write. */
+async function residentAnswer(root: string, alive: () => boolean = () => true) {
   const endpoint = residentHookEndpoint({ root, config: 'ark.config.json', launcher });
   const payload = {
     tool_name: 'Write',
@@ -130,15 +146,15 @@ async function startResident(root: string) {
     grokHookEvent: false,
     payload,
   };
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const response = await requestResidentHook({
       socket: endpoint.socket,
       request,
-      timeoutMs: 100,
+      timeoutMs: 5_000,
     });
-    if (response && response.fallback === false) return { child, endpoint, request, response };
-    if (child.exitCode !== null) break;
+    if (response && response.fallback === false) return { endpoint, request, response };
+    if (!alive()) break;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error('resident hook server did not become ready');
@@ -348,6 +364,9 @@ describe('Z07 resident hook transport', () => {
     const missingLedger = createResidentInputLedger([missing]);
     fs.writeFileSync(missing, 'export const appeared = true;\n');
     expect(missingLedger.matches()).toBe(false);
+
+    // A path below a regular file is missing, not an error.
+    expect(createResidentInputLedger([path.join(source, 'package.json')]).matches()).toBe(true);
 
     const directoryLedger = createResidentInputLedger([directory]);
     fs.writeFileSync(path.join(directory, 'added.ts'), 'export {};\n');
@@ -619,7 +638,7 @@ describe('Z07 resident hook transport', () => {
     const root = writeProject();
     const resident = await startResident(root);
     expect(resident.response).toMatchObject({
-      protocolVersion: 1,
+      protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION,
       fallback: false,
       mode: 'resident-warm',
       resultCache: false,
@@ -680,9 +699,12 @@ describe('Z07 resident hook transport', () => {
     const invalidated = await requestResidentHook({
       socket: resident.endpoint.socket,
       request: resident.request,
-      timeoutMs: 250,
+      timeoutMs: 5_000,
     });
-    expect(invalidated).toEqual({ protocolVersion: 1, fallback: true });
+    expect(invalidated).toEqual({
+      protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION,
+      fallback: true,
+    });
 
     const payload = cases[1];
     const coldAfter = invoke(root, payload, false);
@@ -743,4 +765,145 @@ describe('Z07 resident hook transport', () => {
     expect(rebuilt).toMatchObject({ fallback: false, snapshotReuse: true, stdout: coldAfter.stdout });
     expect(rebuilt.analysisIdentity.factsHash).not.toBe(first.analysisIdentity.factsHash);
   }, 30_000);
+
+  it('judges the client environment, not the one the server was started in', async () => {
+    const root = writeProject();
+    await startResident(root);
+    const denied = {
+      tool_name: 'Write',
+      tool_input: {
+        file_path: path.join(root, 'src/domain/fetch.ts'),
+        content: 'export const load = () => fetch("/orders");\n',
+      },
+    };
+    const weakened = {
+      tool_name: 'Edit',
+      tool_input: {
+        file_path: path.join(root, 'ark.config.json'),
+        old_string: '"allowed": false',
+        new_string: '"allowed": true',
+      },
+    };
+    for (const [payload, env] of [
+      [denied, { CURSOR_VERSION: '1' }],
+      [weakened, { ARK_CONTRACT_SESSION: '1' }],
+      // Only 1/true opens a contract session, resident or not.
+      [weakened, { ARK_CONTRACT_SESSION: 'yes' }],
+    ] as const) {
+      const cold = invoke(root, payload, false, env);
+      const warm = invoke(root, payload, true, env);
+      expect({ status: warm.status, stdout: warm.stdout, stderr: warm.stderr }).toEqual({
+        status: cold.status,
+        stdout: cold.stdout,
+        stderr: cold.stderr,
+      });
+    }
+  }, 30_000);
+});
+
+const posix = process.platform !== 'win32';
+
+describe('resident endpoint ownership', () => {
+  it.skipIf(!posix)('replaces the socket a killed owner left behind', async () => {
+    const root = writeProject();
+    const { child, endpoint } = await startResident(root);
+    child.kill('SIGKILL');
+    await new Promise((resolve) => child.once('close', resolve));
+    expect(fs.existsSync(endpoint.socket)).toBe(true);
+    await expect(startResident(root)).resolves.toMatchObject({ response: { status: 0 } });
+  }, 40_000);
+
+  it('hands the endpoint to another live server of the project when the owner dies', async () => {
+    const root = writeProject();
+    const owner = await startResident(root);
+    const standby = spawnServer(root);
+    // A reply proves the standby finished starting, so it already watches the owner.
+    const ready = new Promise((resolve) => standby.stdout.once('data', resolve));
+    standby.stdin.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n');
+    await ready;
+    owner.child.kill('SIGKILL');
+    await new Promise((resolve) => owner.child.once('close', resolve));
+    await expect(residentAnswer(root, () => standby.exitCode === null)).resolves.toMatchObject({
+      response: { status: 0 },
+    });
+  }, 40_000);
+
+  it.skipIf(!posix).each(['SIGTERM', 'SIGINT', 'SIGHUP'] as const)(
+    'leaves no socket after %s and still dies by that signal',
+    async (signal) => {
+      const root = writeProject();
+      const { child, endpoint } = await startResident(root);
+      child.kill(signal);
+      const exit = await new Promise((resolve) =>
+        child.once('exit', (code, by) => resolve({ code, by }))
+      );
+      expect(exit).toEqual({ code: null, by: signal });
+      expect(fs.existsSync(endpoint.socket)).toBe(false);
+    },
+    40_000
+  );
+
+  function endpointIn(root: string) {
+    return { directory: root, socket: path.join(fs.realpathSync(root), 'e.sock') };
+  }
+  const answer = { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, fallback: false, status: 0 };
+  const ask = (socket: string, timeoutMs = 5_000) =>
+    requestResidentHook({ socket, timeoutMs, request: {} });
+
+  it.skipIf(!posix)('never unlinks a socket that belongs to a newer owner', async () => {
+    const root = writeProject();
+    const endpoint = endpointIn(root);
+    const old = await startResidentHookServer({ endpoint, handle: () => answer });
+    fs.unlinkSync(endpoint.socket);
+    const current = await startResidentHookServer({ endpoint, handle: () => answer });
+    old!.cleanup();
+    await expect(ask(endpoint.socket)).resolves.toEqual(answer);
+    current!.cleanup();
+    expect(fs.existsSync(endpoint.socket)).toBe(false);
+  });
+
+  it.skipIf(!posix)('keeps one reachable owner when servers race for a dead socket', async () => {
+    const root = writeProject();
+    const endpoint = endpointIn(root);
+    const orphan = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        `require('net').createServer().listen(${JSON.stringify(endpoint.socket)}, () => process.kill(process.pid, 'SIGKILL'))`,
+      ]
+    );
+    expect(orphan.signal).toBe('SIGKILL');
+    expect(fs.existsSync(endpoint.socket)).toBe(true);
+    const servers = await Promise.all(
+      Array.from({ length: 6 }, () => startResidentHookServer({ endpoint, handle: () => answer }))
+    );
+    expect(servers.every(Boolean)).toBe(true);
+    for (const server of servers) {
+      await expect.poll(() => ask(endpoint.socket), { timeout: 5_000 }).toEqual(answer);
+      server!.cleanup();
+    }
+    expect(fs.readdirSync(root).filter((name) => name.startsWith('e.sock'))).toEqual([]);
+  }, 40_000);
+
+  it('waits for an acknowledged answer but not for a server that stays silent', async () => {
+    const root = writeProject();
+    const slow = residentHookEndpoint({ root, config: 'ark.config.json', launcher });
+    const server = await startResidentHookServer({
+      endpoint: slow,
+      handle: () => new Promise((resolve) => setTimeout(() => resolve(answer), 600)),
+    });
+    await expect(ask(slow.socket)).resolves.toEqual(answer);
+    await expect(ask(slow.socket, 300)).resolves.toBeNull();
+    // The client above left before its answer: the server must survive that and serve the next.
+    await expect(ask(slow.socket)).resolves.toEqual(answer);
+    server!.cleanup();
+
+    const silentEndpoint = residentHookEndpoint({ root, config: 'other.json', launcher });
+    const silent = net.createServer(() => {});
+    await new Promise<void>((resolve) => silent.listen(silentEndpoint.socket, resolve));
+    const started = Date.now();
+    await expect(ask(silentEndpoint.socket, 30_000)).resolves.toBeNull();
+    expect(Date.now() - started).toBeLessThan(5_000);
+    silent.close();
+  }, 40_000);
 });

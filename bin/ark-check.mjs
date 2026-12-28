@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path';
 
-import { tryResidentDoctor } from './lib/resident-doctor-client.mjs';
+import { enableCompileCache } from './lib/compile-cache.mjs';
 import { resolveEffectiveProjectRoot } from './lib/project-root.mjs';
 
 const VALUE_FLAGS = new Map([
@@ -52,11 +52,13 @@ function residentArgs(argv) {
 }
 
 async function main() {
+  enableCompileCache();
   const args = residentArgs(process.argv);
   if (!args) {
     await import('./ark-check-runtime.mjs');
     return;
   }
+  const { tryResidentDoctor } = await import('./lib/resident-doctor-client.mjs');
   if (await tryResidentDoctor(args)) return;
 
   // The lightweight attempt already proved the resident unavailable. Preserve the exact

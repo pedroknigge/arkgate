@@ -55,7 +55,7 @@ function arkRunVoice(items: ReadonlyArray<{ ruleId?: string; failsStrict?: boole
     .sort((left, right) => String(left.ruleId).localeCompare(String(right.ruleId)));
 }
 
-async function preflightFile(root: string, relativePath: string) {
+async function preflightFile(root: string, relativePath: string, target = relativePath) {
   const loaded = await loadTypeScript(root);
   expect(loaded.ts).toBeTruthy();
   const config = JSON.parse(fs.readFileSync(path.join(root, 'ark.config.json'), 'utf8'));
@@ -64,7 +64,7 @@ async function preflightFile(root: string, relativePath: string) {
     root,
     config,
     configSource: path.join(root, 'ark.config.json'),
-    changes: [{ path: relativePath, content }],
+    changes: [{ path: target, content }],
     ts: loaded.ts,
   });
 }
@@ -138,11 +138,15 @@ describe('RN07 ArkRun extra-teeth adapter parity', () => {
     expect(strict.status).toBe(1);
     expect(strict.data.ok).toBe(false);
 
-    const preflight = await preflightFile(root, 'src/domain/order.ts');
+    const preflight = await preflightFile(root, 'src/domain/order.ts', 'src/domain/copy.ts');
     expect(preflight.valid).toBe(false);
-    expect(arkRunVoice(preflight.violations)).toEqual([
-      { ruleId: 'ARKRUN_KERNEL_IN_DOMAIN', failsStrict: true },
-    ]);
+    expect(
+      arkRunVoice(preflight.violations.filter((item) => item.file === 'src/domain/copy.ts'))
+    ).toEqual([{ ruleId: 'ARKRUN_KERNEL_IN_DOMAIN', failsStrict: true }]);
+    // The finding that the tree already has is debt, not the fault of the change.
+    const unchanged = await preflightFile(root, 'src/domain/order.ts');
+    expect(unchanged.valid).toBe(true);
+    expect(unchanged.violations).toMatchObject([{ preExisting: true, failsStrict: false }]);
 
     const mcp = runMcpCheck(root);
     expect(mcp?.isError).toBe(true);
@@ -165,7 +169,7 @@ describe('RN07 ArkRun extra-teeth adapter parity', () => {
 
   it('unclassified enforced extra does not arm merge/write teeth', async () => {
     const root = copyCase('kernel-in-domain');
-    addUnclassifiedOrphans(root, 3);
+    addUnclassifiedOrphans(root, 4);
     // --strict-merge also implies --strict-config; unclassified files still warn there.
     // Extra teeth are the ArkRun plane: failsStrict false, JSON ok, preflight/hook allow.
     const cli = runCheck(root);

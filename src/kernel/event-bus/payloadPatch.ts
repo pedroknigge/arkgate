@@ -22,6 +22,19 @@ function clonePatchValue(value: unknown): unknown {
   return value;
 }
 
+/**
+ * Own data property for any key. Plain assignment of `__proto__` would change the
+ * payload prototype, where neither contracts nor `Object.keys` see the added fields.
+ */
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 export function mergeRecordPatch(
   target: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -31,18 +44,22 @@ export function mergeRecordPatch(
 
   for (const [key, value] of Object.entries(patch)) {
     const childPath = `${path}.${key}`;
-    if (!(key in next) || next[key] === undefined) {
-      next[key] = clonePatchValue(value);
+    if (!Object.hasOwn(next, key) || next[key] === undefined) {
+      setOwn(next, key, clonePatchValue(value));
       continue;
     }
 
     if (isPlainRecord(next[key]) && isPlainRecord(value)) {
-      next[key] = mergeRecordPatch(next[key] as Record<string, unknown>, value, childPath);
+      setOwn(
+        next,
+        key,
+        mergeRecordPatch(next[key] as Record<string, unknown>, value, childPath)
+      );
       continue;
     }
 
     if (Array.isArray(next[key]) && Array.isArray(value)) {
-      next[key] = mergeArrayPatch(next[key] as unknown[], value, childPath);
+      setOwn(next, key, mergeArrayPatch(next[key] as unknown[], value, childPath));
       continue;
     }
 

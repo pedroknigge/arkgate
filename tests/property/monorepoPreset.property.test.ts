@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,8 +46,8 @@ afterEach(() => {
 });
 
 describe('generated monorepo contract partition', () => {
-  it('gives every generated source file one owner with no equal-specificity tie', () => {
-    runFuzz(
+  it('gives every generated source file one owner with no equal-specificity tie', async () => {
+    await runFuzz(
       'monorepo-preset-partition',
       fc.property(fc.uniqueArray(unitArb, { minLength: 1, maxLength: 4, selector: (u) => u.dir }), (units) => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-preset-partition-'));

@@ -18,6 +18,7 @@ import type { IntentCreator } from '../intent';
 import type { IntentName } from '../../domain/types';
 import type { ArchitectureProfile } from '../layers';
 import {
+  AMBIENT_CAPABILITY_ENTRIES,
   ambientCoveredByForbiddenGlobals,
   forbiddenGlobalForModuleSpecifier,
 } from '../../domain/capabilities';
@@ -29,7 +30,7 @@ import {
   type PeerIsolationDenyReason,
 } from '../../domain/layerMatch';
 import { collectCapabilityUses } from '../capabilityAnalysis';
-import { classifyPublishFacts, looksLikeArkIntent } from '../../domain/sourcePolicy';
+import { classifyPublishFacts, looksLikeArkIntent, walkTsAst } from '../../domain/sourcePolicy';
 import {
   collectForbiddenCapabilityUses,
   extractSemanticDependencies,
@@ -103,12 +104,13 @@ export interface AICodeGateOptions<Context = AICodeGateContext> {
   /**
    * Preferred single resolve step: import specifier or absolute source file →
    * `{ layer, relPath }` for contract + peerIsolation. Prefer this over the
-   * legacy layer-only callback.
+   * legacy layer-only callback. `noLayerEdge` says that the target is project code which
+   * ark-check gives no layer edge (an asset, a lone declaration): no path heuristic then.
    */
   resolveImportTarget?: (
     specifierOrFilePath: string,
     fromFilePath?: string
-  ) => { layer?: string; relPath?: string } | undefined;
+  ) => { layer?: string; relPath?: string; noLayerEdge?: boolean } | undefined;
   /**
    * @deprecated Prefer resolveImportTarget. Layer-only resolve for governed imports.
    */
@@ -215,14 +217,17 @@ function extractQuotedStrings(source: string): StringMatch[] {
 
 function extractModuleSpecifiers(source: string): ModuleSpecifierMatch[] {
   const matches: ModuleSpecifierMatch[] = [];
+  // A clause stops at the next statement that starts with `import` or `export`, so no text is
+  // read once for each keyword.
+  const clause = `(?:(?!(?:import|export)\\b(?<=[\\n;][ \\t]{0,16}(?:import|export)))[^'"])*?(?<=\\s)from`;
   const patterns: Array<{ kind: ModuleSpecifierMatch['kind']; re: RegExp }> = [
     {
       kind: 'import',
-      re: /\bimport\s+(?:type\s+)?(?:[^'"]*?\s+from\s*)?['"]([^'"]+)['"]/g,
+      re: new RegExp(`\\bimport(?=\\s)(?:${clause})?\\s*['"]([^'"]+)['"]`, 'g'),
     },
     {
       kind: 'export',
-      re: /\bexport\s+(?:type\s+)?[^'"]*?\s+from\s*['"]([^'"]+)['"]/g,
+      re: new RegExp(`\\bexport(?=\\s)${clause}\\s*['"]([^'"]+)['"]`, 'g'),
     },
     {
       kind: 'dynamic-import',
@@ -240,7 +245,7 @@ function extractModuleSpecifiers(source: string): ModuleSpecifierMatch[] {
       const index = match.index + match[0].indexOf(match[1]);
       const raw = match[0];
       const typeOnly =
-        (pattern.kind === 'import' && /\bimport\s+type\b/.test(raw)) ||
+        (pattern.kind === 'import' && /\bimport\s+type\b(?!\s*,|\s+from\s*['"])/.test(raw)) ||
         (pattern.kind === 'export' && /\bexport\s+type\b/.test(raw));
       matches.push({ value: match[1], index, kind: pattern.kind, typeOnly });
     }
@@ -322,13 +327,11 @@ function isDeclaredIntentSite(ts: any, node: any): boolean {
 function extractQuotedStringsAst(ts: any, source: string): StringMatch[] {
   const sourceFile = ts.createSourceFile('generated.ts', source, ts.ScriptTarget.Latest, true);
   const matches: StringMatch[] = [];
-  const visit = (node: any) => {
+  walkTsAst(ts, sourceFile, (node) => {
     if (ts.isStringLiteralLike(node) && isDeclaredIntentSite(ts, node)) {
       matches.push({ value: node.text, index: node.getStart(sourceFile) });
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return matches;
 }
 
@@ -485,7 +488,7 @@ function analyzePublishAst<Context>(
   const lineForNode = (node: any) =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
 
-  const visit = (node: any) => {
+  walkTsAst(ts, sourceFile, (node) => {
     if (tsIsPublishCall(ts, node)) {
       const firstArg = node.arguments[0];
       const rawIntent = tsStringLiteralText(ts, firstArg);
@@ -521,11 +524,20 @@ function analyzePublishAst<Context>(
         }
       }
     }
-
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return violations;
+}
+
+/** Access path per use as the project scan reports it: `process.env`, not the entry `process`. */
+function projectAccessPaths(
+  ts: any,
+  sourceFile: SemanticSourceFileLike,
+  forbiddenGlobals: Readonly<Record<string, readonly string[]>> = {}
+): Map<unknown, string> {
+  const entries = [...AMBIENT_CAPABILITY_ENTRIES, ...Object.values(forbiddenGlobals).flat()];
+  return new Map(
+    collectForbiddenCapabilityUses(ts, sourceFile, entries).map((use) => [use.node, use.name])
+  );
 }
 
 export function createAICodeGate<Context = AICodeGateContext>(
@@ -635,11 +647,13 @@ export function createAICodeGate<Context = AICodeGateContext>(
         // calling a repository, or a repository importing the DB — is never blocked here just
         // because the specifier contains an "infra" token.
         // Contract + peerIsolation share one resolve step when resolveImportTarget is set.
-        const targetHit =
+        const targetHit: ReturnType<NonNullable<typeof options.resolveImportTarget>> =
           options.resolveImportTarget?.(specifier.value, filePath) ??
           (options.resolveImportLayer
             ? { layer: options.resolveImportLayer(specifier.value, filePath) }
             : undefined);
+        // A local declaration of a database client (`paths: { knex: [...] }`) hides no client.
+        if (targetHit?.noLayerEdge && !isKnownInfrastructurePackage(specifier.value)) continue;
         const sourceHit =
           typeof filePath === 'string'
             ? options.resolveImportTarget?.(filePath) ??
@@ -867,12 +881,17 @@ export function createAICodeGate<Context = AICodeGateContext>(
       ) {
         try {
           const layerForbidden = options.forbiddenGlobals[contextLayer];
+          const uses = collectForbiddenCapabilityUses(
+            options.typescript,
+            semanticSourceFile,
+            layerForbidden
+          );
+          const accessPath =
+            uses.length > 0
+              ? projectAccessPaths(options.typescript, semanticSourceFile, options.forbiddenGlobals)
+              : undefined;
           violations.push(
-            ...collectForbiddenCapabilityUses(
-              options.typescript,
-              semanticSourceFile,
-              layerForbidden
-            ).map((use) =>
+            ...uses.map((use) =>
               violation(
                 'FORBIDDEN_GLOBAL',
                 `${contextLayer} must not use the ambient global "${use.name}".`,
@@ -881,6 +900,13 @@ export function createAICodeGate<Context = AICodeGateContext>(
                   filePath,
                   target: use.name,
                   fromLayer: contextLayer,
+                  // ark-check reports a use that only a `globalThis` entry forbids as `globalThis`.
+                  details: {
+                    accessPath:
+                      use.name === 'globalThis'
+                        ? use.name
+                        : (accessPath?.get(use.node) ?? use.name),
+                  },
                   suggestion:
                     'Inject the capability through a port (e.g. a Clock, IdGenerator, or HttpPort) instead of reaching for the ambient global.',
                 }

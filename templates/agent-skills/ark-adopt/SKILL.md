@@ -39,7 +39,7 @@ has honest houses. Skills never enforce — CLI / hooks / CI do.
   optional `layers[].entrypoints` restricts cross-layer imports into that layer to matching
   globs. Intra-layer imports stay unrestricted. Absence is silent. No `/ark-entrypoints`.
 - On brownfield trees with genuine pre-existing debt, `ark init --baseline` (or
-  `arkgate-check --write-baseline`) freezes `.ark-baseline.json` so `--strict-merge`
+  `arkgate-check --update-baseline --contract-session`) freezes `.ark-baseline.json` so `--strict-merge`
   blocks only new regressions.
 - When the user wants required gates (`--require-gates` / `--strict-merge` /
   required GitHub check) and there is no `docs/adr/` (or `docs/decisions/`),
@@ -216,7 +216,7 @@ Do **not** invent `/ark-states`. Do not walk the tree to invent a roster.
 
 
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;
@@ -396,7 +396,7 @@ Ark protects the **boundary around** a framework, not its internals. Nest/DI pub
      land structure/invariant entries under `arkrules/<Layer>.json` **in this turn** (ADR 0015 routing).
    - Write the config; move pure rules into Domain when safe; validate with ark-check.
    - Deliver section **How to fix the architecture config** with before/after contract snippets.
-5. **Freeze only real debt** — `--update-baseline` (zero debt → **no empty baseline file** left behind).
+5. **Freeze only real debt** — `--update-baseline --contract-session` (zero debt → **no empty baseline file** left behind).
 6. **Gates + skills** — `--install-agent-gates` (CI monorepo-aware when `frontend/package.json` exists).
 7. **Ratchet + Shape seed (mandatory exploratory close)** — after freeze/gates:
    - Name phase: **Align** (contract honesty) → **Stabilize** (baseline real) → **Shape** (golden pattern).

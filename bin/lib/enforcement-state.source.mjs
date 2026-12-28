@@ -329,7 +329,10 @@ function formatEnforcementBoundary(label, value) {
 export function enforcementDoctorLines(enforcement) {
   const rows = [
     { level: enforcement.localWrite.active === true ? 'ok' : 'warn', text: formatEnforcementBoundary('Local write', enforcement.localWrite) },
-    { level: 'warn', text: formatEnforcementBoundary('Advisory MCP', enforcement.advisoryMcp) },
+    // Optional: only a registered server has a state worth a row.
+    ...(enforcement.advisoryMcp.configured
+      ? [{ level: 'warn', text: formatEnforcementBoundary('Advisory MCP', enforcement.advisoryMcp) }]
+      : []),
     { level: enforcement.ciMerge.required === true ? 'ok' : 'warn', text: formatEnforcementBoundary('CI merge', enforcement.ciMerge) },
   ];
   if (enforcement.localWrite.active === UNVERIFIED && enforcement.localWrite.hard === false)

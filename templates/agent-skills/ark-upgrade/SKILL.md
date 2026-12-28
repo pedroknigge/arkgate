@@ -22,8 +22,10 @@ Skills never enforce — CLI / hooks / CI do.
 ## Steps
 
 1. Preview: `arkgate upgrade` (no writes). Default is **hosts keep** — do not retire other hosts’ skills.
-2. Apply in this turn: `arkgate upgrade --apply` (installs the bumped package unless `--no-install`). Needs `--plan-digest` when applying managed files.
-3. Re-run `arkgate-check --doctor`. Customized files stay unless you pass `--accept-conflicts` / `--refresh-skills`.
+2. Apply in this turn: `arkgate upgrade --apply`. It updates the package and then writes the managed files. With `--no-install` it writes only the previewed files and needs `--plan-digest`.
+   Exit 4 means: the package is updated, the files are not, because a file with local edits has a new template. Read that preview, then run the printed `Next:` command.
+   Exit 2 means: a deleted file waits for consent, and the other files are written. Exit 5 means: the files are up to date, but a hook command of the project fails. Fix it.
+3. Re-run `arkgate-check --doctor`. Customized files stay unless you name them with `--accept-path <file>` (or `--refresh-skills` for every customized skill).
 
 ## Checklist
 
@@ -37,8 +39,8 @@ The preview is the source of truth. Do not treat a filename or package version a
 ## Autonomy contract
 
 Invoking this skill **is** the approval. Preview, then `--apply` **in this turn**.
-Stopping at preview is incomplete unless the probe failed or a conflict needs
-`--accept-conflicts` / `--refresh-skills` consent.
+Stopping at preview is incomplete unless the probe failed. A customized or conflicted file does
+not stop the others: it stays, the output names it, and you report it. Ask before you replace it.
 
 If post-upgrade verification is red: **STOP**. Do not edit tests, titles, or config in the upgrade turn. Report `failing[]` and `behaviorChanges[]` and hand off. Incomplete? yes.
 
@@ -66,27 +68,20 @@ patterns are **out-of-scope** lenses — say so; do not invent Ark enforcement f
 
 ## Suggested improvements (what to try next)
 
-After `ark upgrade` (preview or apply), read JSON **`whatsNew`** or the human **Suggested improvements**
-block (also on preview when nothing to apply). It lists concrete try/inspect actions for this package
-line (advisory only — not a score):
+After `ark upgrade` (preview or apply), read the human **Suggested improvements** block: only the items
+that are new since the previous version. JSON **`whatsNew`** and `--verbose` list all of them. Each item
+has a concrete try/inspect action (advisory only — not a score). The items that need an action from you:
 
-1. **Deep-module coach** — `ark-check --doctor` → `doctor.deepModuleCoach` (hot paths + deepening)
-2. **Improvement compass** — residual lenses on doctor/HTML (not a score)
-3. **Session recipe** — `ark status --json` honesty modes; doctor when mode is not full
-4. **Two-axis done** — architecture residual vs feature/ticket residual (Enforce green ≠ feature done)
-5. **Self-service honesty** — upgrade `selfService` write-path labels + customized preserve
-6. **Registry-aware upgrade** — `reasonCode` / `suggestedInstallCmd` when package install is skipped or needed
-7. **Skill drift + refresh** — `skillDrift`; opt-in `--refresh-skills` for customized skill rewrite
-8. **Multi-project MCP** — `processPackage` mismatch/stale on every MCP tool; restart after package bump
-9. **Codex hard write refresh** — run
-   `npx arkgate-check --install-agent-gates --tools codex --force`, restart Codex/local Desktop,
-   review and trust the exact hook, then inspect `doctor.writePath` after a governed
-   `apply_patch`. Only a complete runtime-observed local patch is hard; every other path still
-   relies on required CI.
-10. **Stale process recovery** — a stale Ark MCP is non-authoritative and project tools return
-    `PROCESS_PACKAGE_STALE` until restart/retarget. If a modern global `ark upgrade` is older than
-    the project install, it hands the same invocation to the project-local CLI instead of managing
-    the project from the stale PATH binary.
+1. **Codex** — the upgrade writes `.codex/hooks.json`. Restart Codex/local Desktop, open `/hooks`, and
+   trust each new or changed hook. Then inspect `doctor.writePath` after a governed `apply_patch`:
+   only a complete runtime-observed local patch is hard; every other path still relies on required CI.
+2. **Hooks beside the write gate** — contract summary at session start, a turn-end check of the work
+   tree, and advice before a shell write. `ark-check --doctor --all` shows them for each host. They
+   are not a write boundary.
+3. **MCP server** — optional. New installs do not register it; the write hook, the CLI, and CI do not
+   need it. A registration that is there stays. To opt out, delete the `ark` entry; no upgrade adds
+   it back. After a package bump, restart it: a stale process returns `PROCESS_PACKAGE_STALE`.
+4. **Customized skills** — `skillDrift`; `--refresh-skills` rewrites them, only with consent.
 
 Never invent gate verdicts from these suggestions. Missing residual is honest empty, not green.
 
@@ -97,7 +92,12 @@ Never invent gate verdicts from these suggestions. Missing residual is honest em
 | CLI version == `node_modules` but npm registry is ahead | `--apply` **installs** (does not false-skip). Inspect `reasonCode: BEHIND_REGISTRY`. |
 | Offline / `npm view` failed | May skip with `REGISTRY_UNAVAILABLE` + `suggestedInstallCmd` — do not invent a version. |
 | Skills customized after install | Preserved by default. Preview `skillDrift` shows counts. **`--refresh-skills`** rewrites customized *skills* only with consent. |
-| Conflicted managed assets | Still need `--accept-conflicts`. Never silent overwrite of true edits. |
+| Conflicted managed assets | The file stays and is named; the other files are updated. Replace it only with consent. |
+| The project starts the hooks with its own launcher | A command with an Ark mode flag (`--hook`, `--session-context`, `--shell-hook`, `--stop-hook`) and `--config …ark.config.json`, `--hook-repair`, `--fail-on-new-smells`, or `--root-env` is an Ark hook. `--root` alone is not enough: such a hook belongs to the user. The upgrade keeps the launch text byte for byte and uses it for a new session hook. New shell and turn-end hooks use the generated launcher. Only a launch text that ArkGate generated is replaced. |
+| The launcher refuses the new package version | The upgrade starts each launcher one time and prints `Hook command FAILED` with the command, the exit code, and the error line, and exits 5. The output says for which hosts the write gate is off and which hosts deny each write: fix the launcher in this turn. |
+| A host file with hooks is not JSON (a comment, for example) | It stays, and the output names the line. No option replaces it. Repair the file, then run the upgrade again. |
+| Files from `start` or `init`, never edited | `ark.managed.json` proves it: they are `stale` and update with no flag. Installs of 4.8.24 to 4.10.2 (with Bun: 4.9.5 to 4.10.2) have no record; the upgrade knows their published templates. A file without that proof stays, and the output says so: compare it before you replace it. A recorded file that the user deleted needs consent. |
+| A customized gate, rule, or workflow file | Preserved. The preview prints the exact `--accept-path <file>` command for it. `--accept-conflicts` does not change it. |
 | Multiple checkouts / monorepo packages | One `expectedRoot` per project; upgrade **each** pin; restart MCP after bump; prefer project-local CLI until identity matched **and** process version aligns. |
 | Stale `~/.claude/skills`, `~/.grok/skills`, or `~/.gemini/config/skills` | Shared homes should be the newest ArkGate on the machine (additive; never downgrade). Refresh: `--install-agent-gates --skills-only --agent-homes --force`. Project skills may lag with the pin. Antigravity’s global catalog still refreshes when the project `.agents/skills` already exists. |
 | Package moved; teammate still has old `/ark-*` skills | Doctor and `ark-check` warn. Refresh **skills only** (no re-adopt, no layers rewrite): `--install-agent-gates --skills-only --force`. |
@@ -114,7 +114,7 @@ check) and direct inspection of every managed file the preview will change.
 Neither signal replaces the other.
 
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;
@@ -156,7 +156,7 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
 
 ### Upgrade + extras
 - Schema `1.3` extras (`arkRun` / `arkOrder`) stay off unless already on. Do not turn extras on during upgrade.
-- Pin teaches `arkgate/runtime` (same tarball). `@arkgate/runtime` is retired. Do not send agents to the retired companion; the kernel guide is `docs/package-surface.md`.
+- Pin teaches `arkgate/runtime` (same tarball). `@arkgate/runtime` is retired. Do not send agents to the retired companion; the kernel guide is `node_modules/arkgate/docs/package-surface.md`.
 - After 4.8.2, customized skills may lag — opt-in `--refresh-skills` with consent so the closed catalog picks up four-plane deepen + `/ark-order`. Add a name only with a live ROADMAP item.
 
 ## Safety contract
@@ -166,18 +166,19 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
   when a global 2.x install shadows the project (mutative legacy upgrade).
 - `ark upgrade` (managed era) is read-only. It reports the selected profile and hosts, every
   managed asset, its content state, and the exact next command.
-- The first `ark upgrade --apply` updates the dependency and lockfile, then runs
-  the newly installed CLI to produce another read-only preview. It does **not**
-  apply that preview's gate or skill changes.
-- The post-update/no-install preview's `nextCommand` includes
+- `ark upgrade --apply` updates the dependency and lockfile, then the newly
+  installed CLI writes the managed files. When a file with local edits also has a
+  new template, it writes no file, exits 4, and prints a preview and one next command.
+  An upgrade that starts from 4.10.2 or older always stops at that preview.
+- The no-install preview's `nextCommand` includes
   `--plan-digest <sha256:…>` and applies only that exact candidate. A changed file
   or selection invalidates the digest instead of being overwritten.
-- Missing or conflicted assets previously recorded as managed require explicit
-  `--accept-conflicts`, unless the missing file is gitignored (`absent-local`,
-  for example a per-machine `.mcp.json` in a fresh worktree). That file is
-  recreated without consent. Stop and obtain user consent before using
-  `--accept-conflicts` on a real deletion or conflict. Every blocked asset
-  carries `reason` and `nextCommand`.
+- A missing or conflicted asset that is recorded as managed is not written without
+  consent, unless the missing file is gitignored (`absent-local`, for example a
+  per-machine `.claude/settings.json` in a fresh worktree): that file is recreated.
+  The other files are written. Obtain user consent before `--accept-conflicts`
+  or `--accept-path` on a real deletion or conflict. Every blocked asset carries
+  `reason` and a `nextCommand`, which is a preview.
 - Customized files are preserved. Unrelated source files and similar filenames
   are never adopted. The command never writes a Codex home or another global
   directory implicitly.
@@ -192,8 +193,9 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
 | `stale` | Recorded managed content still matches its old identity. | Safe candidate replacement. |
 | `missing` | Candidate is absent and is not a gitignored local file. | Create if new; require consent if a recorded asset was deleted. Read `reason` and `nextCommand`. |
 | `absent-local` | Recorded file is missing and gitignored (per-machine file in a fresh worktree). | Recreate it. No consent. |
-| `customized` | User content diverged without a competing managed base. | Preserve it. Opt-in rewrite for **skills only**: `--refresh-skills`. |
-| `conflicted` | Both managed base and user content diverged. | Preserve and require explicit consent (`--accept-conflicts`). |
+| `customized` | User content diverged without a competing managed base. | Preserve it. Opt-in rewrite of one file: `--accept-path <file>` (its `nextCommand`). All customized skills: `--refresh-skills`. |
+| `accepted` | The user named this file with `--accept-path`. | Replace it. In a host hook file only the Ark hooks change; other content stays. An `AGENTS.md` of the project is refused: use `agents-md --write`. |
+| `conflicted` | Both managed base and user content diverged. | Preserve it and name it. The other files are written. Replace it only with consent (its `nextCommand`). In a host hook file the Ark hooks are updated without a conflict. |
 | `retired` | A recorded asset is no longer selected by the candidate. | Preserve its file and manifest identity; take no action. |
 
 ## Procedure
@@ -236,9 +238,10 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
 
    Record the resolved CLI path/version, read
    `node_modules/arkgate/package.json`, query `npm view arkgate version`, identify
-   the repository package manager, and open the intervening entries in the
-   shipped `CHANGELOG.md` (fall back to registry or release notes and name that
-   source). Do not infer “latest” from `node_modules` alone.
+   the repository package manager, and open the intervening entries of the changelog
+   (`github.com/pedroknigge/arkgate/blob/main/CHANGELOG.md`; it is not in the npm package).
+   Without network, read `postUpgrade.behaviorChanges` after the apply and name that source.
+   Do not infer “latest” from `node_modules` alone.
 
 2. **Preview managed content.** Using the **project-local** CLI from step 1
    (never a bare PATH `ark` that failed the probe), run:
@@ -250,10 +253,10 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
 
    Pass `--root <path>` and `--tools <active-host>` when selection would otherwise
    be ambiguous. Open the reported files that matter to this repository. Confirm
-   that customized files remain non-applying and that any deletion/conflict is
-   blocked.
+   that customized files remain non-applying and that any deletion/conflict stays
+   as it is.
 
-3. **Update and re-preview.** If the registry is newer **or** CLI == pin but registry is ahead
+3. **Update.** If the registry is newer **or** CLI == pin but registry is ahead
    (field false-skip is fixed), run (project-local CLI):
 
    ```bash
@@ -261,8 +264,9 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
    ```
 
    This updates through the detected package manager (registry-aware) and hands control to the new
-   package for a fresh preview. On skip, read `reasonCode` / `suggestedInstallCmd` — agents must not
-   invent recovery. Review the new preview; do not assume old and new candidates are identical.
+   package, which writes the managed files. On skip, read `reasonCode` / `suggestedInstallCmd` — agents
+   must not invent recovery. Exit 0, 2, or 3: the files are written, continue with step 5. Exit 4, or a
+   preview from an older starting version: continue with step 4.
    If already current (`ALREADY_CURRENT`), retain the read-only preview and still read `whatsNew`
    + `skillDrift`.
 
@@ -272,10 +276,11 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
    `npx --package=arkgate@<pin>` until the package is mature. Prove
    `pnpm install --frozen-lockfile` succeeds after a local add.
 
-4. **Apply only the reviewed candidate.** When there are no blocked assets, run
+4. **Apply only the reviewed candidate.** Review the new preview, then run
    the preview's **exact** `nextCommand` as emitted (JSON field / human “Apply the
    exact preview with: …”). That command is already **project-local**
-   (`npx arkgate` / `pnpm exec arkgate` / `yarn arkgate` — never bare PATH `ark`).
+   (`npx arkgate` / `pnpm exec arkgate` / `yarn arkgate`, or the path of the installed CLI when you
+   are not in the project directory — never bare PATH `ark`).
    Do **not** rewrite it to bare `ark upgrade`; pasting through a global 2.x PATH
    reintroduces the mutative footgun. Shape:
 
@@ -286,6 +291,10 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
    If recorded deletion/conflict recovery is desired, ask first and then add
    `--accept-conflicts`. Never add it merely to make the run green.
 
+   If the user wants the current template of one customized file, ask first, then run the
+   `nextCommand` of that file (`--accept-path <file[,file]>`). It is a new read-only preview;
+   apply it with its own digest. The edits in that file are lost, so show the diff before.
+
    If customized **skills** should match package templates after pin bump, ask first and add
    `--refresh-skills` on the digest-bound apply (or a new preview that includes the flag). Never
    add it merely to make the run green. Run a second preview and require `summary.changed: 0`
@@ -293,10 +302,12 @@ ArkGate has **always-on Layers** plus opt-in extras. The user chooses extras; yo
 
 5. **Verify enforcement and architecture (post-upgrade checks).** Read apply JSON
    `postUpgrade` (`verdict`, `failing`, `behaviorChanges`) and `postUpgradeChecks` when present.
-   Exit 3 means the files were applied and the architecture check is red. Also run:
+   Exit 3 means the files were applied and the architecture check is red. Exit 2 means a deleted or
+   edited file still waits for consent. Read `hookLaunchers`: `ok: false` is a write gate that is off. Also run:
    `npx arkgate-check --doctor --json` (or the project-local `ark-check`) and
    the same fail-closed architecture command used by managed apply (normally
-   `npx arkgate-check --root . --config ark.config.json --strict-merge --json`).
+   `npx arkgate-check --root . --config ark.config.json --strict-merge --json`; add
+   `--baseline .ark-baseline.json` when that file exists, as the upgrade and CI do).
    Require `completeness: "complete"` and `ok: true` before calling the upgrade done.
    If post-upgrade verification is red: **STOP**. Do not edit tests, titles, or config in the upgrade turn. Report `failing[]` and `behaviorChanges[]` and hand off. Incomplete? yes.
    Handoff is `/ark-autopilot` after the report; do not regenerate a baseline without
@@ -344,6 +355,6 @@ End with exactly this structure:
 
 When `doctor.productHonesty.finished` is `false`, **Incomplete? no** is disallowed. Write `yes — <pilotLoop.extractionCard.move or residual>`.
 
-If a required verification did not run or a conflict remains blocked, report the
-task incomplete. If post-upgrade verification is red: **STOP**. Do not edit tests, titles, or config in the upgrade turn. Report `failing[]` and `behaviorChanges[]` and hand off. Incomplete? yes.
+If a required verification did not run, a hook launcher failed, or a file still waits
+for consent, report the task incomplete. If post-upgrade verification is red: **STOP**. Do not edit tests, titles, or config in the upgrade turn. Report `failing[]` and `behaviorChanges[]` and hand off. Incomplete? yes.
 Deferred hosts (including Codex when inactive) never make Incomplete? yes.

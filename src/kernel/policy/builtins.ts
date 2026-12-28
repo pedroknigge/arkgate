@@ -13,6 +13,8 @@ export interface LayerFlowRule {
   to: string;
   allowed: boolean;
   message?: string;
+  /** File-path slice wall. Intent names cannot place a slice, so this policy skips it. */
+  peerIsolation?: boolean;
 }
 
 export interface LayerPolicyOptions {
@@ -32,12 +34,24 @@ function resolveLayer(name: string, options: LayerPolicyOptions): string {
   return options.resolveLayer?.(name) ?? defaultLayerOf(name);
 }
 
-function matchesRule(
-  fromLayer: string,
-  toLayer: string,
-  rule: LayerFlowRule
-): boolean {
-  return fromLayer === rule.from && toLayer === rule.to;
+function sameNames(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((name, index) => name === right[index]);
+}
+
+function sameRules(left: readonly LayerFlowRule[], right: readonly LayerFlowRule[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((rule, index) => {
+      const other = right[index];
+      return (
+        rule.from === other.from &&
+        rule.to === other.to &&
+        rule.allowed === other.allowed &&
+        rule.message === other.message &&
+        rule.peerIsolation === other.peerIsolation
+      );
+    })
+  );
 }
 
 /**
@@ -49,41 +63,53 @@ export function defineLayerPolicy<Context extends { edges?: GraphEdge[]; relatio
   const name = options.name ?? 'Layer isolation';
   const severity = options.severity ?? 'hard';
 
+  /** `names` is a flat list of from, to pairs. */
+  const evaluate = (names: readonly string[]) => {
+    const denied = options.rules.filter((rule) => !rule.allowed && !rule.peerIsolation);
+    const violations: PolicyViolation[] = [];
+    for (let index = 0; index < names.length; index += 2) {
+      const from = names[index];
+      const to = names[index + 1];
+      const fromLayer = resolveLayer(from, options);
+      const toLayer = resolveLayer(to, options);
+      for (const rule of denied) {
+        if (rule.from !== fromLayer || rule.to !== toLayer) continue;
+        violations.push({
+          policyName: name,
+          severity,
+          message:
+            rule.message ??
+            `Layer violation: ${from} (${fromLayer}) must not relate to ${to} (${toLayer})`,
+        });
+      }
+    }
+    return violations;
+  };
+
+  // The bus checks every publish, but declared relationships change only while the app
+  // wires itself. Keep the last verdict and recompute when an input really differs.
+  let last:
+    | { names: string[]; rules: LayerFlowRule[]; violations: PolicyViolation[] }
+    | undefined;
+
   return definePolicy<Context>({
     name,
     severity,
     tags: ['layer'],
     check: (ctx) => {
       // Only architectural dependencies — not observed event flows (Domain→Application consumers).
-      const edges: Array<{ from: string; to: string }> = [
-        ...(ctx.edges ?? [])
-          .filter((e) => e.kind === 'declared' || e.kind === 'produces')
-          .map((e) => ({ from: e.from, to: e.to })),
-        ...(ctx.relationships ?? [])
-          .filter((r) => r.kind === 'dependsOn')
-          .map((r) => ({ from: r.from, to: r.to })),
-      ];
-
-      const violations: PolicyViolation[] = [];
-
-      for (const edge of edges) {
-        const fromLayer = resolveLayer(edge.from, options);
-        const toLayer = resolveLayer(edge.to, options);
-
-        for (const rule of options.rules) {
-          if (!rule.allowed && matchesRule(fromLayer, toLayer, rule)) {
-            violations.push({
-              policyName: name,
-              severity,
-              message:
-                rule.message ??
-                `Layer violation: ${edge.from} (${fromLayer}) must not relate to ${edge.to} (${toLayer})`,
-            });
-          }
-        }
+      const names: string[] = [];
+      for (const edge of ctx.edges ?? []) {
+        if (edge.kind === 'declared' || edge.kind === 'produces') names.push(edge.from, edge.to);
       }
-
-      return violations.length > 0 ? violations : true;
+      for (const relationship of ctx.relationships ?? []) {
+        if (relationship.kind === 'dependsOn') names.push(relationship.from, relationship.to);
+      }
+      if (!last || !sameNames(last.names, names) || !sameRules(last.rules, options.rules)) {
+        const rules = options.rules.map((rule) => ({ ...rule }));
+        last = { names, rules, violations: evaluate(names) };
+      }
+      return last.violations.length > 0 ? last.violations.map((v) => ({ ...v })) : true;
     },
   });
 }

@@ -60,10 +60,11 @@ gh issue create --repo pedroknigge/arkgate command, then exits 2.
 }
 
 /**
- * Timestamp, active violation count, and verdict of a `.ark/reports/latest.json`
- * snapshot object. Verdict: pass / fail / incomplete, or null when unknown.
+ * Timestamp, blocking violation count, non-blocking debt, and verdict of a
+ * `.ark/reports/latest.json` snapshot object. `ok` is the verdict of the check itself, so a
+ * count never overrides it. Verdict: pass / fail / incomplete, or null when unknown.
  * @param {object} latest
- * @returns {{ at: string|null, active: number|null, verdict: 'pass'|'fail'|'incomplete'|null }}
+ * @returns {{ at: string|null, active: number|null, debt: number, verdict: 'pass'|'fail'|'incomplete'|null }}
  */
 export function lastCheckVerdictFacts(latest) {
   const at =
@@ -72,26 +73,30 @@ export function lastCheckVerdictFacts(latest) {
       : typeof latest.at === 'string'
         ? latest.at
         : null;
-  const active =
+  const listed =
     typeof latest.activeViolations === 'number'
       ? latest.activeViolations
       : typeof latest.violations?.active === 'number'
         ? latest.violations.active
         : null;
+  let active = listed;
+  if (typeof latest.blockingViolations === 'number') active = latest.blockingViolations;
+  // Snapshots of older versions list placement debt in the same count.
+  else if (latest.ok === true && listed !== null) active = 0;
   let verdict = null;
-  if (latest.ok === true && (active == null || active === 0)) verdict = 'pass';
-  else if (latest.ok === false || (typeof active === 'number' && active > 0)) verdict = 'fail';
+  if (typeof latest.ok === 'boolean') verdict = latest.ok ? 'pass' : 'fail';
+  else if (active > 0) verdict = 'fail';
   else if (latest.completeness === 'partial' || latest.completeness === 'unavailable') {
     verdict = 'incomplete';
-  } else if (latest.ok === true) verdict = 'pass';
-  return { at, active, verdict };
+  }
+  return { at, active, debt: Math.max(0, (listed ?? 0) - (active ?? 0)), verdict };
 }
 
 function lastCheckSnippet(latest) {
   if (!latest || typeof latest !== 'object') return null;
-  const { at, active, verdict } = lastCheckVerdictFacts(latest);
+  const { at, active, debt, verdict } = lastCheckVerdictFacts(latest);
   if (at == null && verdict == null && active == null) return null;
-  return { at, verdict, activeViolations: active };
+  return { at, verdict, activeViolations: active, ...(debt > 0 ? { nonBlockingDebt: debt } : {}) };
 }
 
 function readLastCheckSnapshot(root) {
@@ -119,6 +124,7 @@ function buildIssueDraft({ repo, arkgateVersion, lastCheck, finding, title }) {
     lines.push(`- at: ${lastCheck.at ?? 'none'}`);
     lines.push(`- verdict: ${lastCheck.verdict ?? 'none'}`);
     lines.push(`- activeViolations: ${lastCheck.activeViolations ?? 'unknown'}`);
+    if (lastCheck.nonBlockingDebt) lines.push(`- nonBlockingDebt: ${lastCheck.nonBlockingDebt}`);
     lines.push('');
   } else {
     lines.push('## Last check', 'No last-check snapshot under .ark/reports/latest.json.', '');
@@ -324,10 +330,16 @@ export async function runUpstreamReportCommand(options = {}) {
 
   const created = runGh(['issue', 'create', '--repo', repo, '--title', draft.title, '--body', draft.body]);
   if (created?.missing || created?.status !== 0) {
-    const missing =
-      'Not filed: gh is missing or not logged in.\nExact command:\n' + ghCommand;
-    emit(missing, { created: false, submitted: false, error: 'gh-unavailable', ghCommand });
-    if (!json) writeErr('Not filed: gh is missing or not logged in.');
+    const detail = String(created?.stderr ?? '').trim() || `gh exited ${created?.status ?? 'without a status'}`;
+    const reason = `Not filed: gh issue create failed: ${detail}`;
+    emit(`${reason}\nExact command:\n${ghCommand}`, {
+      created: false,
+      submitted: false,
+      error: 'gh-issue-create-failed',
+      detail,
+      ghCommand,
+    });
+    if (!json) writeErr(reason);
     return 2;
   }
 

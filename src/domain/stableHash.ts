@@ -14,9 +14,14 @@ export function deterministicHash(value: string): string {
   return `fnv1a-${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-/** Serialize JSON-like values with sorted object keys for reproducible hashes. */
+/**
+ * Serialize JSON-like values with sorted object keys for reproducible hashes.
+ * A Date has no keys: it serializes as its JSON text, else every Date would be `{}`.
+ */
 export function stableSerialize(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (value === null || typeof value !== 'object' || value instanceof Date) {
+    return JSON.stringify(value);
+  }
   if (Array.isArray(value)) return `[${value.map(stableSerialize).join(',')}]`;
 
   const object = value as Record<string, unknown>;
@@ -38,6 +43,10 @@ function feedText(text: string, state: HashState): void {
 }
 
 function feedStable(value: object, state: HashState): void {
+  if (value instanceof Date) {
+    feedText(JSON.stringify(value), state);
+    return;
+  }
   if (Array.isArray(value)) {
     feedText('[', state);
     for (let index = 0; index < value.length; index += 1) {
@@ -80,5 +89,29 @@ export function stableHash(value: unknown): string {
   }
   const state: HashState = { hash: 0x811c9dc5 };
   feedStable(value, state);
+  return `fnv1a-${(state.hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * `stableHash` of an object whose fields are scalars, or arrays of records that already
+ * have their keys in alphabetical order: native serialization gives the same bytes.
+ */
+export function stableRecordsHash(value: Readonly<Record<string, unknown>>): string {
+  const state: HashState = { hash: 0x811c9dc5 };
+  let open = '{';
+  for (const key of Object.keys(value).sort()) {
+    const field = value[key];
+    feedText(`${open}${JSON.stringify(key)}:`, state);
+    open = ',';
+    if (!Array.isArray(field)) {
+      feedText(JSON.stringify(field), state);
+      continue;
+    }
+    for (let index = 0; index < field.length; index += 1) {
+      feedText(`${index === 0 ? '[' : ','}${JSON.stringify(field[index])}`, state);
+    }
+    feedText(field.length === 0 ? '[]' : ']', state);
+  }
+  feedText('}', state);
   return `fnv1a-${(state.hash >>> 0).toString(16).padStart(8, '0')}`;
 }

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { arkCommand } from '../ark-shared.mjs';
+import { ciWorkflowFiles } from './ci-workflow-files.mjs';
 import { CORE_LAYER_NAMES } from './core-layers.mjs';
 import { falseGreenAdoptionGap } from './field-install.mjs';
 import {
@@ -25,17 +26,20 @@ import {
 
 export { detectDeployPathQuality };
 
+/** Every hook file that the installer writes. A host reads the hook decision from its command. */
+export const HOST_HOOK_FILES = Object.freeze([
+  '.claude/settings.json', '.codex/hooks.json', '.cursor/hooks.json',
+  '.grok/hooks/ark-write-gate.json', '.agents/hooks.json',
+]);
 export const COMMAND_GATE_TEXT_FILES = [
-  '.claude/settings.json', 'AGENTS.md', '.cursor/rules/ark.mdc', '.windsurf/rules/ark.md',
+  'AGENTS.md', '.cursor/rules/ark.mdc', '.windsurf/rules/ark.md',
   '.clinerules/ark.md', '.github/copilot-instructions.md', '.kiro/steering/ark.md',
   '.roo/rules/ark.md', '.continue/rules/ark.md', 'GEMINI.md', 'package.json',
-  '.grok/hooks/ark-write-gate.json', '.grok/config.toml', '.codex/config.toml',
-  '.agents/hooks.json',
+  ...HOST_HOOK_FILES,
 ];
-export const COMMAND_GATE_JSON_FILES = [
+const COMMAND_GATE_JSON_FILES = [
   '.mcp.json',
   '.cursor/mcp.json',
-  '.cursor/hooks.json',
   '.agents/mcp_config.json',
   'opencode.json',
 ];
@@ -54,7 +58,7 @@ const MCP_RUNNER_ARGV = new Set(['exec', '--config.verify-deps-before-run=false'
 // Longer bin names first so `arkgate-check` is not partially matched as `ark`.
 // The pinned npx form (`npx -y -p arkgate@x`) comes first so it is replaced whole.
 export const RUNNER_BEFORE_ARK =
-  /\b(?:npx -y -p arkgate@[^\s"'`]+|npx|pnpm --config\.verify-deps-before-run=false exec|pnpm exec|yarn)(?= (?:arkgate-check|arkgate-mcp|arkgate|ark-check|ark-mcp|ark)\b)/g;
+  /\b(?:npx -y -p arkgate@[^\s"'`]+|npx|pnpm --config\.verify-deps-before-run=false exec|pnpm exec|yarn --silent|yarn|bunx)(?= (?:arkgate-check|arkgate-mcp|arkgate|ark-check|ark-mcp|ark)\b)/g;
 
 /** npx pinned-package argv (`-y`, `-p`, `arkgate@x`) — runner noise, not a server flag. */
 function isPinnedNpxArgv(entry) {
@@ -76,35 +80,6 @@ export function stripMcpServerArgs(args) {
       !ARK_CHECK_BINS.has(entry) &&
       !ARK_CLI_BINS.has(entry)
   );
-  return kept.length > 0 ? kept : ['--root', '.', '--config', 'ark.config.json'];
-}
-
-/**
- * OpenCode `mcp.ark.command` is a full argv (runner + bin + flags).
- * Strip runners and any ark* bin names so migrate can re-emit preferred command+args.
- */
-export function stripOpencodeMcpCommand(command) {
-  if (!Array.isArray(command) || command.length === 0) {
-    return ['--root', '.', '--config', 'ark.config.json'];
-  }
-  const runners = new Set(['npx', 'yarn', 'pnpm', 'node', 'bun']);
-  const kept = [];
-  for (const entry of command) {
-    if (typeof entry !== 'string') continue;
-    const base = path.basename(entry.replace(/\\/g, '/'));
-    if (
-      runners.has(base) ||
-      MCP_RUNNER_ARGV.has(entry) ||
-      isPinnedNpxArgv(entry) ||
-      ARK_MCP_BINS.has(base) ||
-      ARK_MCP_BINS.has(entry) ||
-      ARK_CHECK_BINS.has(base) ||
-      ARK_CLI_BINS.has(base)
-    ) {
-      continue;
-    }
-    kept.push(entry);
-  }
   return kept.length > 0 ? kept : ['--root', '.', '--config', 'ark.config.json'];
 }
 
@@ -176,16 +151,14 @@ export function collectAdoptionGaps(root, config, coverage) {
   const hosts = [];
   if (adopted && !isProducer) {
     // Skill files come from skillCatalogStatus (canonical paths). This loop is
-    // host extras only, so it cannot disagree with the doctor skill line.
+    // host extras only, so it cannot disagree with the doctor skill line. An absent MCP
+    // registration is not an extra: the server is optional on every host.
     const skills = skillCatalogStatus(root);
     const hostChecks = [
       {
         host: 'grok',
         dir: '.grok',
-        extras: [
-          ['.grok/hooks/ark-write-gate.json', 'write-gate hook'],
-          ['.grok/config.toml', 'project MCP config'],
-        ],
+        extras: [['.grok/hooks/ark-write-gate.json', 'write-gate hook']],
         toolsFlag: 'grok',
       },
       {
@@ -197,28 +170,19 @@ export function collectAdoptionGaps(root, config, coverage) {
       {
         host: 'cursor',
         dir: '.cursor',
-        extras: [
-          ['.cursor/hooks.json', 'write-gate hook'],
-          ['.cursor/mcp.json', 'MCP config (fallback)'],
-        ],
+        extras: [['.cursor/hooks.json', 'write-gate hook']],
         toolsFlag: 'cursor',
       },
       {
         host: 'codex',
         dir: '.codex',
-        extras: [
-          ['.codex/hooks.json', 'hooks'],
-          ['.codex/config.toml', 'project MCP config'],
-        ],
+        extras: [['.codex/hooks.json', 'hooks']],
         toolsFlag: 'codex',
       },
       {
         host: 'antigravity',
         dir: '.agents',
-        extras: [
-          ['.agents/hooks.json', 'write-gate hook'],
-          ['.agents/mcp_config.json', 'workspace MCP'],
-        ],
+        extras: [['.agents/hooks.json', 'write-gate hook']],
         toolsFlag: 'antigravity',
         // Hooks or official workspace MCP — `.agents/skills` alone is Codex scope.
         presentIf: () =>
@@ -228,7 +192,7 @@ export function collectAdoptionGaps(root, config, coverage) {
       {
         host: 'opencode',
         dir: '.opencode',
-        extras: [['opencode.json', 'project MCP config']],
+        extras: [],
         toolsFlag: 'opencode',
         presentIf: () =>
           fs.existsSync(path.join(root, 'opencode.json')) ||
@@ -396,21 +360,9 @@ export function collectAdoptionGaps(root, config, coverage) {
     /* no package.json */
   }
   if (!primaryPathUsesBaseline) {
-    try {
-      const wfDir = path.join(root, '.github', 'workflows');
-      if (fs.existsSync(wfDir)) {
-        for (const f of fs.readdirSync(wfDir)) {
-          if (!/\.ya?ml$/i.test(f)) continue;
-          const text = fs.readFileSync(path.join(wfDir, f), 'utf8');
-          if (text.includes('--baseline') && (text.includes('ark-check') || text.includes('arkgate-check'))) {
-            primaryPathUsesBaseline = true;
-            break;
-          }
-        }
-      }
-    } catch {
-      /* ignore */
-    }
+    primaryPathUsesBaseline = ciWorkflowFiles(root).some(
+      ({ text }) => text.includes('--baseline') && /\bark(?:gate)?-check\b/.test(text)
+    );
   }
   const baseline = {
     exists: baselineExists,
@@ -586,7 +538,3 @@ export function collectAdoptionGaps(root, config, coverage) {
     },
   };
 }
-
-// Gate files whose Ark command runner doesn't match this project's package manager — the
-// advisory (and --migrate-commands) target. Returns [] for npm/unknown projects (npx is right)
-// so the check is silent unless there's a real mismatch.

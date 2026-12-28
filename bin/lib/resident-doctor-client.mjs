@@ -25,7 +25,7 @@ export async function tryResidentDoctor(args) {
   const response = await requestResidentHook({
     socket: endpoint.socket,
     timeoutMs:
-      Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 500,
+      Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 30_000,
     request: {
       protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION,
       kind: 'doctor',

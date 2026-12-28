@@ -78,9 +78,9 @@ function snapshot(root: string) {
 
 const HOST_ASSETS = {
   claude: '.claude/settings.json',
-  cursor: '.cursor/mcp.json',
+  cursor: '.cursor/hooks.json',
   codex: '.codex/hooks.json',
-  grok: '.grok/config.toml',
+  grok: '.grok/hooks/ark-write-gate.json',
   windsurf: '.windsurf/rules/ark.md',
   cline: '.clinerules/ark.md',
   copilot: '.github/copilot-instructions.md',
@@ -124,6 +124,12 @@ function fixture(host = 'claude') {
   ]);
   expect(installed.status, installed.stderr || installed.stdout).toBe(0);
   return root;
+}
+
+/** The fixture install leaves its own record; only an upgrade writes one without that origin. */
+function hasUpgradeRecord(root: string) {
+  const file = path.join(root, 'ark.managed.json');
+  return fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).origin !== 'install';
 }
 
 describe('Z06 managed-content upgrade', () => {
@@ -461,7 +467,7 @@ describe('Z06 managed-content upgrade', () => {
     expect(report.nothingToApply).toBe(true);
     expect(report.applied).toBe(false);
     expect(snapshot(root)).toEqual(before);
-    expect(fs.existsSync(path.join(root, 'ark.managed.json'))).toBe(false);
+    expect(hasUpgradeRecord(root)).toBe(false);
   });
 
   it('still requires plan-digest when content writes are planned', () => {
@@ -516,7 +522,7 @@ describe('Z06 managed-content upgrade', () => {
     fs.appendFileSync(path.join(root, '.claude/settings.json'), '\n');
 
     expect(() => applyManagedUpgrade(root, plan, plan.planDigest)).toThrow(/changed after preview/);
-    expect(fs.existsSync(path.join(root, 'ark.managed.json'))).toBe(false);
+    expect(hasUpgradeRecord(root)).toBe(false);
   });
 
   it('rejects a hard-linked managed target without changing its external alias', () => {
@@ -535,7 +541,7 @@ describe('Z06 managed-content upgrade', () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('hard-linked');
     expect(digest(alias)).toBe(before);
-    expect(fs.existsSync(path.join(root, 'ark.managed.json'))).toBe(false);
+    expect(hasUpgradeRecord(root)).toBe(false);
   });
 
   it.runIf(process.platform !== 'win32')(
@@ -543,6 +549,8 @@ describe('Z06 managed-content upgrade', () => {
     () => {
       const root = fixture();
       fs.rmSync(path.join(root, '.github'), { recursive: true, force: true });
+      // With its record, a deleted file waits for consent, and no parent is created.
+      fs.rmSync(path.join(root, 'ark.managed.json'));
       const plan = planManagedUpgrade(root, { tools: 'claude' });
       const external = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-z06-parent-swap-'));
       const swappedParent = path.join(root, '.github');
@@ -562,7 +570,7 @@ describe('Z06 managed-content upgrade', () => {
         mkdir.mockRestore();
       }
       expect(fs.readdirSync(external)).toEqual([]);
-      expect(fs.existsSync(path.join(root, 'ark.managed.json'))).toBe(false);
+      expect(hasUpgradeRecord(root)).toBe(false);
     }
   );
 
@@ -593,13 +601,15 @@ describe('Z06 managed-content upgrade', () => {
 
   it('updates only the managed Codex table and preserves adjacent user TOML tables', () => {
     const root = fixture('codex');
-    const first = applyUpgrade(root, 'codex');
-    expect(first.status, first.stderr || first.stdout).toBe(0);
-
+    write(
+      root,
+      'package.json',
+      '{"name":"z06-consumer","private":true,"devDependencies":{"arkgate":"4.10.2"}}\n'
+    );
     const configFile = path.join(root, '.codex/config.toml');
-    const desired = codexPrimaryTable(fs.readFileSync(configFile, 'utf8'))?.block;
-    expect(desired).toBeTruthy();
-    const old = desired!.replace(/arkgate-mcp/g, 'ark-mcp');
+    const flags = '"--root", ".", "--config", "ark.config.json"]\n';
+    const old = `[mcp_servers.ark]\ncommand = "npx"\nargs = ["ark-mcp", ${flags}`;
+    const desired = `[mcp_servers.ark]\ncommand = "node"\nargs = ["node_modules/arkgate/bin/ark-mcp.mjs", ${flags}`;
     const userTable = '[features]\nexperimental = true\n';
     const secondary =
       '["mcp_servers" . "ark_other"]\ncommand = "npx"\nargs = ["other"]\n';
@@ -607,22 +617,11 @@ describe('Z06 managed-content upgrade', () => {
       configFile,
       `# Disabled example: [mcp_servers.ark]\n${old}\n${userTable}\n${secondary}`
     );
-    expect(codexPrimaryTable(fs.readFileSync(configFile, 'utf8'))?.block).toBe(old);
-
-    const manifestFile = path.join(root, 'ark.managed.json');
-    const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) as {
-      assets: Array<{ path: string; baseHash: string; contentIdentity: string }>;
-    };
-    const entry = manifest.assets.find((asset) => asset.path === '.codex/config.toml');
-    expect(entry).toBeTruthy();
-    entry!.baseHash = contentDigest(old);
-    entry!.contentIdentity = managedContentIdentity(old);
-    fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
 
     const applied = applyUpgrade(root, 'codex');
     expect(applied.status, applied.stderr || applied.stdout).toBe(0);
     const after = fs.readFileSync(configFile, 'utf8');
-    expect(codexPrimaryTable(after)?.block).toBe(desired);
+    expect(codexPrimaryTable(after)?.block.trimEnd()).toBe(desired.trimEnd());
     expect(after).toContain(userTable);
     expect(after).toContain(secondary);
     expect(after).toContain('# Disabled example: [mcp_servers.ark]');
@@ -650,7 +649,6 @@ describe('Z06 managed-content upgrade', () => {
         path: '.codex/config.toml',
         state: 'customized',
         managed: false,
-        reason: 'unparsed managed TOML scope preserved',
       })
     );
     expect(fs.readFileSync(path.join(root, '.codex/config.toml'), 'utf8')).toBe(toml);

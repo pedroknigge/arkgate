@@ -26,11 +26,12 @@ type StartResult = {
   projectedCoverage: { percent: number; classifiedFiles: number; totalFiles: number };
 };
 
+/** The install has no MCP server (`advisory-write`) without `--with-mcp`; see mcpOptIn.test.ts. */
 const CANONICAL_CAPABILITIES: Record<Host, Record<string, boolean>> = {
-  claude: { 'hard-write': true, 'advisory-write': true, 'merge-gate': true, 'repair-payload': true },
-  grok: { 'hard-write': true, 'advisory-write': true, 'merge-gate': true, 'repair-payload': true },
-  cursor: { 'hard-write': true, 'advisory-write': true, 'merge-gate': true, 'repair-payload': false },
-  codex: { 'hard-write': true, 'advisory-write': true, 'merge-gate': true, 'repair-payload': false },
+  claude: { 'hard-write': true, 'advisory-write': false, 'merge-gate': true, 'repair-payload': true },
+  grok: { 'hard-write': true, 'advisory-write': false, 'merge-gate': true, 'repair-payload': true },
+  cursor: { 'hard-write': true, 'advisory-write': false, 'merge-gate': true, 'repair-payload': false },
+  codex: { 'hard-write': true, 'advisory-write': false, 'merge-gate': true, 'repair-payload': false },
 };
 
 function matrix() {

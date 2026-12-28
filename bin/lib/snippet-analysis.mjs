@@ -5,6 +5,11 @@ import { layerForRelativePath } from '../ark-layer-match.mjs';
 import { ANALYSIS_COMPLETENESS } from './analysis-completeness.mjs';
 import { extractSemanticDependencies } from './analysis-engine.mjs';
 import { evaluateArkRunEditorSensorsFromSource } from './ark-run-sensors.mjs';
+import {
+  extractArkRunImportedConstructorNamesFromSource,
+  extractArkRunProjectConstructionsFromSource,
+  extractArkRunValueImportDependenciesFromSource,
+} from './ark-run-facts.mjs';
 import { evaluateArkOrderEditorSensors } from './ark-order-sensors.mjs';
 import {
   buildArkRuleFileHints,
@@ -32,6 +37,15 @@ function lexicalEvidenceIncompleteMessage(file, context) {
       surfaceNote(context),
     ...(file ? { file } : {}),
   };
+}
+
+/** Imports that no resolver could judge because the project's own tsconfig is not readable. */
+function unjudgedImportReasons(context) {
+  return (context.resolveImportTarget?.unjudged?.() ?? []).map(({ specifier, code, message, file }) => ({
+    code,
+    message: `Import "${specifier}" was not judged: ${message}`,
+    ...(file ? { file } : {}),
+  }));
 }
 
 export function flattenTsParseDiagnostics(ts, diagnostics, sourceFile) {
@@ -64,7 +78,119 @@ function finding(ruleId, message, file, nextAction) {
   };
 }
 
-function arkRunSnippetViolations(source, context = {}) {
+/** Files that a search in the import tree may read; a larger tree keeps the finding. */
+const MAX_COMPONENT_FILES = 2000;
+
+/** The proposed source parsed one time, with the import facts that ark-check collects. */
+function parseSnippet(ts, source, context) {
+  if (typeof ts?.createSourceFile !== 'function') return {};
+  try {
+    const sourceFile = ts.createSourceFile(
+      context.filePath || 'generated.ts',
+      source,
+      ts.ScriptTarget.Latest,
+      true
+    );
+    if (!context.arkRun && !context.arkOrder) return { sourceFile };
+    const from = context.relFile || context.filePath;
+    const dependencies = extractSemanticDependencies(ts, sourceFile).map(
+      ({ specifier, kind, typeOnly, line }) => ({
+        from,
+        specifier,
+        kind,
+        typeOnly,
+        line,
+        resolution: 'resolved-external',
+      })
+    );
+    return { sourceFile, dependencies };
+  } catch {
+    return {};
+  }
+}
+
+function classNamesIn(file, readSource, ts) {
+  if (!TS_CLASS_SHAPE_FILE.test(file)) return [];
+  try {
+    return extractClassShapesFromSource(file, readSource(), { ts }).map((shape) => shape.className);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Of the `wanted` type names, the ones that a class has in the modules behind `starts`: what a
+ * namespace barrel, an object barrel or a default re-export gives. A larger tree keeps all.
+ */
+function classNamesBehind(starts, wanted, targetOf, root, ts) {
+  const missing = new Set(wanted);
+  const files = new Set(starts);
+  for (const file of files) {
+    if (missing.size === 0 || files.size > MAX_COMPONENT_FILES) break;
+    let text;
+    try {
+      text = fs.readFileSync(path.join(root, file), 'utf8');
+    } catch {
+      continue;
+    }
+    if ([...missing].some((name) => text.includes(name))) {
+      for (const name of classNamesIn(file, () => text, ts)) missing.delete(name);
+    }
+    for (const { specifier, typeOnly } of extractArkRunValueImportDependenciesFromSource(file, text)) {
+      const target = typeOnly ? undefined : targetOf(specifier, path.join(root, file));
+      if (target) files.add(target);
+    }
+  }
+  return files.size > MAX_COMPONENT_FILES ? wanted : wanted.filter((name) => !missing.has(name));
+}
+
+/**
+ * What `new` can build a project class with: the names, and the scope that tells the same name
+ * of another class. Empty when no resolver can tell.
+ */
+function constructorEvidence(source, context, { dependencies }, ts) {
+  const { root, resolveImportTarget, filePath } = context;
+  if (!dependencies || typeof resolveImportTarget !== 'function' || typeof root !== 'string') {
+    return {};
+  }
+  if (!/\bnew\s/.test(source)) return { admittedConstructors: [] };
+  // The resolver also gives a path for a package name: only a file of the project counts.
+  const hitOf = (specifier, importer = filePath) => {
+    const hit = resolveImportTarget(specifier, importer, filePath);
+    const inProject =
+      hit?.relPath &&
+      (hit.unbuilt || specifier.startsWith('.') || fs.existsSync(path.join(root, hit.relPath)));
+    return inProject ? hit : undefined;
+  };
+  const targetOf = (specifier, importer) => {
+    const hit = hitOf(specifier, importer);
+    return hit?.unbuilt ? undefined : hit?.relPath;
+  };
+  const file = context.relFile || filePath || '';
+  const own = classNamesIn(file, () => source, ts);
+  const constructionScope = {
+    // A package that is not installed yet: ark-check decides it, with all classes of the project.
+    isExternalModule: (specifier) => hitOf(specifier) === undefined,
+    isOwnType: (name) => own.includes(name),
+  };
+  const names = [
+    ...own,
+    ...extractArkRunImportedConstructorNamesFromSource(source, { ts, file: filePath }, hitOf),
+  ];
+  const targets = dependencies.flatMap(({ specifier, typeOnly }) =>
+    typeOnly || !specifier ? [] : (targetOf(specifier) ?? [])
+  );
+  for (const target of targets) {
+    names.push(...classNamesIn(target, () => fs.readFileSync(path.join(root, target), 'utf8'), ts));
+  }
+  const wanted = extractArkRunProjectConstructionsFromSource(file, source, constructionScope, {
+    ts,
+  }).filter((name) => !names.includes(name));
+  names.push(...classNamesBehind(targets, wanted, targetOf, root, ts));
+  return { admittedConstructors: names, constructionScope };
+}
+
+function arkRunSnippetViolations(source, context = {}, parsed = {}, ts = null) {
   const extra = context.arkRun;
   const layers = context.layers;
   const file = context.relFile || context.filePath;
@@ -82,6 +208,9 @@ function arkRunSnippetViolations(source, context = {}) {
     source,
     layerForFile,
     classification: context.classification,
+    ts,
+    dependencies: parsed.dependencies,
+    ...constructorEvidence(source, context, parsed, ts),
   });
   return findings
     .filter((finding) => finding.failsStrict)
@@ -147,7 +276,7 @@ function arkRulesSnippetViolations(source, context = {}, ts = null) {
 }
 
 /** ArkOrder editor sensors (generic update, kernel-in-domain, ξ writes) on one source. */
-function arkOrderSnippetViolations(source, context = {}, ts = null) {
+function arkOrderSnippetViolations(source, context = {}, ts = null, parsed = {}) {
   const arkOrder = context.arkOrder;
   const file = context.relFile;
   if (!arkOrder || typeof file !== 'string' || !file) return [];
@@ -162,7 +291,7 @@ function arkOrderSnippetViolations(source, context = {}, ts = null) {
     fromLayer,
     intentPrefixes: layerMeta?.intentPrefixes ?? [],
     ...(context.classification ? { classification: context.classification } : {}),
-    ...(ts ? { ts } : {}),
+    ...(ts ? { ts, ...parsed } : {}),
   })
     .filter((finding) => finding.failsStrict)
     .map((finding) => ({
@@ -204,18 +333,63 @@ function contractLoadViolations(context = {}) {
  * Extras (ArkRules structure + ArkOrder) run only on files CI would scan. A file
  * outside include / excluded is never judged by these planes in CI either.
  */
-function extraPlaneSnippetViolations(source, context = {}, ts = null) {
+function extraPlaneSnippetViolations(source, context = {}, ts = null, parsed = {}) {
   if (context.inScope === false) return [];
   return [
     ...contractLoadViolations(context),
     ...arkRulesSnippetViolations(source, context, ts),
-    ...arkOrderSnippetViolations(source, context, ts),
+    ...arkOrderSnippetViolations(source, context, ts, parsed),
   ];
 }
 
 /**
+ * True when the proposed imports leave the file in the cycle that the tree already has, with the
+ * same members: then ark-check has no new finding. `importsAfter` holds the targets that the
+ * proposed source imports; the other files are read from disk.
+ */
+function keepsCycleMembers(ts, context, self, importsAfter) {
+  const importsOnDisk = (file) => {
+    const absolute = path.join(context.root, file);
+    try {
+      const text = fs.readFileSync(absolute, 'utf8');
+      const parsed = ts.createSourceFile(absolute, text, ts.ScriptTarget.Latest, true);
+      return extractSemanticDependencies(ts, parsed)
+        .filter(({ typeOnly, specifier }) => !typeOnly && specifier)
+        .map(({ specifier }) => context.resolveImportTarget(specifier, absolute, context.filePath)?.relPath)
+        .filter((target) => target && context.isScanned?.(target) !== false);
+    } catch {
+      return [];
+    }
+  };
+  const importsBefore = importsOnDisk(self);
+  const importers = new Map();
+  const edges = new Map([[self, []]]);
+  const queue = [...importsBefore, ...importsAfter];
+  for (let index = 0; index < queue.length; index += 1) {
+    const file = queue[index];
+    if (edges.has(file)) continue;
+    if (edges.size > MAX_COMPONENT_FILES) return false;
+    edges.set(file, importsOnDisk(file));
+    for (const target of edges.get(file)) {
+      importers.set(target, [...(importers.get(target) ?? []), file]);
+      queue.push(target);
+    }
+  }
+  const closure = (starts, next) => {
+    const seen = new Set(starts);
+    for (const file of seen) for (const target of next(file) ?? []) seen.add(target);
+    return seen;
+  };
+  const leadsBack = closure([self], (file) => importers.get(file));
+  const membersFrom = (starts) =>
+    [...closure(starts, (file) => edges.get(file))].filter((file) => leadsBack.has(file)).sort().join('\n');
+  return membersFrom(importsBefore) === membersFrom(importsAfter);
+}
+
+/**
  * Immediate 2-hop value cycle check (A -> B -> A) for single-file write hooks and prepare_write.
- * Inspects only the direct resolved targets of `parsed` (typically 1–5 files) so it stays sub-millisecond.
+ * Inspects only the direct resolved targets of `parsed` (typically 1–5 files). Like the graph of
+ * ark-check, it holds scanned files only: a cycle through a generated or excluded file is none.
  */
 function detectImmediateCycleViolations(ts, parsed, context = {}, existingViolations = []) {
   if (
@@ -224,7 +398,8 @@ function detectImmediateCycleViolations(ts, parsed, context = {}, existingViolat
     typeof context.root !== 'string' ||
     typeof context.resolveImportTarget !== 'function' ||
     typeof context.relFile !== 'string' ||
-    !context.relFile
+    !context.relFile ||
+    context.inScope === false
   ) {
     return [];
   }
@@ -240,15 +415,17 @@ function detectImmediateCycleViolations(ts, parsed, context = {}, existingViolat
       .filter((v) => (v.ruleId || v.code) === 'LAYER_IMPORT_VIOLATION')
       .flatMap((v) => [v.target, v.source].filter(Boolean))
   );
+  const self = context.resolveImportTarget(context.filePath)?.relPath ?? context.relFile;
   const seenTargets = new Set();
   const out = [];
+  let isOldCycle;
   for (const dep of deps ?? []) {
     if (dep.typeOnly || typeof dep.specifier !== 'string' || !dep.specifier) continue;
     if (blockedTargets.has(dep.specifier)) continue;
     const hit = context.resolveImportTarget(dep.specifier, context.filePath);
     const targetRel = hit?.relPath;
-    if (!targetRel || targetRel === context.relFile || seenTargets.has(targetRel)) continue;
-    if (blockedTargets.has(targetRel)) continue;
+    if (!targetRel || targetRel === self || seenTargets.has(targetRel)) continue;
+    if (blockedTargets.has(targetRel) || context.isScanned?.(targetRel) === false) continue;
     seenTargets.add(targetRel);
     const targetAbs = path.join(context.root, targetRel);
     let targetText;
@@ -262,9 +439,21 @@ function detectImmediateCycleViolations(ts, parsed, context = {}, existingViolat
       const targetDeps = extractSemanticDependencies(ts, targetParsed);
       const importsBack = (targetDeps ?? []).some((tDep) => {
         if (tDep.typeOnly || typeof tDep.specifier !== 'string' || !tDep.specifier) return false;
-        return context.resolveImportTarget(tDep.specifier, targetAbs)?.relPath === context.relFile;
+        return (
+          context.resolveImportTarget(tDep.specifier, targetAbs, context.filePath)?.relPath === self
+        );
       });
       if (!importsBack) continue;
+      isOldCycle ??= keepsCycleMembers(
+        ts,
+        context,
+        self,
+        deps
+          .filter(({ typeOnly, specifier }) => !typeOnly && specifier)
+          .map(({ specifier }) => context.resolveImportTarget(specifier, context.filePath)?.relPath)
+          .filter((target) => target && context.isScanned?.(target) !== false)
+      );
+      if (isOldCycle) continue;
       const members = [context.relFile, targetRel].sort();
       out.push({
         ruleId: 'CIRCULAR_DEPENDENCY',
@@ -288,8 +477,9 @@ function detectImmediateCycleViolations(ts, parsed, context = {}, existingViolat
 
 export function validateSnippetAnalysis({ gate, ts, source, context = {} }) {
   const observed = gate.validate(source, context);
-  const arkRunViolations = arkRunSnippetViolations(source, context);
-  const extraViolations = extraPlaneSnippetViolations(source, context, ts);
+  const snippet = parseSnippet(ts, source, context);
+  const arkRunViolations = arkRunSnippetViolations(source, context, snippet, ts);
+  const extraViolations = extraPlaneSnippetViolations(source, context, ts, snippet);
   const base = {
     valid:
       Boolean(observed.lexicalValid ?? observed.valid) &&
@@ -329,13 +519,8 @@ export function validateSnippetAnalysis({ gate, ts, source, context = {} }) {
   }
 
   try {
-    const parsed = ts.createSourceFile(
-      file || 'generated.ts',
-      source,
-      ts.ScriptTarget.Latest,
-      true
-    );
-    if (!Array.isArray(parsed.parseDiagnostics)) throw new Error('parse diagnostics unavailable');
+    const parsed = snippet.sourceFile;
+    if (!Array.isArray(parsed?.parseDiagnostics)) throw new Error('parse diagnostics unavailable');
     const diagnosticCount = parsed.parseDiagnostics.length;
     if (diagnosticCount > 0) {
       const tsDiagnostics = flattenTsParseDiagnostics(ts, parsed.parseDiagnostics, parsed);
@@ -385,7 +570,10 @@ export function validateSnippetAnalysis({ gate, ts, source, context = {} }) {
       valid: false,
       lexicalValid,
       completeness: ANALYSIS_COMPLETENESS.partial,
-      completenessReasons: [lexicalEvidenceIncompleteMessage(file, context)],
+      completenessReasons: [
+        lexicalEvidenceIncompleteMessage(file, context),
+        ...unjudgedImportReasons(context),
+      ],
     };
   } catch {
     return {

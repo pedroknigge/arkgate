@@ -359,6 +359,7 @@ describe('S4 NEW-FORCE-GATES-VS-UPGRADE-DIGEST', () => {
       '--install-agent-gates',
       '--tools',
       'claude',
+      '--with-mcp',
     ]);
     expect(installed.status, installed.stderr || installed.stdout).toBe(0);
 

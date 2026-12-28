@@ -2,17 +2,16 @@
  * Importer graph for the flat-parent doctor suggestion.
  *
  * Prefers the importer index the scan projected from resolved facts (ADR 0037),
- * then raw resolved dependency facts (tsconfig paths included). Without either it scans the text and resolves relative
- * specifiers plus tsconfig path aliases, so an `@/…` importer is never
- * invisible. Advisory input only.
+ * then raw resolved dependency facts. Without either it scans the text and resolves each
+ * specifier like ark-check, so an `@/…` or workspace importer is never invisible.
+ * Advisory input only.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { importerGraphFromIndex } from './import-graph-projection.mjs';
-import { readTsconfigAliases, resolveSpecifierToRel } from './import-resolve.mjs';
+import { createResolver } from './outside-importers.mjs';
 
 const SPEC_MARKS = [' from "', " from '", ' from `', 'require("', "require('", 'import("', "import('"];
-const EXT = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'];
 
 function withoutComments(text) {
   let out = '';
@@ -63,33 +62,6 @@ function moduleSpecifiers(text) {
   return specs;
 }
 
-function resolveRelative(fromFile, spec) {
-  const base = fromFile.split('/');
-  base.pop();
-  for (const part of spec.split('/')) {
-    if (part === '' || part === '.') continue;
-    if (part === '..') {
-      if (base.length === 0) return null;
-      base.pop();
-      continue;
-    }
-    base.push(part);
-  }
-  return base.join('/');
-}
-
-function probe(joined, fileSet) {
-  if (!joined) return null;
-  const names = [joined];
-  for (const ext of EXT) names.push(`${joined}${ext}`, `${joined}/index${ext}`);
-  const stem = joined.replace(/\.(?:m|c)?js$/, '');
-  if (stem !== joined) for (const ext of EXT) names.push(`${stem}${ext}`);
-  for (const name of names) {
-    if (fileSet.has(name)) return name;
-  }
-  return null;
-}
-
 function readText(root, rel) {
   try {
     return fs.readFileSync(path.join(root, rel), 'utf8');
@@ -125,13 +97,10 @@ export function flatParentImporterGraph({ root, files, facts, ts }) {
     }
     return graph;
   }
-  const aliases = readTsconfigAliases(ts, root);
+  const resolve = createResolver(ts, root, fileSet);
   for (const file of files) {
     for (const spec of moduleSpecifiers(readText(root, file))) {
-      const joined = spec.startsWith('.')
-        ? resolveRelative(file, spec)
-        : resolveSpecifierToRel(spec, file, root, aliases);
-      const target = probe(joined, fileSet);
+      const target = resolve(spec, file);
       if (target && target !== file) addEdge(graph, target, file);
     }
   }

@@ -14,7 +14,7 @@ import {
 } from '../../domain/arkRunInformationPackage';
 import { unresolvableLayerFlowLayers } from '../../domain/sourcePolicy';
 import { ARK_RUN_EPHEMERAL_DEFAULT } from '../../domain/arkRunTransport';
-import { createAuditTrail } from '../audit';
+import { InMemoryAuditStore, auditTrailStore, createAuditTrail } from '../audit';
 import { ArkKernelConfigError, EventBusImpl } from '../event-bus';
 import type { ObservedLayerFlowMode } from '../event-bus';
 import { createEventContractRegistry } from '../event-contracts';
@@ -33,7 +33,7 @@ import {
   defineArchitectureProfilePolicy,
 } from '../policy';
 import { createProjectionRegistry } from '../projections';
-import { createWorkflowEngine } from '../workflow';
+import { InMemoryWorkflowStore, createWorkflowEngine } from '../workflow';
 import { createComponentRegistry } from './componentRegistry';
 import {
   startArkRunInspector,
@@ -50,10 +50,11 @@ import type {
 import { nextRuntimeId } from '../runtimeIds';
 
 /**
- * Default cap for in-memory history, trace, audit, and default event-buffer
- * records. Without a cap a long-running process grows without bound on every
- * publish. Pass `maxHistorySize: Infinity` to explicitly opt back into unbounded
- * retention. An injected `eventBuffer` owns its own retention.
+ * Default cap for in-memory history, trace, audit, default event-buffer records,
+ * and finished workflows in the default workflow store. Without a cap a
+ * long-running process grows without bound on every publish. Pass
+ * `maxHistorySize: Infinity` to explicitly opt back into unbounded retention.
+ * An injected `eventBuffer` or `workflowStore` owns its own retention.
  */
 export const DEFAULT_MAX_HISTORY_SIZE = 1000;
 
@@ -63,6 +64,16 @@ function normalizeDecisionTapeCap(value: number | undefined): number {
   if (value === undefined) return DEFAULT_DECISION_TAPE_SIZE;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     throw new RangeError('maxDecisionTapeSize must be a positive integer.');
+  }
+  return value;
+}
+
+const DEFAULT_DISPOSE_TIMEOUT_MS = 5000;
+
+function normalizeDisposeTimeout(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_DISPOSE_TIMEOUT_MS;
+  if (typeof value !== 'number' || !(value >= 0)) {
+    throw new RangeError('disposeTimeoutMs must be a number of milliseconds, 0 or more.');
   }
   return value;
 }
@@ -80,6 +91,10 @@ function cloneDecisionTapeRecord(
   };
 }
 
+function disposedInspectorError(): Error {
+  return new Error('ArkRun inspector cannot start: the kernel is disposed.');
+}
+
 function nextKernelInstanceId(): string {
   return nextRuntimeId('ark-kernel');
 }
@@ -92,6 +107,17 @@ function portConstructorId(port: object, fallback: string): string {
 }
 
 export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel {
+  return createDrainableArkKernel(options).kernel;
+}
+
+/**
+ * Kernel-internal. `drain()` is `dispose()` without the last part: it keeps the bus
+ * subscriptions, for a host that runs more shutdown code after the kernel stops.
+ */
+export function createDrainableArkKernel(options: CreateArkKernelOptions = {}): {
+  kernel: ArkKernel;
+  drain(): Promise<void>;
+} {
   const strict = options.strict ?? true;
   const instanceId = options.instanceId ?? nextKernelInstanceId();
   const profile = options.profile ?? elevenLayerProfile;
@@ -99,7 +125,6 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
   const registry = createIntentRegistry();
   const graph = createDependencyGraph();
   const metadata = options.metadata ?? createMetadataRegistry();
-  const usedDefaultAudit = options.auditTrail === undefined;
   const auditTrail = options.auditTrail ?? createAuditTrail({ maxRecords: maxHistorySize });
   const eventContracts = options.eventContracts ?? createEventContractRegistry();
   const usedDefaultEventBuffer = options.eventBuffer === undefined && options.outbox === undefined;
@@ -152,7 +177,8 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
   const usedDefaultWorkflowStore = options.workflowStore === undefined;
   const workflowEngine = createWorkflowEngine(eventBus, {
     auditTrail,
-    store: options.workflowStore,
+    store:
+      options.workflowStore ?? new InMemoryWorkflowStore({ maxRecords: maxHistorySize }),
   });
   const observability = createObservabilityReporter({
     registry,
@@ -173,12 +199,15 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
       : normalizeDecisionTapeCap(options.maxDecisionTapeSize);
   let requestedDecisionTapeCap: number | undefined;
   let decisionTapeCap = configuredDecisionTapeCap ?? DEFAULT_DECISION_TAPE_SIZE;
+  const disposeTimeoutMs = normalizeDisposeTimeout(options.disposeTimeoutMs);
   let disposed = false;
+  let drained = Promise.resolve();
+  let disposal: Promise<void> | undefined;
   let inboundUnsub: (() => void) | undefined;
 
   if (typeof broker?.onInbound === 'function') {
     const unsub = broker.onInbound(async (event) => {
-      if (disposed) return;
+      if (eventBus.closed) return;
       await eventBus.dispatch(event, undefined, undefined, {
         notifySubscribers: true,
         awaitHandlers: true,
@@ -192,9 +221,11 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
   const outboxStoreId = usedDefaultEventBuffer
     ? 'InMemoryEventBuffer'
     : portConstructorId(eventBuffer, 'EventBufferStore');
-  const auditStoreId = usedDefaultAudit
-    ? 'InMemoryAuditStore'
-    : portConstructorId(auditTrail, 'AuditTrail');
+  const auditStore = auditTrailStore(auditTrail);
+  const auditStoreId =
+    auditStore.constructor === InMemoryAuditStore
+      ? 'InMemoryAuditStore'
+      : portConstructorId(auditStore, 'AuditTrail');
   const workflowStoreId = usedDefaultWorkflowStore
     ? 'InMemoryWorkflowStore'
     : portConstructorId(options.workflowStore!, 'WorkflowStore');
@@ -205,6 +236,24 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
       classifyArkRunInspectorStoreDurability(workflowStoreId, 'workflow'),
     ],
   });
+
+  const drain = () => {
+    if (disposed) return drained;
+    disposed = true;
+    workflowEngine.dispose();
+    drained = Promise.resolve().then(async () => {
+      try {
+        inboundUnsub?.();
+      } catch {
+        /* Continue releasing remaining kernel resources if unsubscribe throws. */
+      }
+      const inspectors = [...activeInspectors];
+      activeInspectors.clear();
+      await Promise.allSettled(inspectors.map((handle) => handle.close()));
+      await eventBus.work.drain(disposeTimeoutMs);
+    });
+    return drained;
+  };
 
   kernel = {
     instanceId,
@@ -335,6 +384,7 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
       return snapshot;
     },
     async startInspector(inspectorOptions) {
+      if (disposed) throw disposedInspectorError();
       const inspectorSource: ArkRunInspectorSource = {
         getInspectorSnapshot: (bind) => kernel.getInspectorSnapshot(bind),
         requestGraph: (query) => kernel.requestGraph(query),
@@ -355,6 +405,11 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
         },
       };
       const rawHandle = await startArkRunInspector(inspectorSource, inspectorOptions);
+      if (disposed) {
+        // dispose() ran while the socket was opening and could not see this handle.
+        await rawHandle.close();
+        throw disposedInspectorError();
+      }
       const originalClose = rawHandle.close.bind(rawHandle);
       const trackedHandle: ArkRunInspectorHandle = {
         ...rawHandle,
@@ -366,22 +421,9 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
       activeInspectors.add(trackedHandle);
       return trackedHandle;
     },
-    async dispose() {
-      if (disposed) return;
-      disposed = true;
-      if (inboundUnsub) {
-        const unsub = inboundUnsub;
-        inboundUnsub = undefined;
-        try {
-          unsub();
-        } catch {
-          /* Continue releasing remaining kernel resources if unsubscribe throws. */
-        }
-      }
-      eventBus.dispose();
-      const inspectors = [...activeInspectors];
-      activeInspectors.clear();
-      await Promise.allSettled(inspectors.map((handle) => handle.close()));
+    dispose() {
+      disposal ??= drain().then(() => eventBus.dispose());
+      return disposal;
     },
     close() {
       return kernel.dispose();
@@ -401,7 +443,7 @@ export function createArkKernel(options: CreateArkKernelOptions = {}): ArkKernel
       });
     },
   };
-  return kernel;
+  return { kernel, drain };
 }
 
 /**

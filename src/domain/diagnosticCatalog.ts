@@ -526,7 +526,7 @@ export const DIAGNOSTIC_CATALOG: readonly DiagnosticCatalogEntry[] = Object.free
     'preflight',
     'Atomic preflight unavailable',
     'The host/MCP path could not run the atomic preflight engine (missing facts, incomplete setup, or unsupported mode).',
-    'Use resolved-candidate facts / ark_prepare_change with a complete batch, or fall back to ark-check on disk. Do not treat missing preflight as green.'
+    'Run `npx arkgate preflight --changes <file> --json` with a complete batch, or run ark-check after the files are on disk. Do not treat missing preflight as green.'
   ),
   entry(
     'WRITE_GATE_UNAVAILABLE',

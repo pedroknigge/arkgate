@@ -37,6 +37,7 @@ import { buildPublishPolicyContext } from './policyContext';
 import {
   LayerPolicyContextError,
   SourceMetadataOverrideError,
+  throwFailures,
 } from './errors';
 import {
   assertIntentAllowed,
@@ -57,6 +58,8 @@ import {
   enrichMetadata,
   type RecordingBuffers,
 } from './publishRecording';
+import { ActiveWork } from '../activeWork';
+import { BoundedLog } from '../boundedLog';
 import { nextRuntimeId } from '../runtimeIds';
 
 interface InternalSubscription {
@@ -93,6 +96,10 @@ export class EventBusImpl<Context = unknown> implements EventBus {
   private readonly dependencyGraph?: DependencyGraph;
   private readonly strictRegistry: boolean;
   private readonly validateIntentNaming: boolean;
+  /** Kernel-internal: dispatches, handlers, broker handoffs, and workflow runs in progress. */
+  readonly work = new ActiveWork();
+  /** Kernel-internal: `dispose()` cleared the subscriptions. */
+  closed = false;
 
   constructor(options: EventBusOptions<Context> = {}) {
     this.onPublish = options.onPublish;
@@ -113,9 +120,8 @@ export class EventBusImpl<Context = unknown> implements EventBus {
       options.validateIntentNaming ?? this.strictRegistry;
 
     this.recording = {
-      history: [],
-      trace: [],
-      maxHistorySize: options.maxHistorySize,
+      history: new BoundedLog(options.maxHistorySize),
+      trace: new BoundedLog(options.maxHistorySize),
       traceSinks: [...(options.traceSinks ?? [])],
       auditTrail: options.auditTrail,
       eventBuffer: options.eventBuffer ?? options.outbox,
@@ -160,11 +166,20 @@ export class EventBusImpl<Context = unknown> implements EventBus {
     await this.dispatch(eventOrCreator, payloadOrMeta, metadata, control);
   }
 
-  async dispatch<N extends IntentName, P>(
+  dispatch<N extends IntentName, P>(
     eventOrCreator: DomainEvent<N, P> | IntentCreator<N, P>,
     payloadOrMeta?: P | Partial<EventMetadata>,
     metadata?: Partial<EventMetadata>,
     control: EventDispatchControl = {}
+  ): Promise<DomainEvent<N, P>> {
+    return this.work.track(this.runDispatch(eventOrCreator, payloadOrMeta, metadata, control));
+  }
+
+  private async runDispatch<N extends IntentName, P>(
+    eventOrCreator: DomainEvent<N, P> | IntentCreator<N, P>,
+    payloadOrMeta: P | Partial<EventMetadata> | undefined,
+    metadata: Partial<EventMetadata> | undefined,
+    control: EventDispatchControl
   ): Promise<DomainEvent<N, P>> {
     const notifySubscribers = control.notifySubscribers !== false;
     const awaitHandlers = control.awaitHandlers !== false;
@@ -256,6 +271,7 @@ export class EventBusImpl<Context = unknown> implements EventBus {
     // Snapshot subscribers before policy hooks so onSoftViolation cannot change
     // who is notified for this publish (preserves pre-R8 semantics).
     const matching = [...(this.subscriptionsByIntent.get(event.intent) ?? [])];
+    const lostToDispose = this.closed && matching.length === 0;
 
     // 5. Policy
     if (this.policyEngine) {
@@ -279,6 +295,7 @@ export class EventBusImpl<Context = unknown> implements EventBus {
     if (bufferRecord) control.onBufferRecord?.(bufferRecord);
     const settleLocally =
       bufferRecord !== undefined &&
+      !lostToDispose &&
       (control.settleBufferOnLocalDelivery ?? this.settleBufferOnLocalDelivery);
 
     // 7. Handlers + onPublish hook
@@ -293,15 +310,10 @@ export class EventBusImpl<Context = unknown> implements EventBus {
               (result): result is PromiseRejectedResult => result.status === 'rejected'
             )
             .map((result) => result.reason);
-          if (failures.length === 1) {
-            throw failures[0];
-          }
-          if (failures.length > 1) {
-            throw new AggregateError(
-              failures,
-              `${failures.length} handlers failed for intent "${event.intent}".`
-            );
-          }
+          throwFailures(
+            failures,
+            `${failures.length} handlers failed for intent "${event.intent}".`
+          );
         } else {
           await Promise.all(
             matching.map((sub) => this.invokeHandler(sub, event as DomainEvent))
@@ -334,7 +346,7 @@ export class EventBusImpl<Context = unknown> implements EventBus {
     if (awaitHandlers) {
       await settled;
     } else {
-      void settled.then(undefined, () => {
+      void this.work.track(settled).then(undefined, () => {
         /* Avoid unhandled rejection when handlers are not awaited. */
       });
     }
@@ -502,29 +514,30 @@ export class EventBusImpl<Context = unknown> implements EventBus {
   }
 
   getHistory(): PublishedEventRecord[] {
-    return [...this.recording.history];
+    return this.recording.history.toArray();
   }
 
   clearHistory(): void {
-    this.recording.history.length = 0;
+    this.recording.history.clear();
   }
 
   getTrace(): TraceRecord[] {
-    return [...this.recording.trace];
+    return this.recording.trace.toArray();
   }
 
   clearTrace(): void {
-    this.recording.trace.length = 0;
+    this.recording.trace.clear();
   }
 
   subscribeTrace(sink: TraceSink): Unsubscribe {
-    this.recording.traceSinks.push(sink);
+    // Replace the array: a sink may unsubscribe while a trace is being delivered.
+    this.recording.traceSinks = [...this.recording.traceSinks, sink];
     let active = true;
     return () => {
       if (!active) return;
       active = false;
       const idx = this.recording.traceSinks.indexOf(sink);
-      if (idx >= 0) this.recording.traceSinks.splice(idx, 1);
+      this.recording.traceSinks = this.recording.traceSinks.filter((_, at) => at !== idx);
     };
   }
 
@@ -548,11 +561,12 @@ export class EventBusImpl<Context = unknown> implements EventBus {
 
   /** Release all subscriptions, interceptors, and trace sinks for kernel teardown. */
   dispose(): void {
+    this.closed = true;
     this.subscriptions.length = 0;
     this.subscriptionsByIntent.clear();
     this.interceptors.length = 0;
     this.interceptorsByIntent.clear();
-    this.recording.traceSinks.length = 0;
+    this.recording.traceSinks = [];
   }
 
   private appendTrace(record: TraceRecord): void {

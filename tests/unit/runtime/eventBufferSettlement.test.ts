@@ -162,6 +162,24 @@ describe('InMemoryEventBuffer maxRecords', () => {
     expect(buffer.evictedPending).toBe(0);
   });
 
+  it('keeps the eviction order when records settle twice or stay pending', async () => {
+    const buffer = new InMemoryEventBuffer({ maxRecords: 3 });
+    const event = (i: number) =>
+      ({ intent: 'Domain.X', payload: i, metadata: { source: 'S' } }) as unknown as DomainEvent;
+    const payloads = async () => (await buffer.list()).map((record) => record.event.payload);
+    const [first, second] = [await buffer.enqueue(event(1)), await buffer.enqueue(event(2))];
+    await buffer.markFailed(second.id, new Error('x'));
+    await buffer.markDispatched(second.id);
+    await buffer.enqueue(event(3));
+    await buffer.enqueue(event(4));
+    expect(await payloads()).toEqual([1, 3, 4]);
+    await buffer.enqueue(event(5));
+    expect(await payloads()).toEqual([3, 4, 5]);
+    expect(buffer.evictedPending).toBe(1);
+    await buffer.markDispatched(first.id);
+    expect(buffer.evictedPending).toBe(0);
+  });
+
   it('stays unbounded by default when constructed directly', async () => {
     const buffer = new InMemoryEventBuffer();
     for (let i = 0; i < 1500; i += 1) {

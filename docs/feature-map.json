@@ -283,7 +283,7 @@
       "name": "Host hooks",
       "reach": [
         { "kind": "command", "text": "npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode" },
-        { "kind": "hook", "text": "PreToolUse on Claude, Cursor, Codex, Grok, and Antigravity. OpenCode registers MCP only." }
+        { "kind": "hook", "text": "PreToolUse on Claude, Cursor, Codex, Grok, and Antigravity. OpenCode has no hook: the CLI check and CI." }
       ],
       "proofs": [
         {
@@ -310,7 +310,8 @@
                   { "path": ".codex/hooks.json", "includes": ["--hook"] },
                   { "path": ".grok/hooks/ark-write-gate.json", "includes": ["--hook"] },
                   { "path": ".agents/hooks.json", "includes": ["--hook"] },
-                  { "path": "opencode.json", "includes": ["arkgate-mcp"], "excludes": ["--hook"] }
+                  { "path": "opencode.json", "absent": true },
+                  { "path": ".mcp.json", "absent": true }
                 ]
               }
             }
@@ -322,7 +323,7 @@
       "id": "mcp",
       "name": "MCP server",
       "reach": [
-        { "kind": "command", "text": "npx arkgate-mcp" },
+        { "kind": "command", "text": "npx arkgate-check --install-agent-gates --with-mcp (optional server)" },
         { "kind": "hook", "text": "ark_prepare_write after ark_identity" }
       ],
       "proofs": [

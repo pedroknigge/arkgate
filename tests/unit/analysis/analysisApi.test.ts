@@ -75,6 +75,71 @@ describe('analysis API contract', () => {
     });
   });
 
+  it.each([
+    ['../kernel/service.js', 'src/kernel/service.ts'],
+    ['../kernel/service.jsx', 'src/kernel/service.tsx'],
+    ['../kernel/service.mjs', 'src/kernel/service.mts'],
+    ['../kernel/service.cjs', 'src/kernel/service.cts'],
+    ['../kernel/index.js', 'src/kernel/index.ts'],
+    ['../kernel/service.js', 'src/kernel/service.js'],
+  ])('resolves the emitted name %s to %s', (specifier, target) => {
+    const result = analyzeProject({
+      contract,
+      files: [
+        { path: 'src/domain/order.ts', content: `import { s } from '${specifier}';\nexport const o = s;\n` },
+        { path: target, content: 'export const s = 1;\n' },
+      ],
+    });
+    expect(result.ir.edges).toMatchObject([{ to: target, resolution: 'resolved' }]);
+    expect(result.ir.violations).toHaveLength(1);
+  });
+
+  it.each([
+    ['../kernel/service', 'src/kernel/service.js'],
+    ['../kernel/service', 'src/kernel/service.jsx'],
+    ['../kernel/service', 'src/kernel/service.mjs'],
+    ['../kernel/service', 'src/kernel/service.cjs'],
+    ['../kernel', 'src/kernel/index.js'],
+    ['../kernel', 'src/kernel/index.mts'],
+  ])('resolves the extensionless name %s to %s', (specifier, target) => {
+    const result = analyzeProject({
+      contract,
+      files: [
+        { path: 'src/domain/order.ts', content: `import { s } from '${specifier}';\nexport const o = s;\n` },
+        { path: target, content: 'export const s = 1;\n' },
+      ],
+    });
+    expect(result.ir.edges).toMatchObject([{ to: target, resolution: 'resolved' }]);
+    expect(result.ir.violations).toHaveLength(1);
+  });
+
+  it('a TypeScript file is found before a JavaScript file of the same name', () => {
+    const result = analyzeProject({
+      contract,
+      files: [
+        { path: 'src/domain/order.ts', content: "import '../kernel/service';\n" },
+        { path: 'src/kernel/service.js', content: '' },
+        { path: 'src/kernel/service.ts', content: '' },
+      ],
+    });
+    expect(result.ir.edges).toMatchObject([{ to: 'src/kernel/service.ts' }]);
+  });
+
+  it.each([
+    ['a regular expression', 'const quotes = /["\']/;'],
+    ['JSX text', "const text = <p>Don't</p>;"],
+  ])('sees an import after a quote in %s', (_name, before) => {
+    const result = analyzeProject({
+      contract,
+      files: [
+        { path: 'src/domain/order.tsx', content: `${before}\nimport { s } from '../kernel/service';\n` },
+        { path: 'src/kernel/service.ts', content: 'export const s = 1;\n' },
+      ],
+    });
+    expect(result.completeness).toBe('partial');
+    expect(result.ir.violations).toHaveLength(1);
+  });
+
   it('accepts post-edit and deletion content without filesystem access', () => {
     const before = [{ path: 'src/domain/order.ts', content: 'export const order = 1;\n' }];
     const result = analyzeChange({

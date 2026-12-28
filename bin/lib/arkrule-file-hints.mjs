@@ -10,7 +10,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildArkRuleFileHints } from './arkrules-sensors.mjs';
+import { deriveArkRuleFileHints } from './arkrules-sensors.mjs';
 import { matchSimpleGlob } from './invariant-coverage-io.mjs';
 
 /** Default hint-file budget. Same lever as `coverage.maxFiles`. */
@@ -163,7 +163,11 @@ function attachHintBudget(hints, meta) {
  * @param {{ files?: Array<{ path: string }> }} facts
  * @param {{ structure?: Array<{ sensor?: string, mode?: string, appliesTo?: string[] }> } | null | undefined} arkRules
  * @param {Readonly<Record<string, string>>} [preloadedContents] optional reuse from coverage I/O
- * @param {{ maxFiles?: number }} [options] `coverage.maxFiles` when the caller knows it
+ * @param {{
+ *   maxFiles?: number,
+ *   hintFor?: (rel: string) => object | null | undefined,
+ * }} [options] `maxFiles`: `coverage.maxFiles` when the caller knows it. `hintFor`: the
+ *   hint coverage I/O already derived for a preloaded file (undefined = derive it here).
  * @returns {Record<string, { orchestrationHeavy?: boolean, adapterThick?: boolean, persistenceWrite?: boolean }> | undefined}
  */
 export function loadArkRuleFileHints(root, facts, arkRules, preloadedContents, options) {
@@ -258,8 +262,12 @@ export function loadArkRuleFileHints(root, facts, arkRules, preloadedContents, o
 
   if (Object.keys(fileContents).length === 0 && !truncated) return undefined;
 
-  const derived = buildArkRuleFileHints(fileContents);
-  const hints = derived && typeof derived === 'object' ? derived : {};
+  const hints = {};
+  for (const [rel, content] of Object.entries(fileContents)) {
+    const known = options?.hintFor?.(rel);
+    const hint = known === undefined ? deriveArkRuleFileHints(rel, content) : known;
+    if (hint) hints[rel.replace(/\\/g, '/')] = hint;
+  }
   attachHintBudget(hints, meta);
   return hints;
 }

@@ -167,3 +167,42 @@ describe('EventContractRegistry — Standard Schema', () => {
     expect(result.issues.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('EventContractRegistry lookups', () => {
+  const event = (payload: unknown, eventVersion?: string) => ({
+    intent: 'Domain.Order.Placed' as const,
+    payload,
+    metadata: { occurredAt: 'now', source: 'test', eventVersion },
+  });
+
+  it('rejects an additional field named like an Object.prototype member', () => {
+    const contracts = createEventContractRegistry();
+    contracts.register({
+      intent: 'Domain.Order.Placed',
+      version: '1',
+      allowAdditionalFields: false,
+      schema: { id: { type: 'string' } },
+    });
+    expect(contracts.validate(event({ id: '1' })).ok).toBe(true);
+    expect(contracts.validate(event({ id: '1', constructor: 'x' })).issues).toMatchObject([
+      { field: 'constructor' },
+    ]);
+  });
+
+  it('uses the last registered version, lists per intent, and clears both views', () => {
+    const contracts = createEventContractRegistry();
+    contracts.register({ intent: 'Domain.Order.Placed', version: '1' });
+    contracts.register({ intent: 'Domain.Other', version: '9' });
+    contracts.register({ intent: 'Domain.Order.Placed', version: '2' });
+    expect(contracts.get('Domain.Order.Placed')?.version).toBe('2');
+    expect(contracts.validate(event({}, '1')).contract?.version).toBe('1');
+    const listed = contracts.list('Domain.Order.Placed');
+    expect(listed.map((contract) => contract.version)).toEqual(['1', '2']);
+    listed.pop();
+    expect(contracts.get('Domain.Order.Placed')?.version).toBe('2');
+    expect(contracts.list().map((contract) => contract.version)).toEqual(['1', '9', '2']);
+    contracts.clear();
+    expect(contracts.get('Domain.Order.Placed')).toBeUndefined();
+    expect(contracts.list()).toEqual([]);
+  });
+});

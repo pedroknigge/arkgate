@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { globToRegExp } from '../ark-layer-match.mjs';
 
 const DEFAULT_TEST_NAME_RE =
   /\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$|\/__tests__\/|\/tests?\//i;
@@ -37,49 +38,14 @@ function isPathInsideRoot(root, absolute) {
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
-const SIMPLE_GLOB_CACHE_CAP = 2048;
-const simpleGlobCache = new Map();
-
 /**
- * Minimal glob match for testGlobs and ArkRules `appliesTo` fileHints
- * (double-star slash = zero path segments).
+ * Match testGlobs and ArkRules `appliesTo` with the one glob dialect of the contract.
  * @param {string} glob
  * @param {string} file
  */
 export function matchSimpleGlob(glob, file) {
-  const pattern = String(glob || '').replace(/\\/g, '/');
-  const target = String(file || '').replace(/\\/g, '/');
-  if (!pattern) return false;
-  let re = simpleGlobCache.get(pattern);
-  if (!re) {
-    let out = '';
-    for (let i = 0; i < pattern.length; i += 1) {
-      const c = pattern[i];
-      if (c === '*') {
-        if (pattern[i + 1] === '*') {
-          if (pattern[i + 2] === '/') {
-            out += '(?:.*/)?';
-            i += 2;
-          } else {
-            out += '.*';
-            i += 1;
-          }
-        } else {
-          out += '[^/]*';
-        }
-      } else if (c === '?') {
-        out += '[^/]';
-      } else if (/[.+^${}()|[\]\\]/.test(c)) {
-        out += `\\${c}`;
-      } else {
-        out += c;
-      }
-    }
-    re = new RegExp(`^${out}$`);
-    if (simpleGlobCache.size >= SIMPLE_GLOB_CACHE_CAP) simpleGlobCache.clear();
-    simpleGlobCache.set(pattern, re);
-  }
-  return re.test(target);
+  if (!glob) return false;
+  return globToRegExp(String(glob)).test(String(file || '').replace(/\\/g, '/'));
 }
 
 /**
@@ -93,7 +59,10 @@ export function coverageOptionsFromConfig(config) {
   if (!coverage || typeof coverage !== 'object') return {};
   const options = {};
   if (Array.isArray(coverage.testGlobs)) {
-    const globs = coverage.testGlobs.filter((g) => typeof g === 'string' && g.length > 0);
+    // `tests\\**\\*.test.ts`: a backslash is a separator, except before a brace.
+    const globs = coverage.testGlobs
+      .filter((g) => typeof g === 'string' && g.length > 0)
+      .map((g) => g.replace(/\\(?![{},\\])/g, '/'));
     if (globs.length > 0) options.testGlobs = globs;
   }
   if (Number.isInteger(coverage.maxFiles) && coverage.maxFiles > 0) {
@@ -120,7 +89,15 @@ export function invariantIdsFromCatalog(arkRules) {
 /**
  * @param {string} root
  * @param {{ files?: Array<{ path: string }> }} facts
- * @param {{ testGlobs?: string[], invariantIds?: string[], maxFiles?: number, coverageRoots?: string[] }} [opts]
+ * @param {{
+ *   testGlobs?: string[],
+ *   invariantIds?: string[],
+ *   maxFiles?: number,
+ *   coverageRoots?: string[],
+ *   evidence?: { read(rel: string, absolute: string, stat: fs.Stats, asTest: boolean): string },
+ *   observeInput?: (absolute: string, kind: string) => void,
+ * }} [opts] `evidence` answers for a file without holding it: '' means the text names
+ *   nothing the catalog declares.
  * @returns {{
  *   fileContents: Record<string, string>,
  *   testFiles: string[],
@@ -131,6 +108,7 @@ export function invariantIdsFromCatalog(arkRules) {
  *     filesRead: number,
  *     filesLoaded: number,
  *     testFilesRetained: number,
+ *     testFilesRead: number,
  *     maxFiles: number,
  *     discarded: {
  *       budget: number,
@@ -160,6 +138,7 @@ export function loadInvariantCoverageInputs(root, facts, opts = {}) {
   // invariant, so the budget bounds what we KEEP, not what we open. Reporting
   // only the retained count made maxFiles look like an I/O knob it is not.
   let filesRead = 0;
+  let testFilesRead = 0;
   // Every discard is counted. A file dropped without a number is a coverage
   // verdict the user cannot explain.
   const discarded = {
@@ -199,25 +178,44 @@ export function loadInvariantCoverageInputs(root, facts, opts = {}) {
     return DEFAULT_TEST_NAME_RE.test(rel);
   };
 
+  const rootResolved = path.resolve(root);
+  const rootPrefix = rootResolved.endsWith(path.sep) ? rootResolved : `${rootResolved}${path.sep}`;
+  // A regular file resolves to its directory's real path plus its own name, so
+  // one realpath per directory answers containment for every file in it.
+  const directoryInsideRoot = new Map();
+  const isRealPathInsideRoot = (absolute, isLink) => {
+    if (isLink) return isPathInsideRoot(realRoot, fs.realpathSync.native(absolute));
+    const directory = path.dirname(absolute);
+    let inside = directoryInsideRoot.get(directory);
+    if (inside === undefined) {
+      inside = isPathInsideRoot(realRoot, fs.realpathSync.native(directory));
+      directoryInsideRoot.set(directory, inside);
+    }
+    return inside;
+  };
+
   const pushFile = (relPath, forceAsTest = false) => {
     const rel = String(relPath || '')
       .replace(/\\/g, '/')
       .replace(/^\.\//, '');
     if (!rel || offered.has(rel)) return;
     offered.add(rel);
-    const absolute = path.resolve(root, rel);
-    if (!isPathInsideRoot(root, absolute)) return;
+    const absolute = path.resolve(rootResolved, rel);
+    if (!absolute.startsWith(rootPrefix)) return;
+    opts.observeInput?.(absolute, 'coverage-file');
     try {
-      const stat = fs.statSync(absolute);
+      const lstat = fs.lstatSync(absolute);
+      const isLink = lstat.isSymbolicLink();
+      const stat = isLink ? fs.statSync(absolute) : lstat;
       // Not a file (directory, socket, symlink to a directory): never a
       // coverage candidate, so it is not a discard either.
       if (!stat.isFile()) return;
-      // statSync followed the link. A symlink that leaves the root must not
-      // become evidence: an out-of-root file naming an invariant would forge
-      // coverage for a test that is not in this repo. Compared against the
-      // resolved root so a repo living under a symlinked prefix (macOS /tmp)
-      // is not mistaken for an escape. Counted, never silent.
-      if (!isPathInsideRoot(realRoot, fs.realpathSync.native(absolute))) {
+      // A symlink that leaves the root must not become evidence: an out-of-root
+      // file naming an invariant would forge coverage for a test that is not in
+      // this repo. Compared against the resolved root so a repo living under a
+      // symlinked prefix (macOS /tmp) is not mistaken for an escape. Counted,
+      // never silent.
+      if (!isRealPathInsideRoot(absolute, isLink)) {
         discarded.outOfRoot += 1;
         return;
       }
@@ -233,9 +231,12 @@ export function loadInvariantCoverageInputs(root, facts, opts = {}) {
         discarded.budget += 1;
         return;
       }
-      const content = fs.readFileSync(absolute, 'utf8');
-      filesRead += 1;
       const asTest = forceAsTest || isTestPath(rel);
+      const content = opts.evidence
+        ? opts.evidence.read(rel, absolute, stat, asTest)
+        : fs.readFileSync(absolute, 'utf8');
+      filesRead += 1;
+      if (asTest) testFilesRead += 1;
       // A test that names no invariant is evidence of nothing: scan it, drop
       // it, and let it cost no budget.
       if (asTest && !mentionsInvariant(content)) {
@@ -271,13 +272,20 @@ export function loadInvariantCoverageInputs(root, facts, opts = {}) {
   // once: counting each visit would report N subtrees where one exists. And a
   // directory refused at depth under one root may be entered from a nearer
   // root, so 'depth-limited' is only the ones NO walk ever entered.
-  const dirs = { walked: new Set(), depthLimited: new Set(), unreadable: new Set() };
+  const dirs = {
+    walked: new Set(),
+    depthLimited: new Set(),
+    unreadable: new Set(),
+    complete: new Set(),
+    observeInput: opts.observeInput,
+  };
   for (const dir of testWalkRoots) {
     const absDir = path.join(root, dir === '.' ? '' : dir);
+    opts.observeInput?.(absDir, 'coverage-directory');
     if (!fs.existsSync(absDir)) continue;
     walkTestFiles(
       absDir,
-      root,
+      dir === '.' ? '' : `${dir}/`,
       (rel) => {
         if (isTestPath(rel)) pushFile(rel, true);
       },
@@ -302,7 +310,10 @@ export function loadInvariantCoverageInputs(root, facts, opts = {}) {
   const coverageRoots = Array.isArray(opts.coverageRoots)
     ? opts.coverageRoots.filter((r) => typeof r === 'string' && r.length > 0)
     : [];
-  const testGlobsMissing = testFiles.length === 0;
+  // A test that was read and names no invariant is a suite without evidence, not a
+  // missing suite. With files left out at the cap, the scan cannot tell.
+  const testGlobsMissing =
+    testFiles.length === 0 && (testFilesRead === 0 || discarded.budget > 0);
   return {
     fileContents,
     testFiles,
@@ -316,6 +327,7 @@ export function loadInvariantCoverageInputs(root, facts, opts = {}) {
       filesRead,
       filesLoaded: seen.size,
       testFilesRetained: testFiles.length,
+      testFilesRead,
       maxFiles,
       discarded,
     },
@@ -324,37 +336,50 @@ export function loadInvariantCoverageInputs(root, facts, opts = {}) {
 
 /**
  * @param {string} dir
- * @param {string} root
+ * @param {string} relPrefix project-relative `dir`, '' or ending in '/'
  * @param {(rel: string) => void} onFile
- * @param {number} [depth]
- * @param {{ walked: Set<string>, depthLimited: Set<string>, unreadable: Set<string> }} [dirs]
+ * @param {number} depth
+ * @param {{
+ *   walked: Set<string>,
+ *   depthLimited: Set<string>,
+ *   unreadable: Set<string>,
+ *   complete: Set<string>,
+ *   observeInput?: (absolute: string, kind: string) => void,
+ * }} dirs `complete`: subtrees already walked to the bottom, so an overlapping
+ *   walk root has nothing left to offer there.
+ * @returns {boolean} true when no directory below was refused at the depth limit
  */
-function walkTestFiles(dir, root, onFile, depth = 0, dirs) {
+function walkTestFiles(dir, relPrefix, onFile, depth, dirs) {
+  if (dirs.complete.has(dir)) return true;
   if (depth > MAX_WALK_DEPTH) {
     // The whole subtree is dropped here. Recorded by path, not counted: a
     // nearer walk root may still reach it within the depth limit.
-    if (dirs) dirs.depthLimited.add(dir);
-    return;
+    dirs.depthLimited.add(dir);
+    return false;
   }
+  dirs.observeInput?.(dir, 'coverage-directory');
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
-    if (dirs) dirs.unreadable.add(dir);
-    return;
+    dirs.unreadable.add(dir);
+    return true;
   }
-  if (dirs) dirs.walked.add(dir);
+  dirs.walked.add(dir);
+  let complete = true;
   for (const entry of entries) {
     if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.git') continue;
-    const absolute = path.join(dir, entry.name);
+    const rel = `${relPrefix}${entry.name}`;
     if (entry.isDirectory()) {
-      walkTestFiles(absolute, root, onFile, depth + 1, dirs);
+      const child = path.join(dir, entry.name);
+      if (!walkTestFiles(child, `${rel}/`, onFile, depth + 1, dirs)) complete = false;
       continue;
     }
     // Symlinks are candidates too: pushFile stats through them, so a broken one
     // is counted as unreadable instead of vanishing from the walk.
     if (!entry.isFile() && !entry.isSymbolicLink()) continue;
-    const rel = path.relative(root, absolute).replace(/\\/g, '/');
     onFile(rel);
   }
+  if (complete) dirs.complete.add(dir);
+  return complete;
 }

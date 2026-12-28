@@ -345,6 +345,51 @@ describe('Z10 base-relative design delta', () => {
     });
   });
 
+  const RULE =
+    'export function canDeleteListing(listing: { ownerId: string }, userId: string) {\n' +
+    '  return listing.ownerId === userId;\n' +
+    '}\n';
+
+  it('does not let a base file that the scan never reads hide a new rule', () => {
+    const hidden = {
+      test: 'apps/web/src/product/page.test.ts',
+      excluded: 'apps/web/src/product/old/policy.ts',
+      'outside include': 'web/product/policy.ts',
+    };
+    const scoped = {
+      ...config,
+      exclude: ['apps/web/src/product/old/**'],
+      layers: [{ name: 'PresentationAdapters', patterns: ['apps/web/src/product/**', 'web/product/**'] }],
+      rules: [],
+    };
+    for (const [label, unscanned] of Object.entries(hidden)) {
+      const root = fixture();
+      fs.rmSync(path.join(root, 'apps/web/src/product/legacy-policy.ts'));
+      write(root, 'ark.config.json', JSON.stringify(scoped));
+      write(root, unscanned, RULE);
+      git(root, ['add', '-A']);
+      git(root, ['commit', '-qm', 'unscanned rule']);
+      write(root, 'apps/web/src/product/listing.ts', RULE);
+      const delta = evaluateGitDesignDelta({ root, config: scoped, baseRef: 'HEAD', ts });
+      expect(delta, label).toMatchObject({
+        complete: true,
+        valid: false,
+        baseFindingCount: 0,
+        changes: [{ classification: 'new', evidence: { path: 'apps/web/src/product/listing.ts' } }],
+      });
+    }
+  });
+
+  it('keeps the rules of a directory that the branch adds to include as old rules', () => {
+    const root = fixture();
+    write(root, 'ark.config.json', JSON.stringify({ ...config, include: ['packages'] }));
+    git(root, ['add', '-A']);
+    git(root, ['commit', '-qm', 'narrow include']);
+    write(root, 'apps/web/src/product/legacy-policy.ts', `${RULE}\nexport const LABEL = 'listing';\n`);
+    const delta = evaluateGitDesignDelta({ root, config, baseRef: 'HEAD', ts });
+    expect(delta).toMatchObject({ complete: true, valid: true, changes: [], historicalResidualCount: 1 });
+  });
+
   it('fails closed when the requested base is missing or unresolvable', () => {
     const root = fixture();
     const missing = spawnSync(
@@ -373,6 +418,43 @@ describe('Z10 base-relative design delta', () => {
     const unresolved = doctor(root, 'refs/heads/does-not-exist');
     expect(unresolved.result.status).toBe(2);
     expect(unresolved.json.doctor.designDelta).toMatchObject({ complete: false, valid: false });
+  });
+
+  it('has nothing to compare when the base commit has no contract, and says so', () => {
+    const full = (root: string, baseRef: string, extra: string[] = []) => strictMerge(root, ['--fail-on-new-smells', '--base-ref', baseRef, ...extra]);
+    const root = fixture();
+    const contract = fs.readFileSync(path.join(root, 'ark.config.json'), 'utf8');
+    git(root, ['rm', '-q', '--cached', 'ark.config.json']);
+    git(root, ['commit', '-qm', 'before adoption']);
+    const adoption = full(root, 'HEAD');
+    expect(adoption.result.status, adoption.result.stderr).toBe(0);
+    expect(adoption.json.designDelta).toBeUndefined();
+    expect(adoption.result.stderr).toContain('the base commit has no ark.config.json');
+    expect(doctor(root).result.status).toBe(0);
+    expect(full(root, 'refs/heads/gone').result.status).toBe(2);
+
+    // The next change is compared again.
+    git(root, ['add', 'ark.config.json']);
+    git(root, ['commit', '-qm', 'adoption']);
+    write(root, 'apps/web/src/product/listing-permissions.ts', PROPIA_NEW_FILE);
+    expect(full(root, 'HEAD').result.status).toBe(1);
+
+    // A contract that only moved has a predecessor.
+    write(root, 'rules/ark.json', contract);
+    const moved = evaluateGitDesignDelta({ root, config, configPath: 'rules/ark.json', baseRef: 'HEAD', ts } as any);
+    expect(moved).toMatchObject({ complete: false, error: expect.stringContaining('base file unavailable') });
+    expect(moved).not.toHaveProperty('adoption');
+  });
+
+  it('accepts a package that is new in the repository together with its contract', () => {
+    const top = fixture();
+    const root = path.join(top, 'services/billing');
+    write(root, 'ark.config.json', JSON.stringify(config));
+    write(root, 'packages/shared/src/rules/bill.ts', 'export const bill = 1;\n');
+    const check = createDesignDeltaCheck({ enabled: true, root, config, configPath: 'ark.config.json', baseRef: 'HEAD', ts } as any);
+    expect(check.result).toBeNull();
+    expect(check.exitCode(0)).toBe(0);
+    expect(check.notice).toContain('the base commit has no ark.config.json');
   });
 
   it('blocks a Propia-shaped created file on bare --strict-merge', () => {
@@ -559,7 +641,7 @@ describe('Z10 base-relative design delta', () => {
     ];
     const source = fs.readFileSync(path.resolve('bin/lib/design-delta.source.mjs'), 'utf8');
     expect(source).toContain("['cat-file', '--batch']");
-    expect(source).toMatch(/gitBlobs\(root, commit, governed\)/);
+    expect(source).toMatch(/gitBlobs\(root, commit, uiPaths\)/);
     expect(source).not.toMatch(
       /\.map\(\(relativePath\) => \(\{\s*path: relativePath,\s*content: gitBlob/
     );

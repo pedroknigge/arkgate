@@ -6,7 +6,27 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { arkgateIsProjectDependency } from './package-manager.mjs';
+
+/**
+ * Resolve the project's installed arkgate package.json.
+ * Shallow `node_modules/arkgate` first, then Node module resolution (hoisted monorepos).
+ * @returns {string|null} absolute path to package.json, or null when not installed for this root
+ */
+export function resolveProjectArkgatePackageJson(root) {
+  const resolvedRoot = path.resolve(root);
+  const shallow = path.join(resolvedRoot, 'node_modules', 'arkgate', 'package.json');
+  if (fs.existsSync(shallow)) return shallow;
+  try {
+    const requireFromProject = createRequire(path.join(resolvedRoot, 'package.json'));
+    return requireFromProject.resolve('arkgate/package.json');
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Compare numeric major.minor.patch cores (prerelease / build ignored).
@@ -85,8 +105,9 @@ export function probeRegistryArkgateLatest(opts = {}) {
  */
 export function shouldSkipArkgateInstall(root, cliVersion, options = {}) {
   const cli = typeof cliVersion === 'string' && cliVersion.trim() ? cliVersion.trim() : null;
-  const pkgPath = path.join(root, 'node_modules', 'arkgate', 'package.json');
-  if (!fs.existsSync(pkgPath)) {
+  // A hoisted copy counts only for a project that declares it: else this step adds the dependency.
+  const pkgPath = arkgateIsProjectDependency(root) ? resolveProjectArkgatePackageJson(root) : null;
+  if (pkgPath === null) {
     return {
       skip: false,
       installedVersion: null,

@@ -1,6 +1,6 @@
 # Threat model — ArkGate
 
-**Scope:** architecture write/CI gates, agent hooks/MCP, and the experimental optional **ArkRun** kernel (`@arkgate/runtime`).
+**Scope:** architecture write/CI gates, agent hooks/MCP, and the experimental optional **ArkRun** kernel (`arkgate/runtime`).
 **Not in scope:** full org identity platforms, browser XSS in consumer apps, or npm registry
 infrastructure beyond how this package is published.
 
@@ -9,7 +9,8 @@ infrastructure beyond how this package is published.
 | Asset | Why it matters |
 |-------|----------------|
 | `ark.config.json` contract | Defines what agents may import; weaken it → silent architectural debt |
-| Write hook (`arkgate-mcp --hook`) | Hard local boundary only for installed/trusted Claude/Grok hook operations |
+| Write hook (`arkgate-mcp --hook`) | Hard local boundary only for the listed operations of an installed and trusted host hook; see the host matrix |
+| Turn-end check (`arkgate-mcp --stop-hook`) | Shows the agent a violation that came in through the shell; not a write boundary |
 | CI `ark-check --strict-merge` | Repository check for every host; merge blocking requires a required status |
 | Baselines (`.ark-baseline.json`) | Freezes debt; abuse silences real violations |
 | Published npm tarball + Action SHA | Supply-chain integrity of the gate itself |
@@ -17,7 +18,7 @@ infrastructure beyond how this package is published.
 
 ## Actors
 
-- **AI agent** (Claude / Cursor / Codex / Grok) with tool write access; see the
+- **AI agent** (Claude / Cursor / Codex / Grok / Antigravity / OpenCode) with tool write access; see the
   [canonical host support matrix](../README.md#host-enforcement-support)
 - **Human developer** editing files outside hooks (IDE, git apply)  
 - **CI runner** on PRs / main  
@@ -27,7 +28,7 @@ infrastructure beyond how this package is published.
 
 | ID | Threat | Impact | Mitigations (shipped) |
 |----|--------|--------|------------------------|
-| T1 | Agent bypasses hook (direct `fs` / alternate tool) | Ungoverned code lands | CI gate; optional pre-commit (Q3); doctor ladder never upgrades installed files to active/hard proof |
+| T1 | Agent bypasses hook (direct `fs` / alternate tool) | Ungoverned code lands | CI gate; turn-end check of the work tree against the start of the session; best-effort pre-shell check (never complete); optional pre-commit (Q3); doctor ladder never upgrades installed files to active/hard proof |
 | T2 | Human commits without agent path | Same as T1 | `templates/hooks/pre-commit-ark`; branch protection + required check (Q3 external) |
 | T3 | CI job missing / not required | Merge green without architecture | doctor `enforcement-ci-*` gaps; `--strict-merge`; required-status remains locally `unverified` |
 | T4 | Config weakened (`peerIsolation: false`, empty rules) | False green | semantic policy-delta guard in strict merge; hash-bound `--policy-ack`; `--contract-session` required even when `stewards[]` is empty; present-state safety diagnostics |
@@ -36,14 +37,14 @@ infrastructure beyond how this package is published.
 | T7 | Malicious dependency in publish | Compromised gate | annotated tags, npm provenance, dependency-review, CodeQL, Semgrep, `verify-package-files` |
 | T8 | Path traversal in hooks/check | Read/write outside project | root resolution + under-root import resolve |
 | T9 | Runtime InMemory mistaken for durable | Data loss | durability stance docs + safety InMemory production detector |
-| T10 | Repair payload silently applied | Unexpected rewrites | repair never writes; host must re-inject; exit 2 on deny |
+| T10 | Repair payload silently applied | Unexpected rewrites | repair never writes; host must re-inject; the write is still denied |
 | T11 | Prompt context is mistaken for enforcement | Verdict changes after compaction or missing skills | contract/tree inputs only; no-context eval compares hashes and adapter evidence |
 | T12 | Partial multi-file hook validation misses a cross-file edge | Invalid batch reaches disk | complete `apply_patch` events use atomic preflight; incomplete/bypassable paths rely on CI |
 
 ## Trust boundaries
 
 ```
-Claude/Grok host --PreToolUse--> arkgate-mcp (hard only for observed covered operation)
+Host write hook  --PreToolUse--> arkgate-mcp (hard only for observed covered operation; Claude, Cursor, Grok, Antigravity)
 Codex apply_patch --PreToolUse--> arkgate-mcp (hard for complete trusted + observed local operation)
 Any MCP host     --tool call----> arkgate-mcp (advisory validation)
 Human IDE        --disk/git-----> working tree
@@ -55,8 +56,19 @@ Codex hosted tools, specialized hook opt-outs, shell/direct writes, and incomple
 reconstruction do not inherit the local `apply_patch` claim; required CI remains the shared
 all-path merge boundary.
 
+The turn-end and pre-shell hooks do not change these boundaries. Both let the work continue when
+they fail, the turn-end check holds a turn a limited number of times, and an agent with shell access
+can edit the hook files. The pre-shell check never asks: it denies one narrow case and else only
+advises. Only required CI covers those cases. Details:
+[session start, turn end, and shell writes](ai-gates.md#session-start-turn-end-and-shell-writes-every-host).
+
 ## Residual risk (accepted)
 
+- On Claude Code, Codex, and Antigravity a write lands when the write hook itself cannot run. The
+  generated Cursor and Grok hooks set `failClosed`.
+- Grok Build ignores the output of the turn-end hook, so that check cannot hold a turn there.
+- A shell write is on disk, or already in a commit, before the turn-end check sees it. Without a
+  recorded session start, the check does not see what the first turn committed.
 - Branch protection is **external GitHub state** — doctor reports honestly when unavailable.  
 - External adoption and independent-audit evidence are release snapshots bound to pinned commits;
   they do not prove every repository layout or future host version.

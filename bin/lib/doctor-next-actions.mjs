@@ -3,7 +3,7 @@
  * Lets the human printer show light + #1 before honesty/compass sections.
  */
 import { arkCommand, globToRegExp } from '../ark-shared.mjs';
-import { skillCatalogStatus } from './agent-gates.mjs';
+import { skillCatalogStatus, staleRunnerFix } from './agent-gates.mjs';
 import { agentHomeConcernIsActive, agentHomeRefreshCommand } from './agent-homes.mjs';
 import { mergePostGreenTopActions } from './post-green-path.mjs';
 import { ADOPTED_NOT, NOT_ADOPTED_NEXT_ACTION } from './adoption-stance.mjs';
@@ -13,7 +13,7 @@ import { incompleteAnalysisNextAction } from './analysis-completeness.mjs';
 
 /** Package pin may exist; local resolve still failed. Lead with install, not CI. */
 export const PACKAGE_UNRESOLVED_NEXT_ACTION =
-  'Install arkgate in this project first (npx --package=arkgate, or pnpm add -D arkgate -w / yarn add -D arkgate -W at a workspace root), then re-run --doctor';
+  'Install arkgate in this project first (npx --package=arkgate, or pnpm add -D arkgate -w / yarn add -D arkgate at a workspace root, with -W on Yarn 1), then re-run --doctor';
 
 function packageUnresolvedNextAction(ctx) {
   if (ctx?.packageInstalled !== false || ctx?.selfHost === true) return null;
@@ -297,9 +297,7 @@ export function collectDoctorNextActions(ctx) {
     );
   }
   if (ctx.staleRunners.length > 0) {
-    actions.push(
-      `migrate command runners (${arkCommand(ctx.root, 'ark-check', '--install-agent-gates --migrate-commands')})`
-    );
+    actions.push(`migrate command runners (${staleRunnerFix(ctx.root, ctx.staleRunners)})`);
   }
   for (const gap of ctx.adoption.gaps) {
     if (gap.id === 'adoption-stance-missing') continue;

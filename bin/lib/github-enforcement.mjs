@@ -2,6 +2,12 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  ciWorkflowFiles,
+  projectDirInRepository,
+  resolveRunDirectory,
+  trackRunDirectory,
+} from './ci-workflow-files.mjs';
 
 /** Kill hung gh instead of stalling CI. */
 export const SPAWN_TIMEOUT_MS = 8000;
@@ -14,6 +20,7 @@ function runGh(args, opts = {}) {
   const spawn = typeof run === 'function' ? run : spawnSync;
   return spawn('gh', args, {
     encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
     ...rest,
     timeout: SPAWN_TIMEOUT_MS,
   });
@@ -25,8 +32,21 @@ const SAFE_IF = /^(?:['"]?true['"]?|['"]?(?:\$\{\{\s*(?:true|always\(\))\s*\}\}|
 const SAFE_NEEDS_IF = /^['"]?(?:\$\{\{\s*always\(\)\s*\}\}|always\(\))['"]?$/i;
 const SAFE_CONTINUE = /^['"]?false['"]?$/i;
 const ENV_PREFIX = /^(?:(?:env\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S+)\s+)*)/;
-const DIRECT_ARK = /^(?:(?:npx(?:\s+(?:-y|--yes))?(?:\s+(?:-p\s+|--package[\s=])arkgate(?:@\S+)?)?|yarn)\s+(?:arkgate-check|ark-check)(?=\s|$)|pnpm(?:\s+--\S+)*\s+exec\s+(?:arkgate-check|ark-check)(?=\s|$)|node\s+(?:\S+\/)?bin\/(?:arkgate-check|ark-check)\.mjs(?=\s|$)|(?:arkgate-check|ark-check)(?=\s|$))/;
-const CHECK_SCRIPT = /^(?:(?:npm|pnpm)\s+run\s+check:architecture(?=\s|$)|yarn(?:\s+run)?\s+check:architecture(?=\s|$))/;
+const ARK_CHECK_BIN = String.raw`(?:arkgate-check|ark-check)(?=\s|$)`;
+const PACKAGE_FLAG = String.raw`(?:\s+(?:-p\s+|--package[\s=])arkgate(?:@\S+)?)?`;
+const DIRECT_ARK = new RegExp(`^(?:${[
+  String.raw`npx(?:\s+(?:-y|--yes|--no|--no-install))?${PACKAGE_FLAG}\s+${ARK_CHECK_BIN}`,
+  // Without `--`, npm takes the flags of the command for itself.
+  String.raw`npm\s+exec(?:\s+(?:-y|--yes|--no))?${PACKAGE_FLAG}\s+(?:--\s+${ARK_CHECK_BIN}|(?:arkgate-check|ark-check)\s+--(?=\s|$))`,
+  String.raw`yarn(?:\s+(?:-s|--silent))?(?:\s+run)?\s+${ARK_CHECK_BIN}`,
+  String.raw`pnpm(?:\s+--\S+)*(?:\s+exec)?\s+${ARK_CHECK_BIN}`,
+  String.raw`(?:bunx|bun\s+x)(?:\s+--bun)?\s+${ARK_CHECK_BIN}`,
+  String.raw`node\s+(?:\S+\/)?bin\/(?:arkgate-check|ark-check)\.mjs(?=\s|$)`,
+  String.raw`(?:\.\/)?node_modules\/\.bin\/${ARK_CHECK_BIN}`,
+  ARK_CHECK_BIN,
+].join('|')})`);
+const CHECK_SCRIPT = /^(?:(?:npm|bun)\s+run|(?:pnpm|yarn)(?:\s+run)?)\s+check:architecture(?=\s|$)/;
+const ROOT_FLAG = /(?:^|\s)--root(?:=|\s+)("[^"]*"|'[^']*'|\$\{\{[^}]*\}\}\S*|[^\s"']+)/g;
 const FAIL_CLOSED = /(?:^|\s)--(?:strict|strict-merge|require-gates)(?=\s|$)/;
 
 function shellSegments(text) {
@@ -50,6 +70,17 @@ function shellSegments(text) {
       current += char;
       if (char === '\\' && quote === '"') escaped = true;
       else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '\\') {
+      // Before a line end it joins the two lines; before another character it takes its meaning away.
+      if (input[index + 1] === '\n') {
+        current += ' ';
+        index++;
+      } else {
+        current += char;
+        escaped = true;
+      }
       continue;
     }
     if (char === '"' || char === "'") {
@@ -88,31 +119,48 @@ function executableText(segment) {
   return String(segment || '').trim().replace(ENV_PREFIX, '');
 }
 
-function analyzeCommands(commands, script = '') {
-  const scriptArk = shellSegments(script)
-    .filter((segment) => DIRECT_ARK.test(executableText(segment.text)))
-    .map((segment) => ({
-      text: segment.text,
-      enforcing:
-        segment.terminator !== '||' &&
-        segment.terminator !== '|' &&
-        segment.terminator !== '&',
-    }));
+const enforces = (segment) => !['||', '|', '&'].includes(segment.terminator);
+
+/** Directory that an Ark command checks: its last `--root`, read from the directory it runs in. */
+function checkedDirectory(text, directory) {
+  // pnpm changes to a directory that only the workspace knows.
+  if (/^pnpm\s.*--(?:filter|dir)\b/.test(text)) return null;
+  const root = [...text.matchAll(ROOT_FLAG)].at(-1)?.[1];
+  return root === undefined ? directory : resolveRunDirectory(directory, root);
+}
+
+/**
+ * Only a literal path is proof. A project at the repository top keeps a command whose
+ * directory cannot be read; a project below it could belong to a sibling, so it does not.
+ */
+function targetsProject(directory, projectDir) {
+  return directory === null ? projectDir === '.' : directory === projectDir;
+}
+
+/**
+ * Ark commands that check the project at `projectDir`.
+ * @param {{ commands: string, directory: string | null }[]} runs
+ * @param {string} script the project's own `check:architecture`
+ * @param {string} projectDir
+ */
+function analyzeRuns(runs, script, projectDir) {
   const found = [];
-  for (const segment of shellSegments(commands)) {
-    const executable = executableText(segment.text);
-    const outerEnforcing =
-      segment.terminator !== '||' &&
-      segment.terminator !== '|' &&
-      segment.terminator !== '&';
-    if (DIRECT_ARK.test(executable)) {
-      found.push({ text: segment.text, enforcing: outerEnforcing });
-    } else if (CHECK_SCRIPT.test(executable)) {
-      for (const inner of scriptArk) {
-        found.push({ text: inner.text, enforcing: outerEnforcing && inner.enforcing });
+  const collect = (commands, start, enforcing, visitScript) => {
+    const tracker = trackRunDirectory(start);
+    for (const segment of shellSegments(commands)) {
+      const directory = tracker.enter(segment.text);
+      const executable = executableText(segment.text);
+      const holds = enforcing && enforces(segment);
+      if (DIRECT_ARK.test(executable)) {
+        if (targetsProject(checkedDirectory(executable, directory), projectDir)) {
+          found.push({ text: segment.text, enforcing: holds });
+        }
+      } else if (visitScript && CHECK_SCRIPT.test(executable) && targetsProject(directory, projectDir)) {
+        collect(script, projectDir, holds, false);
       }
     }
-  }
+  };
+  for (const run of runs) collect(run.commands, run.directory, true, true);
   return found;
 }
 
@@ -167,11 +215,15 @@ function propertyValue(line, pattern) {
   return line.match(pattern)?.[1]?.trim() ?? null;
 }
 
-function controlValues(lines, propertyIndent) {
-  const atIndent = lines.filter((line) => {
+function atPropertyIndent(lines, propertyIndent) {
+  return lines.filter((line) => {
     const indent = line.match(/^\s*/)?.[0].length ?? 0;
     return indent + (/^\s*-\s+/.test(line) ? 2 : 0) === propertyIndent;
   });
+}
+
+function controlValues(lines, propertyIndent) {
+  const atIndent = atPropertyIndent(lines, propertyIndent);
   const condition = atIndent.map((line) => propertyValue(line, IF_LINE)).find((value) => value !== null);
   const continuation = atIndent
     .map((line) => propertyValue(line, CONTINUE_LINE))
@@ -224,16 +276,40 @@ function unquoteRun(value) {
   return trimmed;
 }
 
-function workflowRunText(text) {
-  const lines = String(text || '').split('\n');
-  const commands = [];
+const WORKING_DIRECTORY_LINE = /^[ \t]*(?:-\s+)?["']?working-directory["']?:\s*(.*?)\s*(?:\s#.*)?$/;
+
+/** `defaults.run.working-directory` of the workflow or of one job, read from `from`. */
+function defaultDirectory(lines, propertyIndent, from) {
+  const indentOf = (line) => line.match(/^\s*/)?.[0].length ?? 0;
+  const start = lines.findIndex(
+    (line) => indentOf(line) === propertyIndent && /^\s*["']?defaults["']?:/.test(line)
+  );
+  if (start < 0) return from;
+  const next = lines.findIndex(
+    (line, index) => index > start && line.trim() && !/^\s*#/.test(line) && indentOf(line) <= propertyIndent
+  );
+  const block = lines.slice(start, next < 0 ? lines.length : next).join('\n');
+  const value = block.match(/["']?working-directory["']?:\s*("[^"]*"|'[^']*'|\$\{\{[^}]*\}\}\S*|[^\s,}]+)/)?.[1];
+  return value === undefined ? from : resolveRunDirectory('.', value);
+}
+
+/** Every `run:` of one job that can fail it, with the directory it starts in. */
+function jobRuns(job, workflowDirectory) {
+  const lines = job.body.split('\n');
+  const jobDirectory = defaultDirectory(lines, jobPropertyIndent(job), workflowDirectory);
+  const runs = [];
   for (let index = 0; index < lines.length; index++) {
     const hit = lines[index].match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
     if (!hit) continue;
     const inline = /^\s*-\s+run:/.test(lines[index]);
     const bounds = stepBounds(lines, index, hit[1].length, inline);
-    if (unsafeControl(lines.slice(bounds.start, bounds.end), bounds.propertyIndent)) continue;
-    if (hit[2] && !/^[|>][-+]?\s*$/.test(hit[2])) commands.push(unquoteRun(hit[2]));
+    const step = lines.slice(bounds.start, bounds.end);
+    if (unsafeControl(step, bounds.propertyIndent)) continue;
+    const own = atPropertyIndent(step, bounds.propertyIndent)
+      .map((line) => propertyValue(line, WORKING_DIRECTORY_LINE))
+      .find((value) => value !== null);
+    const directory = own === undefined ? jobDirectory : resolveRunDirectory('.', own);
+    if (hit[2] && !/^[|>][-+]?\s*$/.test(hit[2])) runs.push({ commands: unquoteRun(hit[2]), directory });
     else {
       const folded = /^>/.test(hit[2]);
       const indent = hit[1].length;
@@ -244,10 +320,10 @@ function workflowRunText(text) {
         block.push(next.trim());
         index++;
       }
-      commands.push(block.join(folded ? ' ' : '\n'));
+      runs.push({ commands: block.join(folded ? ' ' : '\n'), directory });
     }
   }
-  return commands.join('\n');
+  return runs;
 }
 
 const NEEDS_LINE = /^\s*(?:"needs"|'needs'|needs):\s*(.*?)\s*(?:#.*)?$/;
@@ -336,40 +412,25 @@ function upstreamJobs(job, byId, out = new Map()) {
   return out;
 }
 
-function commandsRunArk(commands, script) {
-  return analyzeCommands(commands, script).length > 0;
-}
-
-function commandsEnforceArk(commands, script) {
-  return analyzeCommands(commands, script).some((entry) => entry.enforcing && FAIL_CLOSED.test(entry.text));
-}
-
-function activeWorkflowRunText(text) {
+/** Ark commands of the jobs that nothing can skip on purpose. */
+function activeArkCommands(text, script, projectDir) {
   const jobs = workflowJobs(text);
   const byId = jobIndex(jobs);
-  return jobs.filter((job) => !jobCannotEnforce(job, byId)).map((job) => workflowRunText(job.body)).join('\n');
+  const directory = defaultDirectory(String(text || '').split('\n'), 0, '.');
+  const runs = jobs.filter((job) => !jobCannotEnforce(job, byId)).flatMap((job) => jobRuns(job, directory));
+  return analyzeRuns(runs, script, projectDir);
 }
 
-export function runsArkCheck(text, script = '') {
-  return commandsRunArk(activeWorkflowRunText(text), script);
+/** `projectDir` is the project below the repository top (`projectDirInRepository`). */
+export function runsArkCheck(text, script = '', projectDir = '.') {
+  return activeArkCommands(text, script, projectDir).length > 0;
 }
 
-export function enforcingArkRunText(text, script = '') {
-  return analyzeCommands(activeWorkflowRunText(text), script)
+export function enforcingArkRunText(text, script = '', projectDir = '.') {
+  return activeArkCommands(text, script, projectDir)
     .filter((entry) => entry.enforcing)
     .map((entry) => entry.text)
     .join('\n');
-}
-
-function workflowFiles(root) {
-  const directory = path.join(root, '.github', 'workflows');
-  try {
-    return fs.readdirSync(directory)
-      .filter((file) => /\.ya?ml$/i.test(file))
-      .map((file) => ({ file, text: fs.readFileSync(path.join(directory, file), 'utf8') }));
-  } catch {
-    return [];
-  }
 }
 
 function jobName(job) {
@@ -403,20 +464,23 @@ function jobHasMatrix(job) {
 
 function localArkContexts(root) {
   const script = architectureScript(root);
+  const projectDir = projectDirInRepository(root);
   const known = new Set();
   const occurrences = new Map();
   const arkOccurrences = new Map();
   // context -> contexts whose failure would skip it (null = an upstream has no literal context)
   const upstream = new Map();
   let dynamic = false;
-  for (const workflow of workflowFiles(root)) {
+  for (const workflow of ciWorkflowFiles(root)) {
+    const directory = defaultDirectory(workflow.text.split('\n'), 0, '.');
     const jobs = workflowJobs(workflow.text);
     const byId = jobIndex(jobs);
     for (const job of jobs) {
       const explicit = jobName(job);
       const matrix = jobHasMatrix(job);
       const enforcing = !jobCannotEnforce(job, byId) &&
-        commandsEnforceArk(workflowRunText(job.body), script);
+        analyzeRuns(jobRuns(job, directory), script, projectDir)
+          .some((entry) => entry.enforcing && FAIL_CLOSED.test(entry.text));
       if (enforcing) {
         known.add(job.id);
         if (explicit.name) known.add(explicit.name);

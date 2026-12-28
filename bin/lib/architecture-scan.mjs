@@ -30,10 +30,14 @@ import {
   declaredInvariantTestsPathPresent,
   scanDemandsInvariantTestsPath,
 } from './invariant-tests-path.mjs';
-import { loadArkRuleFileHints } from './arkrule-file-hints.mjs';
+import { loadArkRuleFileHints, needsArkRuleFileHints } from './arkrule-file-hints.mjs';
+import { scanCachePath } from './scan-cache.mjs';
+import { SCAN_RESULT_FILENAME, openScanResultCache } from './scan-result-cache.mjs';
+import { SOURCE_EVIDENCE_FILENAME, openSourceEvidence } from './source-evidence.mjs';
 import { collectGovernedFiles } from './scan-files.mjs';
 import { detectDeclaredWorkspaces } from '../ark-shared.mjs';
 import { projectImporterIndex } from './import-graph-projection.mjs';
+import { typescriptHostCandidates } from './typescript-host.mjs';
 
 const HINT_CACHE_CAP = 16;
 /** Process-local hint map keyed by scoped path + content hash. Not a second engine. */
@@ -148,15 +152,47 @@ function rememberHintCache(key, value) {
   }
 }
 
-function loadHintsForScope(root, facts, arkRules, preloadedContents, scoped) {
+function loadHintsForScope(root, facts, arkRules, preloadedContents, scoped, hintFor) {
   const hintFacts = scoped
     ? { files: (facts.files ?? []).filter((file) => scoped.has(file.path)) }
     : facts;
   const key = hintCacheKey(root, hintFacts.files, arkRules);
   if (hintCache.has(key)) return hintCache.get(key);
-  const hints = loadArkRuleFileHints(root, hintFacts, arkRules, preloadedContents);
+  const hints = loadArkRuleFileHints(root, hintFacts, arkRules, preloadedContents, { hintFor });
   rememberHintCache(key, hints);
   return hints;
+}
+
+/** Paths the scan reads outside the resolver, pin and coverage loaders. */
+function observeContractInputs(root, config, governedFiles, observeInput) {
+  if (!observeInput) return;
+  observeInput(root, 'realpath');
+  for (const hostFile of typescriptHostCandidates(root)) {
+    if (hostFile) observeInput(hostFile, 'typescript-host');
+  }
+  for (const name of [
+    'package.json',
+    'pnpm-workspace.yaml',
+    'rush.json',
+    'lerna.json',
+    '.ark/adoption-stance.json',
+  ]) {
+    observeInput(path.join(root, name), 'workspace');
+  }
+  for (const ref of Object.values(config.arkRules ?? {}).flat()) {
+    if (typeof ref === 'string') observeInput(path.resolve(root, ref), 'arkrules');
+  }
+  observeInput(path.join(root, 'arkrules'), 'directory');
+  // Slice rule files may sit beside a governed file or in any of its parents.
+  const directories = new Set();
+  for (const file of governedFiles) {
+    let directory = path.posix.dirname(file.path);
+    while (directory !== '.' && !directories.has(directory)) {
+      directories.add(directory);
+      observeInput(path.join(root, directory), 'directory');
+      directory = path.posix.dirname(directory);
+    }
+  }
 }
 
 /** Resolve canonical facts and optionally retain filesystem probes for resident invalidation. */
@@ -169,6 +205,8 @@ export function resolveArchitectureSnapshot({
   ts,
   args,
   captureInputs = true,
+  governedFiles,
+  onInput,
 }) {
   const observedInputs = captureInputs ? new Map() : undefined;
   const observeInput = observedInputs
@@ -178,7 +216,7 @@ export function resolveArchitectureSnapshot({
         kinds.add(kind);
         observedInputs.set(absolute, kinds);
       }
-    : undefined;
+    : onInput;
   const configPath = args?.config
     ? path.resolve(root, args.config)
     : path.join(root, 'ark.config.json');
@@ -209,8 +247,13 @@ export function resolveArchitectureSnapshot({
         ? { scopeFiles: [] }
         : {}),
   });
+  observeContractInputs(root, effectiveConfig, facts.files, observeInput);
   const arkRulesLoad = loadEffectiveArkRulesFromDisk(root, effectiveConfig, {
     observeInput,
+    // The caller's `collectGovernedFiles` list, so the loader does not walk the tree again.
+    ...(governedFiles?.length > 0
+      ? { files: governedFiles.map((file) => normalizeScanRelPath(root, file)).filter(Boolean) }
+      : {}),
   });
   if (arkRulesLoad.errors.length > 0) {
     throw arkRulesLoadFailed(configPath, arkRulesLoad.errors);
@@ -225,12 +268,25 @@ export function resolveArchitectureSnapshot({
       }
     : loadedContract;
   const hasInvariants = (arkRulesLoad.arkRules?.invariants?.length ?? 0) > 0;
-  const coverageInputs = hasInvariants
-    ? loadInvariantCoverageInputs(root, facts, {
-        invariantIds: invariantIdsFromCatalog(arkRulesLoad.arkRules),
-        ...coverageOptionsFromConfig(effectiveConfig),
+  const invariantIds = invariantIdsFromCatalog(arkRulesLoad.arkRules);
+  const evidence = hasInvariants
+    ? openSourceEvidence({
+        root,
+        arkRules: arkRulesLoad.arkRules,
+        invariantIds,
+        withHints: needsArkRuleFileHints(arkRulesLoad.arkRules),
+        cachePath: graphScope || args?.changed ? null : scanCachePath(SOURCE_EVIDENCE_FILENAME, root, args),
       })
     : undefined;
+  const coverageInputs = hasInvariants
+    ? loadInvariantCoverageInputs(root, facts, {
+        invariantIds,
+        ...coverageOptionsFromConfig(effectiveConfig),
+        evidence,
+        observeInput,
+      })
+    : undefined;
+  evidence?.save();
   // File-local sensors honor the touched set. Facts (and graph) use that set plus
   // its import closure — not the whole include tree. Unbounded `files` stays full-tree.
   const fileHints = loadHintsForScope(
@@ -238,15 +294,16 @@ export function resolveArchitectureSnapshot({
     facts,
     arkRulesLoad.arkRules,
     filterHintPreload(coverageInputs?.fileContents, scoped),
-    scoped
+    scoped,
+    evidence?.hint
   );
   const adopted = scanDemandsInvariantTestsPath(root, args);
   const pathPresent = adopted
-    ? declaredInvariantTestsPathPresent(root, effectiveConfig.coverage)
+    ? declaredInvariantTestsPathPresent(root, effectiveConfig.coverage, observeInput)
     : true;
   // Silent when nothing is enforced — do not probe coverageRoots on that path.
   const rootsPresent = catalogHasEnforcedInvariant(arkRulesLoad.arkRules?.invariants)
-    ? declaredCoverageRootsPresent(root, effectiveConfig.coverage)
+    ? declaredCoverageRootsPresent(root, effectiveConfig.coverage, observeInput)
     : true;
   // Version floor evidence (#338): zero extra I/O unless a floored key is in use.
   const pinEvidence = configVersionFloors(effectiveConfig.rules)
@@ -297,15 +354,65 @@ export function resolveArchitectureSnapshot({
 }
 
 /**
+ * Stored result of an unbounded scan (`scan-result-cache.mjs`), or null when this
+ * run must not reuse one: a `--changed` scope, a graph projection, or caching off.
+ * `startedAtMs` is when the caller first looked at the tree (default: now).
+ */
+export function openArchitectureScanCache({
+  root,
+  config,
+  manifest,
+  rules,
+  files,
+  args,
+  graphProjection,
+  startedAtMs,
+}) {
+  if (graphProjection === true || args?.changed || (files ?? []).length > 0) return null;
+  const cachePath = scanCachePath(SCAN_RESULT_FILENAME, root, args);
+  if (!cachePath) return null;
+  return openScanResultCache({
+    cachePath,
+    startedAtMs,
+    keyParts: {
+      root: path.resolve(root),
+      config,
+      rules,
+      manifest: manifest?.architecture,
+      configPath: args?.config,
+      manifestPath: args?.manifest,
+      tsconfig: args?.tsconfig,
+      requireGates: args?.requireGates === true,
+      typescript: typescriptHostCandidates(root),
+    },
+  });
+}
+
+/**
  * Full architecture scan for governed files.
  *
  * `graphProjection: true` (doctor / report) also returns `importGraph`, a compact
  * importer index projected from the resolved facts before they are released
  * (ADR 0037 D1). The verdict fields are the same object either way.
+ *
+ * `scanCache` (from `openArchitectureScanCache`) records every input of this scan
+ * and stores its result; the caller decides whether a stored one replaces it.
+ * `onInput` also receives each path the scan asks the file system about.
  * @returns {{ violations: object[], warnings: object[], importGraph?: object }}
  */
-export function runArchitectureScan(options) {
-  const snapshot = resolveArchitectureSnapshot({ ...options, captureInputs: false });
-  if (options?.graphProjection !== true) return snapshot.result;
+export function runArchitectureScan({ scanCache, onInput, ...options }) {
+  const snapshot = resolveArchitectureSnapshot({
+    ...options,
+    captureInputs: false,
+    onInput:
+      scanCache && onInput
+        ? (inputPath, kind) => {
+            scanCache.observeInput(inputPath, kind);
+            onInput(inputPath);
+          }
+        : (onInput ?? scanCache?.observeInput),
+  });
+  scanCache?.save(snapshot.result);
+  if (options.graphProjection !== true) return snapshot.result;
   return { ...snapshot.result, importGraph: projectImporterIndex(snapshot.facts) };
 }

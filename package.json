@@ -1,6 +1,6 @@
 {
   "name": "arkgate",
-  "version": "4.10.2",
+  "version": "4.10.3",
   "description": "When the agent writes a bad import, the write doesn’t land. The same check fails the pull request.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -161,7 +161,7 @@
     "test:onboarding-matrix:shard": "vitest run tests/unit/static-check/o04OnboardingMatrix.test.ts",
     "test:journey": "node tests/journey/journey.mjs",
     "test:package-isolation": "node scripts/smoke-package-isolation.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit",
     "security:audit": "npm audit --omit=dev --audit-level=high",
     "security:audit:all": "npm audit --audit-level=high",
     "check:architecture": "node bin/ark-check.mjs --root . --config ark.config.json --strict",
@@ -220,8 +220,8 @@
     "typescript-ark-host": "npm:typescript@6.0.3"
   },
   "peerDependencies": {
-    "typescript": ">=5.0.0 <8",
-    "@nestjs/common": ">=9"
+    "@nestjs/common": ">=9",
+    "typescript": ">=5.0.0 <8"
   },
   "peerDependenciesMeta": {
     "typescript": {
@@ -232,43 +232,29 @@
     }
   },
   "overrides": {
-    "qs": "6.16.1",
-    "vite": "8.3.8",
-    "postcss": "8.5.23",
-    "fast-uri": "3.1.9",
-    "browserslist": "4.28.8",
-    "minimatch": "11.0.10",
-    "cross-spawn": "7.1.2",
-    "launch-editor": "2.14.2",
-    "zod": "4.6.7",
-    "nanoid": "3.3.18",
-    "brace-expansion@2": "2.1.4",
-    "brace-expansion@5": "5.0.12",
-    "tsup": {
-      "esbuild": "0.28.1"
-    },
-    "bundle-require": {
-      "esbuild": "0.28.1"
-    }
+    "qs": "6.17.2",
+    "minimatch": "11.0.20"
   },
   "devDependencies": {
-    "@nestjs/common": "^11.1.27",
-    "@stryker-mutator/api": "9.6.1",
-    "@stryker-mutator/core": "^9.6.1",
-    "@stryker-mutator/vitest-runner": "^9.6.1",
-    "@types/node": "^20.14.0",
-    "@vitest/coverage-v8": "^4.1.12",
-    "acorn": "8.17.0",
-    "ajv": "8.18.0",
-    "esbuild": "0.28.1",
-    "fast-check": "^4.9.0",
-    "knip": "6.39.0",
-    "jscpd": "5.4.0",
+    "@nestjs/common": "^12.7.6",
+    "@stryker-mutator/api": "^10.2.0",
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
+    "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@7.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "acorn": "8.19.2",
+    "ajv": "8.21.0",
+    "esbuild": "0.28.2",
+    "fast-check": "^5.0.1",
+    "jscpd": "5.4.4",
+    "knip": "6.58.0",
+    "nestjs-common-11": "npm:@nestjs/common@^11.2.15",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "tsup": "^8.1.0",
-    "typescript": "5.9.3",
-    "vitest": "^4.1.12"
+    "tsup": "^9.0.0",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=18"

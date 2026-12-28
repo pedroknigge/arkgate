@@ -102,11 +102,11 @@ ${names}
 
 ## Install — Ark (host write path + skill catalogs)
 
-Preferred when you also want hooks/MCP/CI wiring:
+Skills only, or the full host install with hooks and CI (add \`--with-mcp\` for the optional MCP server):
 
 \`\`\`bash
 npx ark-check --install-agent-gates --skills-only --force
-# or full host install (hooks + MCP + skills):
+# or full host install (hooks + CI + skills):
 npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode
 \`\`\`
 

@@ -26,13 +26,6 @@ function isInsideRoot(root, target) {
 }
 
 /**
- * Walk source files while treating symlinks explicitly.
- *
- * When `root` is provided, every resolved file/directory must stay inside it.
- * Internal symlink directories are followed once (TypeScript follows them too),
- * while escaping links fail closed instead of reading arbitrary filesystem paths.
- */
-/**
  * Return `value` flattened. V8 keeps path.join / concatenation results as rope
  * strings (a tree of segment objects); the per-file syscalls of the generic walk
  * branch flattened them as a side effect. Without it, every retained path kept its
@@ -43,108 +36,180 @@ function flatString(value) {
   return value;
 }
 
+/**
+ * Walk source files while treating symlinks explicitly.
+ *
+ * When `root` is provided, every resolved file/directory must stay inside it.
+ * Internal symlinks are followed once (TypeScript follows them too) and last, so code
+ * that is reachable by its real path keeps that path and its layer. Escaping links
+ * fail closed instead of reading arbitrary filesystem paths.
+ */
 export function walk(dir, files = [], options = {}) {
-  let state = options.state;
-  if (!state) {
-    if (options.root) options.observeInput?.(path.resolve(options.root), 'realpath');
-    state = {
-      root: options.root ? fs.realpathSync(options.root) : undefined,
-      visitedDirectories: new Set(),
-      visitedFiles: new Set(),
-      observeInput: options.observeInput,
-    };
+  return walkRealPathsFirst([dir], files, options);
+}
+
+function walkRealPathsFirst(entries, files, options) {
+  if (options.root) options.observeInput?.(path.resolve(options.root), 'realpath');
+  const state = {
+    lexicalRoot: options.root,
+    root: options.root ? fs.realpathSync(options.root) : undefined,
+    visitedDirectories: new Set(),
+    visitedFiles: new Set(),
+    droppedFiles: [],
+    deferredLinks: [],
+    keeps: options.keeps,
+    onDirectory: options.onDirectory,
+    onFile: options.onFile,
+    observeInput: options.observeInput,
+  };
+  for (const entry of entries) walkEntry(entry, files, state);
+  const links = state.deferredLinks;
+  state.deferredLinks = undefined;
+  for (const link of links) {
+    reopenDroppedDirectories(state);
+    walkEntry(link, files, state);
   }
+  return files;
+}
+
+/**
+ * A file that one path excludes can still be governed by another path. Between two links only:
+ * within one link the visited directories are the protection against a cycle.
+ */
+function reopenDroppedDirectories(state) {
+  for (const real of state.droppedFiles.splice(0)) {
+    let directory = path.dirname(real);
+    while (state.visitedDirectories.delete(directory)) directory = path.dirname(directory);
+  }
+}
+
+/** A file belongs to the first path that governs it. */
+function claimFile(file, real, files, state) {
+  if (state.visitedFiles.has(real)) return;
+  if (state.keeps && !state.keeps(file)) {
+    state.droppedFiles.push(real);
+    return;
+  }
+  state.visitedFiles.add(real);
+  state.onFile?.(file, real);
+  files.push(file);
+}
+
+function walkEntry(dir, files, state) {
   state.observeInput?.(path.resolve(dir), 'lstat');
   const lstat = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (!lstat) return files;
+  if (!lstat) return;
   state.observeInput?.(path.resolve(dir), 'realpath');
-  const resolved = fs.realpathSync(dir);
+  let resolved;
+  try {
+    resolved = fs.realpathSync(dir);
+  } catch (error) {
+    // A link to nothing holds no source: an editor's lock file, or a target not created yet.
+    if (error.code === 'ENOENT' && lstat.isSymbolicLink()) return;
+    throw error;
+  }
   if (state.root && !isInsideRoot(state.root, resolved)) {
     throw new Error(
       `Refusing to scan symlink outside project root: ${dir} -> ${resolved}`
     );
   }
+  if (state.deferredLinks && !isRealSpelling(dir, resolved, lstat, state)) {
+    state.deferredLinks.push(dir);
+    return;
+  }
   if (lstat.isSymbolicLink()) state.observeInput?.(path.resolve(dir), 'stat');
   const stat = lstat.isSymbolicLink()
     ? fs.statSync(dir, { throwIfNoEntry: false })
     : lstat;
-  if (!stat) return files;
+  if (!stat) return;
   // An `include` entry may be a single file (e.g. a root-level "middleware.ts"),
   // not just a directory — govern it directly instead of trying to scandir it
   // (which threw ENOTDIR). The extension filter still applies.
   if (stat.isFile()) {
-    if (
-      isGovernableSourceFile(path.basename(dir)) &&
-      !state.visitedFiles.has(resolved)
-    ) {
-      state.visitedFiles.add(resolved);
-      state.onFile?.(dir, resolved);
-      files.push(dir);
-    }
-    return files;
+    if (isGovernableSourceFile(path.basename(dir))) claimFile(dir, resolved, files, state);
+    return;
   }
-  if (!stat.isDirectory()) return files;
+  if (stat.isDirectory()) walkDirectory(dir, resolved, files, state);
+}
+
+/** False for a link and for an include entry below a linked directory. */
+function isRealSpelling(entry, resolved, lstat, state) {
+  if (lstat.isSymbolicLink()) return false;
+  if (!state.root) return true;
+  return resolved === path.join(state.root, path.relative(state.lexicalRoot, entry));
+}
+
+/**
+ * Real path of a non-link entry inside an already-resolved directory: that
+ * directory's real path plus the entry name (which has no separator). Same result
+ * as an lstat + realpath of the entry, without the syscalls.
+ */
+function entryRealpath(resolvedDirectory, name) {
+  return flatString(
+    resolvedDirectory.endsWith(path.sep)
+      ? `${resolvedDirectory}${name}`
+      : `${resolvedDirectory}${path.sep}${name}`
+  );
+}
+
+function walkDirectory(dir, resolved, files, state) {
   state.onDirectory?.(dir, resolved);
-  if (state.visitedDirectories.has(resolved)) return files;
+  if (state.visitedDirectories.has(resolved)) return;
   state.visitedDirectories.add(resolved);
   state.observeInput?.(path.resolve(dir), 'directory');
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (isSkippedSourceDir(entry.name)) continue;
-      walk(full, files, { state });
+      state.observeInput?.(path.resolve(full), 'lstat');
+      state.observeInput?.(path.resolve(full), 'realpath');
+      walkDirectory(full, entryRealpath(resolved, entry.name), files, state);
     } else if (entry.isSymbolicLink()) {
       if (isSkippedSourceDir(entry.name)) continue;
-      walk(full, files, { state });
+      if (state.deferredLinks) state.deferredLinks.push(full);
+      else walkEntry(full, files, state);
     } else if (entry.isFile()) {
-      // A regular (non-link) file inside an already-resolved directory: its real
-      // path is that directory's real path plus its name. Same result as the
-      // per-file lstat + realpath of the generic branch, without two syscalls
-      // and two Stats objects for every source file.
       if (!isGovernableSourceFile(entry.name)) continue;
       state.observeInput?.(path.resolve(full), 'lstat');
       state.observeInput?.(path.resolve(full), 'realpath');
-      // `resolved` is already a normalized real path and an entry name has no
-      // separator, so plain concatenation equals path.join(resolved, name).
-      const real = flatString(
-        resolved.endsWith(path.sep)
-          ? `${resolved}${entry.name}`
-          : `${resolved}${path.sep}${entry.name}`
-      );
-      if (state.visitedFiles.has(real)) continue;
-      state.visitedFiles.add(real);
-      state.onFile?.(full, real);
-      files.push(flatString(full));
+      claimFile(flatString(full), entryRealpath(resolved, entry.name), files, state);
     } else if (isGovernableSourceFile(entry.name)) {
-      walk(full, files, { state });
+      walkEntry(full, files, state);
     }
   }
-  return files;
 }
 
-/** Walk include roots then drop codegen / config.exclude (universal scan filter). */
-function isIncludeMatch(relativePath, include) {
+/**
+ * Path-only form of the include walk: an include entry reaches the path, and no folder below that
+ * entry is one the walk skips. An entry that itself names a skipped folder opts into it.
+ */
+export function isReachedByInclude(relativePath, include) {
   return (include ?? []).some((entry) => {
-    const includeRoot = String(entry)
-      .replace(/\\/g, '/')
-      .replace(/^\.\//, '')
-      .replace(/\/$/, '');
-    return (
-      includeRoot === '.' ||
-      relativePath === includeRoot ||
-      relativePath.startsWith(`${includeRoot}/`)
-    );
+    const includeRoot = path.posix.normalize(String(entry).replace(/\\/g, '/')).replace(/\/$/, '');
+    if (relativePath === includeRoot) return true;
+    if (includeRoot !== '.' && !relativePath.startsWith(`${includeRoot}/`)) return false;
+    const below = includeRoot === '.' ? relativePath : relativePath.slice(includeRoot.length + 1);
+    return !below.split('/').slice(0, -1).some(isSkippedSourceDir);
   });
+}
+
+function portableRelative(relativePath) {
+  return normalize(String(relativePath || ''))
+    .replace(/^\.\//, '')
+    .replace(/\\/g, '/');
+}
+
+/** True when the contract would govern a file at this path; the file need not exist. */
+export function isGovernedLocation(relativePath, config) {
+  const rel = portableRelative(relativePath);
+  if (!rel || !isGovernableSourceFile(path.basename(rel))) return false;
+  return isReachedByInclude(rel, config?.include) && !isScanExcludedRelative(rel, config);
 }
 
 /** Path-only governed check — no tree walk. Matches `collectGovernedFiles` membership. */
 export function isGovernedSourcePath(root, relativePath, config) {
-  const rel = normalize(String(relativePath || ''))
-    .replace(/^\.\//, '')
-    .replace(/\\/g, '/');
-  if (!rel || !isGovernableSourceFile(path.basename(rel))) return false;
-  if (!isIncludeMatch(rel, config?.include) || isScanExcludedRelative(rel, config)) return false;
-  return fs.existsSync(path.join(root, ...rel.split('/')));
+  if (!isGovernedLocation(relativePath, config)) return false;
+  return fs.existsSync(path.join(root, ...portableRelative(relativePath).split('/')));
 }
 
 /** Map diff paths to absolute governed files without walking the include tree. */
@@ -152,9 +217,7 @@ export function governedFilesFromRelativePaths(root, relativePaths, config) {
   const out = [];
   const seen = new Set();
   for (const raw of relativePaths ?? []) {
-    const rel = normalize(String(raw || ''))
-      .replace(/^\.\//, '')
-      .replace(/\\/g, '/');
+    const rel = portableRelative(raw);
     if (!rel || seen.has(rel) || !isGovernedSourcePath(root, rel, config)) continue;
     seen.add(rel);
     out.push(path.resolve(root, ...rel.split('/')));
@@ -162,23 +225,48 @@ export function governedFilesFromRelativePaths(root, relativePaths, config) {
   return out;
 }
 
+/** Walk include roots without codegen / config.exclude files (universal scan filter). */
 export function collectGovernedFiles(root, config, options = {}) {
-  options.observeInput?.(path.resolve(root), 'realpath');
-  const state = {
-    root: fs.realpathSync(root),
-    visitedDirectories: new Set(),
-    visitedFiles: new Set(),
-    onDirectory: options.onDirectory,
-    onFile: options.onFile,
-    observeInput: options.observeInput,
-  };
-  const raw = (config.include ?? []).flatMap((entry) =>
-    walk(path.join(root, entry), [], { state })
+  return walkRealPathsFirst(
+    (config.include ?? []).map((entry) => path.join(root, entry)),
+    [],
+    {
+      ...options,
+      root,
+      keeps: (file) => !isScanExcludedRelative(normalize(path.relative(root, file)), config),
+    }
   );
-  return raw.filter((abs) => {
-    const rel = normalize(path.relative(root, abs));
-    return !isScanExcludedRelative(rel, config);
-  });
+}
+
+/**
+ * True when the include walk can meet a link: an include entry below one, or a link to a folder or
+ * to a source file. It lists folders only, so a tree without links costs much less than a walk.
+ */
+export function governedTreeHasLinks(root, config) {
+  const realRoot = fs.realpathSync(root);
+  const pending = [];
+  for (const entry of config.include ?? []) {
+    const absolute = path.join(realRoot, entry);
+    const stat = fs.statSync(absolute, { throwIfNoEntry: false });
+    if (stat && fs.realpathSync(absolute) !== path.resolve(absolute)) return true;
+    if (stat?.isDirectory()) pending.push(absolute);
+  }
+  while (pending.length > 0) {
+    const directory = pending.pop();
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (isSkippedSourceDir(entry.name)) continue;
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) pending.push(full);
+      else if (
+        entry.isSymbolicLink() &&
+        (isGovernableSourceFile(entry.name) ||
+          fs.statSync(full, { throwIfNoEntry: false })?.isDirectory())
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function normalize(value) {

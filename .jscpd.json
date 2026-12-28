@@ -66,7 +66,9 @@
     "**/bin/lib/schema-validation.mjs",
     "**/bin/lib/sensor-promotion.mjs",
     "**/bin/lib/source-policy.mjs",
+    "**/bin/lib/source-text.mjs",
     "**/bin/lib/status-manifest.mjs",
-    "**/bin/lib/team-parliament.mjs"
+    "**/bin/lib/team-parliament.mjs",
+    "**/bin/lib/test-titles.mjs"
   ]
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { canPromoteInvariant, type InvariantCoverageEvidence } from '../../src/domain/invariantCoverage';
 import { runFuzz } from '../helpers/fuzz';
 
@@ -26,8 +26,8 @@ describe('invariant coverage promote honesty properties', () => {
    * DF04 — promotion gate never invents green: ok only when coverage is present,
    * non-partial, covered, and carries at least one evidence kind. Partial / uncovered / missing always refuse.
    */
-  it('refuses promotion unless coverage is complete and covered', () => {
-    runFuzz(
+  it('refuses promotion unless coverage is complete and covered', async () => {
+    await runFuzz(
       'invariant-promote-honesty',
       fc.property(
         idToken,
@@ -75,8 +75,8 @@ describe('invariant coverage promote honesty properties', () => {
     );
   });
 
-  it('never returns ok when partial is true, regardless of covered flag', () => {
-    runFuzz(
+  it('never returns ok when partial is true, regardless of covered flag', async () => {
+    await runFuzz(
       'invariant-promote-partial-never-ok',
       fc.property(idToken, fc.boolean(), fc.array(evidenceKind, { maxLength: 2 }), (id, covered, kinds) => {
         const gate = canPromoteInvariant(

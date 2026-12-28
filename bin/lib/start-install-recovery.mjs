@@ -17,8 +17,13 @@ import {
 const AGE_MARK = /ERR_PNPM_NO_MATURE_MATCHING_VERSION|minimumReleaseAge/i;
 const PEER_DEPS_MARK =
   /ERESOLVE|Could not resolve dependency|peer (?:dependency|dep)[^.]{0,40}(?:conflict|incompatible)|While resolving/i;
-/** Exit 127 / spawn ENOENT / shell "not found" — the declared PM is not on PATH (#411). */
-const PM_MISSING_MARK = /command not found|not recognized as an internal or external command|no such file or directory/i;
+/**
+ * The shell lines that name a package manager that is not on PATH (#411). The name is needed:
+ * Yarn 2+ says "Command not found" for a flag it does not know, and npm says "no such file or
+ * directory" for a missing package.json.
+ */
+const PM_MISSING_MARK =
+  /(?:^|[\s'"/])(?:npm|pnpm|yarn|bun|corepack)['"]?(?::\s*(?:(?:command )?not found|no such file or directory)| is not recognized as an internal or external command)|command not found: (?:npm|pnpm|yarn|bun|corepack)\b/im;
 const AGE_EXCLUDE_LINE =
   'To add it locally later: put arkgate on minimumReleaseAgeExclude in pnpm config or pnpm-workspace.yaml (a CLI flag is not enough), or wait until the release is old enough.';
 const BIN_NOTE =
@@ -255,12 +260,22 @@ export function formatStartPackageInstallFailure(input) {
   return startInstallRecovery(input).lines.join('\n');
 }
 
+/** One POSIX shell word for a command the user pastes. A simple path or list stays bare. */
+export function shellQuote(value) {
+  const text = String(value);
+  return /^[A-Za-z0-9_./:@=,-]+$/.test(text) ? text : `'${text.replace(/'/g, `'"'"'`)}'`;
+}
+
+/** Node kills the child at this limit. A killed package manager leaves a partial install. */
+export const PACKAGE_MANAGER_MAX_BUFFER = 64 * 1024 * 1024;
+
 /** Pipe the package manager so recovery can hide maturity internals and see spawn ENOENT. */
 export function runStartPackageInstall(command, commandArgs, cwd) {
   const result = spawnSync(command, commandArgs, {
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf8',
+    maxBuffer: PACKAGE_MANAGER_MAX_BUFFER,
   });
   return {
     status: result.status ?? 1,
@@ -314,10 +329,11 @@ export function pinArkgateForSetup(root, args, cliVersion) {
   // #415: a bun workspace dies under npm install (EUNSUPPORTEDPROTOCOL `catalog:`) and
   // npm drive is the one thing bun repos cannot accept. Refuse honestly, name the manual
   // command, and let the bun-aware CI branch (ci-and-commands) emit a real gate.
-  if (detectBunPackageManager(root)) {
-    console.log('  Bun detected — arkgate start does not drive bun installs yet.');
+  // The planning copy of `ark start` runs no package manager, so it can write the pin.
+  if (detectBunPackageManager(root) && !args.skipPackageManager) {
+    console.log('  Bun detected — ark init does not drive bun installs yet.');
     console.log(`  Add it by hand: bun add -d arkgate@${cliVersion()}`);
-    console.log('  Then re-run ark start --apply to write the host gates against the local install.');
+    console.log('  Then run ark start --apply to write the host gates against the local install.');
     return;
   }
   if (!fs.existsSync(path.join(root, 'package.json'))) {

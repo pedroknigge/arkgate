@@ -9,7 +9,7 @@ closed `/ark-*` catalog shipped as flat templates for Ark install.
 **Closed catalog** (`ARK_SKILL_NAMES`) — first-class doors only. Add a name
 only with a live ROADMAP item.
 
-Package version when last generated context: **arkgate@4.9.7**
+Package version when last generated context: **arkgate@4.10.2**
 Schema: agent-skills package contract `1.0`
 
 ## Skills (closed catalog)
@@ -26,11 +26,11 @@ Schema: agent-skills package contract `1.0`
 
 ## Install — Ark (host write path + skill catalogs)
 
-Preferred when you also want hooks/MCP/CI wiring:
+Skills only, or the full host install with hooks and CI (add `--with-mcp` for the optional MCP server):
 
 ```bash
 npx ark-check --install-agent-gates --skills-only --force
-# or full host install (hooks + MCP + skills):
+# or full host install (hooks + CI + skills):
 npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode
 ```
 

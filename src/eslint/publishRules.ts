@@ -6,16 +6,14 @@
  * or an intent-creator reference (`OrderPlaced`, `Events.OrderPlaced`) as first argument;
  * `source` counts in the first argument's `metadata`, or in the second or third argument.
  */
-import path from 'node:path';
 import { classifyPublishFacts, looksLikeArkIntent } from '../domain/sourcePolicy';
 import { propertyName, staticStringValue } from './astHelpers';
-import { configForRule, findConfigPath, sourceIsInAnalysisScope } from './contractLoad';
+import { lintTarget } from './contractLoad';
 import {
   lintedFilename,
   reportAdapterDiagnostic,
   type ArkRule,
   type AstNode,
-  type RuleContext,
   type RuleListener,
 } from './ruleSupport';
 
@@ -69,19 +67,6 @@ function publishHasSource(args: AstNode[]): boolean {
   );
 }
 
-/** Project-relative path when an Ark contract applies to this file and it is in scope. */
-function scopedFile(context: RuleContext): string | null {
-  const filename = lintedFilename(context);
-  const configPath = findConfigPath(filename);
-  const config = configForRule(configPath);
-  if (!config || !configPath || !filename) return null;
-  const relFile = path
-    .relative(path.dirname(configPath), path.resolve(filename))
-    .split(path.sep)
-    .join('/');
-  return sourceIsInAnalysisScope(config, relFile) ? relFile : null;
-}
-
 export const noRawEventPublish: ArkRule = {
   meta: {
     type: 'problem',
@@ -131,7 +116,7 @@ export const requirePublishSource: ArkRule = {
     schema: [],
   },
   create(context) {
-    const relFile = scopedFile(context);
+    const relFile = lintTarget(context).file?.relFile;
     if (!relFile) return {} as RuleListener;
     return {
       CallExpression(node) {

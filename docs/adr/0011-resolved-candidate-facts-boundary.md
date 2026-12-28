@@ -56,6 +56,10 @@ the sole verdict authority. A completed resolver attempt that explicitly yields 
 fact, not automatically an incomplete analyzer; inability to attempt or prove mandatory evidence
 is `partial`/`unavailable` and cannot produce a green result.
 
+Amended 2026-12-27: an atomic preflight compares two trees, so for `partial` facts it blocks only
+on a reason that the change adds, or on a written file that does not parse. A reason that the base
+tree already has stays in `candidateCompletenessReasons`. `unavailable` facts always block.
+
 ### D2 — Tooling owns the only resolver used by shipped adapters
 
 One `resolveCandidateFacts` implementation in Tooling owns TypeScript loading, nearest-tsconfig and

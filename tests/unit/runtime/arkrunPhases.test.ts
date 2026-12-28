@@ -17,6 +17,7 @@ import {
   UnregisteredIntentError,
   createArkKernel,
   createArkTestHarness,
+  createAuditTrail,
   createLenientArkKernel,
   createLenientArkKernelFromConfig,
   createStrictArkKernel,
@@ -24,6 +25,8 @@ import {
   wireOrderPlane,
   type ArkKernel,
   type ArkRunBrokerAdapter,
+  type ArkRunPublisher,
+  type CreateArkKernelOptions,
   type DomainEvent,
   type TraceRecord,
   type WorkflowSnapshot,
@@ -937,6 +940,24 @@ describe('Phase 4.1 — wireOrderPlane (ArkOrder <-> ArkRun bridge)', () => {
     expect(JSON.stringify(snapshot)).not.toMatch(/nestedSecret|hidden/);
   });
 
+  it('raises the intent that onEscalate returns, one time', async () => {
+    const ark = track(createStrictArkKernel({ strictEventContracts: false }));
+    const Escalated = ark.registry.define<'Domain.Order.HumanEscalated', { kind: string }>(
+      'Domain.Order.HumanEscalated'
+    );
+    ark.registry.define('Application.OrderBridge', { produces: ['Domain.Order.HumanEscalated'] });
+    const raised: string[] = [];
+    ark.eventBus.subscribe(Escalated, (event) => void raised.push(event.payload.kind));
+    const plane = makeOrderPlane();
+    plane.release({ tier: 'free' }, { maxSeats: 5 });
+    const bridge = wireOrderPlane(ark, plane, {
+      source: 'Application.OrderBridge',
+      onEscalate: (result) => ({ intent: Escalated, payload: { kind: result.event.kind } }),
+    });
+    expect(await bridge.ingest({ kind: 'FeatureEnabled' })).toMatchObject({ raised: true });
+    expect(raised).toEqual(['FeatureEnabled']);
+  });
+
   it('bounds decisionTape with maxDecisionTapeSize eviction and defends against mutation', async () => {
     const ark = track(createStrictArkKernel({ strictEventContracts: false }));
     ark.registry.define('Application.OrderBridge');
@@ -1067,6 +1088,189 @@ describe('Phase 4.1 — wireOrderPlane (ArkOrder <-> ArkRun bridge)', () => {
       source: 'Application.OrderBridge',
     });
     await expect(emptyBridge.restore({ tier: 'free' })).rejects.toBeInstanceOf(ArkOrderError);
+  });
+
+  it('puts a restore on the decision tape before decisions taken under the restored pattern', async () => {
+    const ark = track(createStrictArkKernel({ strictEventContracts: false }));
+    ark.registry.define('Application.OrderBridge');
+    const plane = makeOrderPlane();
+    const v1 = plane.release({ tier: 'free' }, { maxSeats: 5 });
+    plane.apply(plane.proposeRelease({ tier: 'pro' }));
+    const bridge = wireOrderPlane(ark, plane, { source: 'Application.OrderBridge' });
+
+    await Promise.all([
+      bridge.restore(v1.xi),
+      bridge.ingest({ kind: 'SeatAdded', payload: { seats: 1 } }),
+    ]);
+    expect(bridge.getDecisionTape().map((entry) => entry.event.kind)).toEqual([
+      'order.restore',
+      'SeatAdded',
+    ]);
+  });
+
+  it('keeps the restore on the decision tape when the audit store rejects', async () => {
+    const auditTrail = createAuditTrail({
+      store: {
+        append: () => Promise.reject(new Error('audit store down')),
+        query: () => [],
+        clear: () => {},
+      },
+    });
+    const ark = track(createStrictArkKernel({ strictEventContracts: false, auditTrail }));
+    ark.registry.define('Application.OrderBridge');
+    const plane = makeOrderPlane();
+    const v1 = plane.release({ tier: 'free' });
+    plane.apply(plane.proposeRelease({ tier: 'pro' }));
+    const bridge = wireOrderPlane(ark, plane, { source: 'Application.OrderBridge' });
+
+    await expect(bridge.restore(v1.xi)).rejects.toThrow('audit store down');
+    // The valve already moved, so the tape must say so.
+    expect(plane.current()?.version).toBe(3);
+    expect(bridge.getDecisionTape().map((entry) => entry.event.kind)).toEqual(['order.restore']);
+  });
+});
+
+describe('wireOrderPlane — dispatches that a callback starts and does not await', () => {
+  const later = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+
+  function setup(broker: ArkRunBrokerAdapter, options: Partial<CreateArkKernelOptions> = {}) {
+    const ark = track(createStrictArkKernel({ strictEventContracts: false, broker, ...options }));
+    const Applied = ark.registry.define<'Domain.Order.Applied', object>('Domain.Order.Applied');
+    ark.registry.define('Application.OrderBridge', { produces: ['Domain.Order.Applied'] });
+    const plane = createOrderPlane({
+      projector: () => ({ allowedKinds: ['SeatAdded'], invalidated: [] }),
+    });
+    plane.release({ tier: 'free' });
+    return { ark, plane, Applied };
+  }
+
+  async function withoutUnhandled<T>(body: () => Promise<T>): Promise<T> {
+    const unhandled: unknown[] = [];
+    const listener = (error: unknown) => void unhandled.push(error);
+    process.on('unhandledRejection', listener);
+    try {
+      const value = await body();
+      await later();
+      await later();
+      expect(unhandled).toEqual([]);
+      return value;
+    } finally {
+      process.off('unhandledRejection', listener);
+    }
+  }
+
+  it('ingest() waits for an unawaited send and reports its result', async () => {
+    const { ark, plane, Applied } = setup({ send: later });
+    const bridge = wireOrderPlane(ark, plane, {
+      source: 'Application.OrderBridge',
+      onAbsorb: (_result, send) => {
+        void send(Applied, {}, { transport: 'broker' });
+      },
+    });
+    const outcome = await bridge.ingest({ kind: 'SeatAdded' });
+    expect(outcome.sendResult).toMatchObject({ deliveredVia: 'broker' });
+  });
+
+  it('ingest() rejects when an unawaited send fails, with no unhandled rejection', async () => {
+    const { ark, plane, Applied } = setup({
+      send: () => later().then(() => Promise.reject(new Error('broker down'))),
+    });
+    for (const wait of [async () => undefined, () => later().then(later)]) {
+      const bridge = wireOrderPlane(ark, plane, {
+        source: 'Application.OrderBridge',
+        onAbsorb: async (_result, send) => {
+          void send(Applied, {}, { transport: 'broker' });
+          await wait();
+        },
+      });
+      await withoutUnhandled(() =>
+        expect(bridge.ingest({ kind: 'SeatAdded' })).rejects.toThrow('broker down')
+      );
+    }
+  });
+
+  it('ingest() rejects when an unawaited raise fails, and reports a raise that succeeds', async () => {
+    const { ark, plane, Applied } = setup({ send: later }, { rethrowHandlerErrors: true });
+    let fail = false;
+    ark.eventBus.subscribe(Applied, async () => {
+      await later();
+      if (fail) throw new Error('handler failed');
+    });
+    const bridge = wireOrderPlane(ark, plane, {
+      source: 'Application.OrderBridge',
+      onEscalate: (_result, raise) => {
+        void raise(Applied, {});
+      },
+    });
+    expect((await bridge.ingest({ kind: 'Other' })).raised).toBe(true);
+    fail = true;
+    await withoutUnhandled(() =>
+      expect(bridge.ingest({ kind: 'Other' })).rejects.toThrow('handler failed')
+    );
+  });
+
+  it('a failure that the callback handles does not reject ingest()', async () => {
+    const { ark, plane, Applied } = setup({ send: () => Promise.reject(new Error('broker down')) });
+    const handled: string[] = [];
+    const note = (error: Error) => void handled.push(error.message);
+    for (const onAbsorb of [
+      async (_result: unknown, send: ArkRunPublisher['send']) => {
+        await send(Applied, {}, { transport: 'broker' }).then(undefined, note);
+      },
+      (_result: unknown, send: ArkRunPublisher['send']) => {
+        void send(Applied, {}, { transport: 'broker' }).catch(note);
+      },
+      async (_result: unknown, send: ArkRunPublisher['send']) => {
+        const pending = send(Applied, {}, { transport: 'broker' });
+        await later();
+        try {
+          await pending;
+        } catch (error) {
+          note(error as Error);
+        }
+      },
+    ]) {
+      const bridge = wireOrderPlane(ark, plane, { source: 'Application.OrderBridge', onAbsorb });
+      await withoutUnhandled(() => bridge.ingest({ kind: 'SeatAdded' }));
+    }
+    expect(handled).toEqual(['broker down', 'broker down', 'broker down']);
+  });
+
+  it('the error that the callback throws wins over a send that it left behind', async () => {
+    const { ark, plane, Applied } = setup({
+      send: () => later().then(() => Promise.reject(new Error('broker down'))),
+    });
+    const bridge = wireOrderPlane(ark, plane, {
+      source: 'Application.OrderBridge',
+      onAbsorb: (_result, send) => {
+        void send(Applied, {}, { transport: 'broker' });
+        throw new Error('callback bug');
+      },
+    });
+    await withoutUnhandled(() =>
+      expect(bridge.ingest({ kind: 'SeatAdded' })).rejects.toThrow('callback bug')
+    );
+  });
+
+  it('sends nothing when the decision cannot be audited, so a retry is safe', async () => {
+    const auditTrail = createAuditTrail({
+      store: {
+        append: (record) =>
+          record.type === 'order.decision'
+            ? Promise.reject(new Error('audit down'))
+            : Promise.resolve(),
+        query: () => [],
+        clear: () => {},
+      },
+    });
+    let sent = 0;
+    const { ark, plane, Applied } = setup({ send: () => void (sent += 1) }, { auditTrail });
+    const bridge = wireOrderPlane(ark, plane, {
+      source: 'Application.OrderBridge',
+      onAbsorb: (_result, send) => send(Applied, {}, { transport: 'broker' }),
+    });
+    await expect(bridge.ingest({ kind: 'SeatAdded' })).rejects.toThrow('audit down');
+    expect(sent).toBe(0);
   });
 });
 

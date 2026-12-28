@@ -3,6 +3,7 @@
  * Independently invocable. JSON / compass / coach stay in runDoctor.
  */
 import path from 'node:path';
+import { printTurnHooks } from './turn-hooks.mjs';
 import { arkCommand } from '../ark-shared.mjs';
 import { NORTH_STAR_ONE_LINE, operatingModeTitle, formatGovernedCoverageLine } from './product-copy.mjs';
 export { formatGovernedCoverageLine, vacuousContainmentNote } from './product-copy.mjs';
@@ -378,7 +379,7 @@ export function printDoctorDetailsHuman(view) {
     repair: 'repair-capable — hard block + machine-readable autoPatch / ARK_REPAIR_JSON',
     'reject-only': 'reject-only — hard block with prose; no repair payload',
     'mcp-only': 'MCP tools only — prepare-write/autoPatch available; no PreToolUse hook',
-    none: 'no write gate hook and no Ark MCP',
+    none: 'no write gate hook; the CLI check and CI are the gate',
   };
   const wpMark =
     capabilities['hard-write']
@@ -429,6 +430,7 @@ export function printDoctorDetailsHuman(view) {
       line(' ', color.dim(`Fix: ${writePath.gap.fix}`));
     }
   }
+  printTurnHooks(root, writePath, { line, color });
 
   console.log('');
   console.log(color.bold('Gates & skills'));
@@ -527,7 +529,7 @@ export function printDoctorDetailsHuman(view) {
     citedGreen(
       line,
       { ok, warn },
-      'Hosts, MCP argv, core optionality, origin report, baseline policy, and deploy-path lint/types look complete',
+      'Hosts, core optionality, origin report, baseline policy, and deploy-path lint/types look complete',
       ['AGENTS.md', 'ark.config.json']
     );
   } else {

@@ -69,9 +69,9 @@ describe('PH01 pre-hook first, MCP prepare fallback', () => {
     const root = temporaryRoot('ark-ph01-copy-');
     fs.writeFileSync(path.join(root, 'package.json'), '{"name":"t","private":true}\n');
     expect(cursorRule(root)).toMatch(/pre-hook/i);
-    expect(cursorRule(root)).toMatch(/fallback/i);
+    expect(cursorRule(root)).toMatch(/ark-check/);
     expect(compactAgentInstructions(root, 'cursor')).toMatch(/host pre-hook is the write gate/i);
-    expect(compactAgentInstructions(root, 'cursor')).toMatch(/fallback if that hook is missing or fail-open/i);
+    expect(compactAgentInstructions(root, 'cursor')).toMatch(/ark-check/);
     expect(renderHostSupportMatrixMarkdown()).toMatch(/Write-gate order:/);
     expect(writePathModeHint('mcp-only')).toMatch(/Fell back to MCP prepare/i);
   });

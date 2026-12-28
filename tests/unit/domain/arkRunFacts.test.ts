@@ -1,3 +1,4 @@
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import {
   ARKRUN_KERNEL_FACTORY_CALLEES,
@@ -437,6 +438,25 @@ export const billing = {
     ]);
   });
 
+  it.each([
+    "['Domain.Order.Placed'].concat(['Domain.Order.Paid'])",
+    "['Domain.Order.Placed', ...common].filter(Boolean)",
+    "['Domain.Order.Placed'].concat(more).filter(Boolean)",
+  ])('reads the declaration list %s with and without TypeScript', (list) => {
+    const source = `const common: string[] = [];\nexport const order = { sends: ${list} };\n`;
+    for (const options of [{}, { ts }]) {
+      const facts = extractArkRunDeclarationsFromSource('src/app/order.ts', source, options);
+      expect(facts.map((fact) => fact.sends)).toEqual([['Domain.Order.Placed']]);
+    }
+  });
+
+  it('does not read a declaration list from a call without a literal list', () => {
+    const source = "export const order = { sends: names.concat(['Domain.Order.Placed']) };\n";
+    for (const options of [{}, { ts }]) {
+      expect(extractArkRunDeclarationsFromSource('src/app/order.ts', source, options)).toEqual([]);
+    }
+  });
+
   it('matches closed transport-bypass specifiers by exact or package-root subpath', () => {
     expect(isArkRunTransportBypassSpecifier('events')).toBe(true);
     expect(isArkRunTransportBypassSpecifier('node:events')).toBe(true);
@@ -484,5 +504,50 @@ export const billing = {
     expect(facts.arkRunKernelCalls).toHaveLength(1);
     expect(facts.arkRunCompositionRootHits[0]?.hasKernelFactory).toBe(true);
     expect(JSON.stringify(facts)).not.toMatch(/ARKRUN_|ruleId|violations/);
+  });
+});
+
+describe('where the class of a construction comes from', () => {
+  const scope = { isExternalModule: (name: string) => !name.startsWith('.'), isOwnType: () => false };
+  const news = (source: string) =>
+    extractArkRunManagedNewsFromSource('src/a.ts', source, new Set(['Order']), { ts, scope }).map(({ line }) => line);
+
+  it('judges a chain of names once, however many functions repeat it', () => {
+    const chain = Array.from(
+      { length: 80 },
+      (_, i) =>
+        `export function h${i}(req: any) { const app = req.app; const ctx = app.ctx; const db = ctx.db; const m = db.m; return new m.Order(); }`
+    );
+    const started = Date.now();
+    expect(news(chain.join('\n'))).toHaveLength(80);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it.each<[name: string, source: string, found: boolean]>([
+    ['a cast of the global object', 'new (globalThis as any).Order();', false],
+    ['a global object that the file declares', "import * as window from './order';\nnew window.Order();", true],
+    ['a name with a loop', 'let a: any = b; let b: any = a; new a.Order();', true],
+    ['a loop with one project module', "import * as p from './order';\nlet a: any = b; let b: any = a; b = p; var b: any = p; new a.Order();", true],
+    ['a chain that ends in a package', "import * as p from 'pkg';\nconst a = p.x; const b = a.y; new b.Order();", false],
+    ['a name that a later assignment fills', "import * as pkg from 'pkg';\nlet impl: any = pkg; impl = await import('./order'); new impl.Order();", true],
+    ['a default value by assignment', "import * as pkg from 'pkg';\nimport * as p from './order';\nlet Order: any = pkg.Order; Order ??= p.Order; new Order();", true],
+    ['an object pattern in an assignment', "import * as pkg from 'pkg';\nlet Order: any = pkg.Order; ({ Order } = await import('./order')); new Order();", true],
+    ['a renamed name in an assignment', "import * as pkg from 'pkg';\nlet Order: any = pkg.Order; ({ Real: Order } = await import('./order')); new Order();", true],
+    ['a list pattern in an assignment', "import * as pkg from 'pkg';\nimport * as p from './order';\nlet Order: any = pkg.Order; [Order] = p.all; new Order();", true],
+    ['an assignment from a package', "import * as pkg from 'pkg';\nlet Order: any; Order = pkg.Order; new Order();", false],
+    ['a package that the function loads late', "let sdk: any;\nexport async function f() { sdk ??= await import('pkg'); return new sdk.Order(); }", false],
+    ['a name that nothing fills', 'let Order: any; new Order();', true],
+    ['a class direct from a loaded package', "export async function f() { return new (await import('pkg')).Order(); }", false],
+    ['a class direct from a required package', "new (require('pkg').Order)();", false],
+    ['a class direct from a loaded project module', "export async function f() { return new (await import('./order')).Order(); }", true],
+    ['a class that a call gives', "import { make } from 'pkg';\nnew (make().Order)();", true],
+    ['a default in an assignment pattern', "import * as pkg from 'pkg';\nimport * as p from './order';\nlet Order: any = pkg.Order; ({ Order = p.Order } = pkg as any); new Order();", true],
+    ['the rest of an assignment pattern', "import * as pkg from 'pkg';\nimport * as p from './order';\nlet all: any = pkg; ({ ...all } = p); new all.Order();", true],
+    ['a loop that fills the name', "import * as pkg from 'pkg';\nlet Order: any = pkg.Order; for (Order of list) new Order();", true],
+    ['a loop that declares the name', 'for (const Order of list) new Order();', true],
+    ['a property of a class of a package', "import { Order } from 'pkg';\nOrder.defaults = {}; new Order();", false],
+    ['a chain that no import starts', 'const b = unknown.y; new b.Order();', true],
+  ])('%s', (_name, source, found) => {
+    expect(news(source).length > 0).toBe(found);
   });
 });

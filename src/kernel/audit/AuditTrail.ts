@@ -6,6 +6,7 @@ import type {
   AuditTrail,
   CreateAuditTrailOptions,
 } from './types';
+import { BoundedLog } from '../boundedLog';
 import { nextRuntimeId } from '../runtimeIds';
 
 function createAuditId(): string {
@@ -28,29 +29,29 @@ function matchesQuery(record: AuditRecord, query: AuditQuery): boolean {
  * durable log/DB (see `docs/production-hardening.md`).
  */
 export class InMemoryAuditStore implements AuditStore {
-  private readonly records: AuditRecord[] = [];
+  private readonly records: BoundedLog<AuditRecord>;
 
-  constructor(private readonly maxRecords?: number) {}
+  constructor(maxRecords?: number) {
+    this.records = new BoundedLog(maxRecords);
+  }
 
   append(record: AuditRecord): void {
     this.records.push(record);
-    if (this.maxRecords !== undefined && this.records.length > this.maxRecords) {
-      this.records.splice(0, this.records.length - this.maxRecords);
-    }
   }
 
   query(query: AuditQuery = {}): AuditRecord[] {
-    const records = this.records.filter((record) => matchesQuery(record, query));
-    return query.limit === undefined ? [...records] : records.slice(-query.limit);
+    const records = this.records.toArray().filter((record) => matchesQuery(record, query));
+    if (query.limit === undefined) return records;
+    return query.limit > 0 ? records.slice(-query.limit) : [];
   }
 
   clear(): void {
-    this.records.length = 0;
+    this.records.clear();
   }
 }
 
 class AuditTrailImpl implements AuditTrail {
-  constructor(private readonly store: AuditStore) {}
+  constructor(readonly store: AuditStore) {}
 
   async record(input: AuditRecordInput): Promise<AuditRecord> {
     const record: AuditRecord = {
@@ -76,6 +77,11 @@ class AuditTrailImpl implements AuditTrail {
   async clear(): Promise<void> {
     await this.store.clear();
   }
+}
+
+/** The store behind a `createAuditTrail` trail; a consumer-owned trail is its own store. */
+export function auditTrailStore(trail: AuditTrail): AuditStore | AuditTrail {
+  return trail instanceof AuditTrailImpl ? trail.store : trail;
 }
 
 /**

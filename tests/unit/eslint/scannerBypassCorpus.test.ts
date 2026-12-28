@@ -67,4 +67,44 @@ describe('ESLint confirmed forbidden-global bypass corpus', () => {
       'fetch',
     ]);
   });
+
+  const dateNow = (object: Record<string, unknown>) => ({
+    type: 'MemberExpression',
+    object,
+    property: { type: 'Identifier', name: 'now' },
+  });
+  const date = { type: 'Identifier', name: 'Date' };
+  const names = (reports: Array<Record<string, unknown>>) =>
+    reports.map((report) => (report.data as { name: string }).name);
+
+  it.each([
+    'ChainExpression',
+    'TSNonNullExpression',
+    'TSAsExpression',
+    'TSTypeAssertion',
+    'TSSatisfiesExpression',
+  ])('sees the global through %s', (type) => {
+    const { listener, reports } = listenerWithScope({ set: new Map(), upper: null });
+    listener.MemberExpression(dateNow({ type, expression: date }));
+    expect(names(reports)).toEqual(['Date.now']);
+  });
+
+  it.each<[string, unknown, boolean]>([
+    ['declare const', { type: 'Variable', node: { type: 'VariableDeclarator', parent: { type: 'VariableDeclaration', declare: true } } }, true],
+    ['declare function', { type: 'FunctionName', node: { type: 'TSDeclareFunction', declare: true } }, true],
+    ['declare class', { type: 'ClassName', node: { type: 'ClassDeclaration', declare: true } }, true],
+    ['interface', { type: 'Type', node: { type: 'TSInterfaceDeclaration' } }, true],
+    ['import type', { type: 'ImportBinding', node: { type: 'ImportSpecifier', parent: { type: 'ImportDeclaration', importKind: 'type' } } }, true],
+    ['inline type import', { type: 'ImportBinding', node: { type: 'ImportSpecifier', importKind: 'type' } }, true],
+    ['const', { type: 'Variable', node: { type: 'VariableDeclarator', parent: { type: 'VariableDeclaration', declare: false } } }, false],
+    ['parameter', { type: 'Parameter', node: { type: 'ArrowFunctionExpression' } }, false],
+    ['import', { type: 'ImportBinding', node: { type: 'ImportSpecifier', importKind: 'value', parent: { type: 'ImportDeclaration', importKind: 'value' } } }, false],
+  ])('%s named Date: reports only when the name still reads the global', (_label, def, reported) => {
+    const { listener, reports } = listenerWithScope({
+      set: new Map([['Date', { defs: [def] }]]),
+      upper: null,
+    });
+    listener.MemberExpression(dateNow({ ...date }));
+    expect(names(reports)).toEqual(reported ? ['Date.now'] : []);
+  });
 });

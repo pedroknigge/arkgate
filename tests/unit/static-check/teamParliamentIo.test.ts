@@ -1,7 +1,7 @@
 /**
  * Team parliament I/O helpers — cover the Tooling surface that domain tests do not hit.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,7 +47,13 @@ function mkRepo() {
   return root;
 }
 
+// The CI job that runs these tests names its own base; the temporary repositories do not have it.
+beforeEach(() => {
+  for (const name of ['CI', 'GITHUB_ACTIONS', 'GITHUB_BASE_REF', 'ARK_POLICY_BASE_REF']) vi.stubEnv(name, '');
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of temps.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -193,6 +199,9 @@ describe('team parliament I/O', () => {
     expect(judged.teamParliament).toMatchObject({ reasonId: 'steward-only-loosen' });
 
     const root = mkRepo();
+    fs.writeFileSync(path.join(root, 'ark.config.json'), '{}\n');
+    git(root, ['add', '.']);
+    git(root, ['commit', '-m', 'contract']);
     fs.mkdirSync(path.join(root, 'src'), { recursive: true });
     fs.writeFileSync(path.join(root, 'src/app.ts'), 'export const app = 1;\n');
     const dirty = runTeamPreflight({
@@ -215,6 +224,91 @@ describe('team parliament I/O', () => {
     });
     expect(mixed.halt?.exitCode).toBe(1);
     expect(mixed.teamParliament).toMatchObject({ reasonId: 'mixed-law-and-product' });
+  });
+
+  it('allows a mixed first adoption, but not when the base has a contract at or above the root', () => {
+    const mixed = (withLaw: string | null) => {
+      const top = mkRepo();
+      const root = path.join(top, 'packages/a');
+      fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+      if (withLaw) {
+        fs.mkdirSync(path.dirname(path.join(top, withLaw)), { recursive: true });
+        fs.writeFileSync(path.join(top, withLaw), '{}\n');
+        git(top, ['add', '.']);
+        git(top, ['commit', '-m', 'contract']);
+      }
+      fs.writeFileSync(path.join(root, 'ark.config.json'), '{"include":["src"]}\n');
+      fs.writeFileSync(path.join(root, 'src/app.ts'), 'export const app = 1;\n');
+      return runTeamPreflight({
+        root,
+        args: { updateBaseline: true, contractSession: true, config: 'ark.config.json' },
+        config: {},
+        policyDelta: null,
+        teamBase: 'main',
+      }).halt?.teamParliament.reasonId;
+    };
+    expect(mixed(null)).toBeUndefined();
+    expect(mixed('packages/b/ark.config.json')).toBeUndefined();
+    for (const law of ['ark.config.json', 'packages/ark.config.json', 'packages/a/ark.config.json', 'packages/a/arkrules/X.json']) {
+      expect([law, mixed(law)]).toEqual([law, 'mixed-law-and-product']);
+    }
+  });
+
+  it('the first adoption can bring its baseline; a later change cannot grow it', () => {
+    const root = mkRepo();
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), text);
+    };
+    const commit = (message: string) => {
+      git(root, ['add', '.']);
+      git(root, ['commit', '-m', message]);
+    };
+    const check = (...args: string[]) => {
+      const run = spawnSync(
+        process.execPath,
+        [path.resolve('bin/ark-check.mjs'), '--root', root, '--no-cache', '--json', ...args],
+        { cwd: root, encoding: 'utf8', env: { ...process.env, ARK_POLICY_BASE_REF: '' } }
+      );
+      return { status: run.status, output: run.stdout + run.stderr };
+    };
+    const changed = ['--baseline', '.ark-baseline.json', '--changed', '--base', 'main'];
+    write('src/infrastructure/b.ts', 'export const b = 1;\n');
+    write('src/domain/a.ts', "import { b } from '../infrastructure/b';\nexport const a = b;\n");
+    commit('product');
+
+    git(root, ['checkout', '-b', 'adopt']);
+    write(
+      'ark.config.json',
+      JSON.stringify({
+        include: ['src'],
+        layers: [
+          { name: 'DomainModel', patterns: ['src/domain/**'] },
+          { name: 'PersistenceAdapters', patterns: ['src/infrastructure/**'] },
+        ],
+        rules: [{ from: 'DomainModel', to: 'PersistenceAdapters', allowed: false }],
+      })
+    );
+    expect(check('--update-baseline', '--contract-session').status).toBe(0);
+    // The adoption also edits the file that has the frozen violation.
+    fs.appendFileSync(path.join(root, 'src/domain/a.ts'), 'export const other = 1;\n');
+    commit('adopt');
+    const adoption = check(...changed);
+    expect(adoption.status, adoption.output).toBe(0);
+
+    write('src/domain/new.ts', "import { b } from '../infrastructure/b';\nexport const n = b;\n");
+    commit('a violation that is not frozen');
+    expect(check(...changed).output).toContain('src/domain/new.ts');
+    expect(check(...changed).status).toBe(1);
+
+    // With the contract in the base, the same change is baseline growth.
+    git(root, ['branch', '-f', 'main', 'HEAD~1']);
+    expect(check('--update-baseline', '--contract-session').status).toBe(0);
+    git(root, ['add', '.ark-baseline.json']);
+    git(root, ['commit', '-m', 'grow']);
+    const grown = check(...changed);
+    expect(grown.status).toBe(1);
+    expect(JSON.parse(grown.output).teamParliament.baselineGrow).toBe(1);
   });
 
   it('does not treat plain --strict-merge as an explicit policy-base ref', () => {

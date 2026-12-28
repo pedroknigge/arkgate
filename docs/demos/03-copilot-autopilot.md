@@ -75,8 +75,8 @@ contract, `ark-check --plan` for the work, `/ark-autopilot` for targeted fixes, 
 
 ### 4. It stays clean
 
-The gates installed in step 1 keep checking the architecture from now on. A supported, trusted
-Claude/Grok PreToolUse hook can block covered writes; MCP calls remain advisory, and a required CI
+The gates installed in step 1 keep checking the architecture from now on. A trusted write
+hook (Claude, Codex, Cursor, Grok, Antigravity) can block covered writes, and a required CI
 status is the final cross-host merge boundary. Verify:
 
 ```bash

@@ -12,18 +12,25 @@ Installs:
   Codex hard complete local `apply_patch`; OpenCode advisory)
   — PreToolUse / Cursor `preToolUse` uses **`--hook-repair`** (W4): on deny, stderr may include
   `ARK_REPAIR_JSON` / `ARK_AUTOPATCH_JSON` for hosts that re-inject a patch.
-  Still exit 2 / hard block; never silent write. Drop `--hook-repair` for
+  The write stays blocked; never silent write. Drop `--hook-repair` for
   reject-only prose, or set `ARK_HOOK_REPAIR=0` and omit the flag.
-- MCP server entry (`.mcp.json`, Cursor/Codex/Grok equivalents)
+- Three hooks beside it: contract summary at session start, a check when the agent ends its turn,
+  and a best-effort warning before a shell write. They help; they are not a write boundary
+  ([details](../ai-gates.md#session-start-turn-end-and-shell-writes-every-host)).
 - `/ark-*` skills: five doors **`/ark-adopt`**, **`/ark-place`**, **`/ark-autopilot`**,
-  **`/ark-explore`**, **`/ark-upgrade`** (these are the only shipped names)
+  **`/ark-explore`**, **`/ark-upgrade`**, plus `/ark-coverage`, `/ark-explain`, `/ark-runtime`,
+  and `/ark-order`
 
 | Host | Extra paths |
 |------|-------------|
 | Claude Code | `.claude/settings.json`, `.claude/skills/` |
-| Cursor | `.cursor/mcp.json`, `.cursor/hooks.json`, `.cursor/rules/ark.mdc`, `.agents/skills/` |
-| Codex | `.codex/hooks.json`, `.codex/config.toml`, `.agents/skills/` |
-| **Grok Build** | `.grok/config.toml`, `.grok/hooks/`, `.grok/skills/` |
+| Cursor | `.cursor/hooks.json`, `.cursor/rules/ark.mdc`, `.agents/skills/` |
+| Codex | `.codex/hooks.json`, `.agents/skills/` |
+| **Grok Build** | `.grok/hooks/`, `.grok/skills/` |
+
+The Ark MCP server is optional and advisory, and it is not registered by default. Add `--with-mcp`
+to register it for the selected hosts. Remove the `ark` entry to opt out; upgrades never add it
+back. Details: [Optional MCP server](../ai-gates.md#optional-mcp-server).
 
 See the [canonical host support matrix](../../README.md#host-enforcement-support) for the exact
 local, MCP, CI, and repair guarantees. The table above only lists installed paths.
@@ -44,9 +51,8 @@ npx arkgate-check --require-gates
 ```
 
 `--require-gates` implies strict config validation. It verifies content, not filenames alone:
-`AGENTS.md` must contain the Ark contract and strict check, MCP registration must launch one Ark
-server with an explicit project root, compact Codex must contain valid project config plus
-SessionStart/PreToolUse Ark hooks, and CI must execute a fail-closed Ark command. Included but
+`AGENTS.md` must contain the Ark contract and strict check, an MCP registration (when there is one) must launch one Ark
+server with an explicit project root, compact Codex must contain SessionStart/PreToolUse Ark hooks, and CI must execute a fail-closed Ark command. Included but
 unclassified source files therefore remain red.
 
 If gates are required and the tree has no short decision note yet (`docs/adr/` or

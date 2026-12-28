@@ -66,7 +66,8 @@ describe('ci-and-commands direct coverage', () => {
       setup: ['corepack enable'],
       install: 'pnpm install --frozen-lockfile',
     });
-    expect(mcpJson(pnpmRoot)).toContain('"command": "pnpm"');
+    expect(arkCheckCommand(pnpmRoot)).toMatch(/^pnpm /);
+    expect(mcpJson(pnpmRoot)).toContain('"command": "node"');
 
     const yarnRoot = tempRoot('ark-ci-yarn-');
     write(yarnRoot, 'package.json', '{"name":"yarn-app","packageManager":"yarn@1.22.22","devDependencies":{"arkgate":"^4.8.0"}}\n');
@@ -75,7 +76,8 @@ describe('ci-and-commands direct coverage', () => {
       setup: ['corepack enable'],
       install: 'yarn install --frozen-lockfile',
     });
-    expect(mcpJson(yarnRoot)).toContain('"command": "yarn"');
+    expect(arkCheckCommand(yarnRoot)).toMatch(/^yarn /);
+    expect(mcpJson(yarnRoot)).toContain('"command": "node"');
   });
 
   it('adds the architecture script without changing the surrounding JSON style', () => {
@@ -155,7 +157,8 @@ describe('ci-and-commands direct coverage', () => {
     expect(mcpJson(root)).toContain('"--config"');
     expect(codexTomlSnippet(root)).toContain('[mcp_servers.ark]');
     expect(instructionRule(root)).toContain('ark_identity');
-    expect(cursorRule(root)).toContain('validate_code');
+    expect(cursorRule(root)).toContain('After edits, run');
+    expect(cursorRule(root)).toContain('Only if the optional Ark MCP server is registered');
 
     const invalid = tempRoot('ark-ci-invalid-config-');
     write(invalid, 'package.json', '{"name":"invalid"}\n');
@@ -204,7 +207,7 @@ describe('ci-and-commands direct coverage', () => {
     const pnpm = githubWorkflow(
       { cache: 'pnpm', setup, install: 'pnpm install', run: 'pnpm exec ark-check' },
       { kind: 'file', value: '.nvmrc' },
-      { hasTypecheckScript: true, hasLintScript: true }
+      { typecheckScript: 'typecheck', lintScript: 'lint' }
     );
     expect(pnpm).toContain('node-version-file: .nvmrc');
     expect(pnpm).toContain('pnpm run typecheck');
@@ -213,7 +216,7 @@ describe('ci-and-commands direct coverage', () => {
     const yarn = githubWorkflow(
       { cache: 'yarn', setup, install: 'yarn install', run: 'yarn ark-check' },
       { kind: 'version', value: '22' },
-      { hasLintScript: true }
+      { lintScript: 'lint' }
     );
     expect(yarn).toContain("node-version: '22'");
     expect(yarn).toContain('yarn lint');
@@ -221,7 +224,7 @@ describe('ci-and-commands direct coverage', () => {
     const bun = githubWorkflow(
       { cache: 'npm', setup: [], install: 'bun install', run: 'bun run ark-check' },
       { kind: 'default', value: '24' },
-      { hasTypecheckScript: true }
+      { typecheckScript: 'typecheck' }
     );
     expect(bun).toContain('bun run typecheck');
     expect(bun).toContain('missing from lock file');

@@ -280,7 +280,7 @@ export function renderWritePathAdoptionBlock(writePath) {
     ? `<li><b>${esc(label)}</b> — supported ${esc(value(entry.supported))}; analyzed ${esc(value(entry.analyzed))}; configured ${esc(value(entry.configured))}; installed ${esc(value(entry.installed))}; runtime observed ${esc(value(entry.runtimeObserved))}; operation ${esc(entry.operation ?? 'none')}; operation covered ${esc(value(entry.operationCoverage))}; active ${esc(value(entry.active))}; bypassable ${esc(value(entry.bypassable))}; required ${esc(value(entry.required))}; hard ${esc(value(entry.hard))}</li>`
     : '';
   const stateHtml = state
-    ? `<ul class="senior-list" style="margin:.45rem 0 0">${boundary('Local write', state.localWrite)}${boundary('Advisory MCP', state.advisoryMcp)}${boundary('CI merge', state.ciMerge)}</ul>`
+    ? `<ul class="senior-list" style="margin:.45rem 0 0">${boundary('Local write', state.localWrite)}${state.advisoryMcp?.configured === true ? boundary('Advisory MCP', state.advisoryMcp) : ''}${boundary('CI merge', state.ciMerge)}</ul>`
     : '';
   // invLine / gapNote already include escaped user content; only plain strings go through esc().
   return `<div class="write-path-block" title="${esc(writePathModeHint(mode))}">
