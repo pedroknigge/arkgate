@@ -291,7 +291,8 @@ After **4.10.3**. The published library stays on Node.js; Bun is optional and fo
 |---:|---|---|---:|---|---|
 | 346 | `BH01` | `todo` | M | RL9103 | Optional Bun-compiled write hook in a package per platform. Node.js is the fallback, and CI proves the same verdict from both |
 | 347 | `BT01` | `todo` | M | RL9103 | Evaluate Bun 1.5 as the toolchain of this repository (check, test, lint, install, build). Keep a tool when Bun does not give the same result |
-| 348 | `RS01` | `todo` | M | RL9103 | Resolution gaps that 4.10.2 also has: an ESM-only package under `nodenext`, a package that imports itself without a link in `node_modules`, `export { Class }` after its declaration, a tsconfig that a branch renames, a deny text that agrees with its repair data, and `--changed` in an offline partial clone when a branch renames and edits a file |
+| 348 | `RS01` | `todo` | M | RL9103 | Resolution gaps that 4.10.2 also has: an ESM-only package under `nodenext`, a package that imports itself without a link in `node_modules`, `export { Class }` after its declaration, a tsconfig that a branch renames, a deny text that agrees with its repair data, `--changed` in an offline partial clone when a branch renames and edits a file, and a JavaScript file that imports a type of a `.ts` source |
+| 349 | `CS39` | `todo` | S | RL9103 | Close code scanning alert 39 (`js/shell-command-injection-from-environment`, medium) in `tests/unit/mcp/hookStart.test.ts`: the test starts the installed hook command without a shell string that contains a path of the machine. Test code only, not in the package |
 
 ### Patch 4.10.3 — optional MCP, turn-end check, speed (#398, #399, #450, #451)
 
@@ -1051,7 +1052,7 @@ Plan: [docs/plans/alive-in-six-months/README.md](docs/plans/alive-in-six-months/
 | 183 | `AL05` | `parked` | S | required-status possible + 3 partners | Field enrollment. Does **not** close Z09 |
 | 184 | `AL06` | `done` | S | AL04 | Compact first-screen vs Details independently invocable; first-screen honesty stays |
 
-Engineering doing: none — **4.10.3** published. `LM01` / `RL9103` done; `BH01` / `BT01` are next (4.10.4). Parked rows unchanged below.
+Engineering doing: none — **4.10.3** published. `LM01` / `RL9103` done; `BH01` / `BT01` / `RS01` / `CS39` are next (4.10.4). Parked rows unchanged below.
 Parked: `AL05` field enrollment, `DU06` duplication acks, `Z09` / residual `RB-11` retained
 adoption, and `K01` durability. Shipped phase detail and release history:
 [CHANGELOG.md](CHANGELOG.md) and git history.
