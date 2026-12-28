@@ -7,7 +7,7 @@ in the immutable pre-2.0 archive linked below.
 
 Patch release — the MCP server is opt-in, hooks and `ark-check` use much less CPU and memory, `ark upgrade` finishes in one command, and shell writes get a check at the end of the turn (#398, #399, #450, #451). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
 
-**Status: prepared.**
+**Status: released.** `npm view arkgate@4.10.3 version`.
 
 Read this before you upgrade:
 
