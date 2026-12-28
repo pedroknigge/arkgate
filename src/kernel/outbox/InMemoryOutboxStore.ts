@@ -40,6 +40,7 @@ export interface InMemoryEventBufferOptions {
 export class InMemoryEventBuffer implements EventBufferStore {
   private readonly records = new Map<string, EventBufferRecord>();
   private readonly maxRecords: number;
+  private pendingCount = 0;
   /**
    * Ids evicted while `pending`, oldest first. A later settle removes the id (the
    * record was in flight, not lost). Bounded to {@link EVICTED_PENDING_TRACK_LIMIT}
@@ -80,19 +81,27 @@ export class InMemoryEventBuffer implements EventBufferStore {
 
   private evictOverflow(): void {
     while (this.records.size > this.maxRecords) {
-      let victim: string | undefined;
-      for (const [id, record] of this.records) {
-        if (record.status !== 'pending') {
-          victim = id;
-          break;
-        }
-      }
-      if (victim === undefined) {
-        victim = this.records.keys().next().value as string;
+      const victim = this.oldestSettled() ?? (this.records.keys().next().value as string);
+      if (this.records.get(victim)?.status === 'pending') {
+        this.pendingCount -= 1;
         this.trackEvictedPending(victim);
       }
       this.records.delete(victim);
     }
+  }
+
+  private oldestSettled(): string | undefined {
+    if (this.pendingCount === this.records.size) return undefined;
+    for (const [id, record] of this.records) {
+      if (record.status !== 'pending') return id;
+    }
+    return undefined;
+  }
+
+  private settle(record: EventBufferRecord, status: 'dispatched' | 'failed'): void {
+    if (record.status === 'pending') this.pendingCount -= 1;
+    record.status = status;
+    record.updatedAt = new Date().toISOString();
   }
 
   async enqueue(event: DomainEvent): Promise<EventBufferRecord> {
@@ -106,6 +115,7 @@ export class InMemoryEventBuffer implements EventBufferStore {
       updatedAt: now,
     };
     this.records.set(record.id, record);
+    this.pendingCount += 1;
     const result = cloneRecord(record);
     this.evictOverflow();
     return result;
@@ -117,8 +127,7 @@ export class InMemoryEventBuffer implements EventBufferStore {
       this.settleEvicted(id);
       return;
     }
-    record.status = 'dispatched';
-    record.updatedAt = new Date().toISOString();
+    this.settle(record, 'dispatched');
   }
 
   async markFailed(id: string, error: unknown): Promise<void> {
@@ -129,10 +138,9 @@ export class InMemoryEventBuffer implements EventBufferStore {
       this.settleEvicted(id);
       return;
     }
-    record.status = 'failed';
+    this.settle(record, 'failed');
     record.attempts += 1;
     record.error = error instanceof Error ? error.message : String(error);
-    record.updatedAt = new Date().toISOString();
   }
 
   async list(status?: EventBufferStatus): Promise<EventBufferRecord[]> {
@@ -143,6 +151,7 @@ export class InMemoryEventBuffer implements EventBufferStore {
 
   async clear(): Promise<void> {
     this.records.clear();
+    this.pendingCount = 0;
     this.evictedPendingIds.clear();
     this.evictedPendingCount = 0;
   }

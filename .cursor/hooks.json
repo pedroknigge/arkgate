@@ -1,12 +1,32 @@
 {
   "version": 1,
   "hooks": {
+    "sessionStart": [
+      {
+        "command": "node bin/ark-mcp.mjs --session-context --format cursor --root . --root-env CURSOR_PROJECT_DIR --config ark.config.json",
+        "timeout": 30
+      }
+    ],
     "preToolUse": [
       {
         "command": "node bin/ark-mcp.mjs --hook --hook-repair --fail-on-new-smells --root . --root-env CURSOR_PROJECT_DIR --config ark.config.json",
         "matcher": "Write|StrReplace",
         "failClosed": true,
         "timeout": 30
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node bin/ark-mcp.mjs --shell-hook --format cursor --root . --root-env CURSOR_PROJECT_DIR --config ark.config.json",
+        "matcher": ">|sed|perl|tee|patch|apply|cp |mv ",
+        "timeout": 30
+      }
+    ],
+    "stop": [
+      {
+        "command": "node bin/ark-mcp.mjs --stop-hook --format cursor --root . --root-env CURSOR_PROJECT_DIR --config ark.config.json",
+        "timeout": 120,
+        "loop_limit": 3
       }
     ]
   }

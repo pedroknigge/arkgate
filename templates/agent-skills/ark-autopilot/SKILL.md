@@ -115,7 +115,7 @@ decision-grade explore pass **and** without opening violating files.
    including that reshape card when the tree is not design-weak. It does not start
    a pattern-bet batch.
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;
@@ -123,8 +123,9 @@ retain `projectIdentity.projectId`, then pass both `expectedRoot` and `expectedP
 `project` on every later MCP call. If identity is missing, mismatched, unverified, or the root is
 uncertain, do not consume MCP analysis: use the workspace-local CLI and report that MCP
 restart/retargeting is required. `ark://manifest` never satisfies this preflight.
-For an atomic write batch, call `ark_prepare_change` and treat the result as authoritative
-only when the `project` envelope is `matched`.
+For an atomic write batch, run `arkgate preflight --changes <change-set.json>`. When the
+optional Ark MCP server is registered, `ark_prepare_change` gives the same check; treat its
+result as authoritative only when the `project` envelope is `matched`.
 
 ## Dual plane — layers + extras (mandatory, except /ark-runtime)
 
@@ -220,7 +221,7 @@ Standalone long report: `/ark-explore`. Adoption fitness only: `/ark-coverage`.
 B does **not** count as “architecture healthy finished.” Report B as `proposed | deferred | applied`.  
 When A is empty and B is non-empty: status is **`goal.met on edges · Shape residual open`** — never “done” without listing B.
 Prefer CLI `patternBets[]` / `designSmells[]` when present; apply **one** B pilot this turn using
-**extraction cards** (`docs/brownfield-adoption.md` §6) — never mechanical-safe, never silent, never multi-pilot.
+**extraction cards** (`node_modules/arkgate/docs/brownfield-adoption.md` §6) — never mechanical-safe, never silent, never multi-pilot.
 If B will take multiple PRs, offer (do not require) persisting a short Shape plan under the
 repo so the next agent session continues the same pilot — still never auto-apply B.
 

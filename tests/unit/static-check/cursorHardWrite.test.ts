@@ -4,10 +4,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  cursorHooks,
-  mergeCursorArkHook,
-} from '../../../bin/lib/hook-templates.mjs';
+import { cursorHooks } from '../../../bin/lib/hook-templates.mjs';
+import { mergeCursorArkHook } from '../../../bin/lib/hook-merge.mjs';
 import { detectWritePathCapabilities } from '../../../bin/lib/write-path-detect.mjs';
 import { getHostSupportProfile } from '../../../bin/lib/host-support-matrix.mjs';
 
@@ -67,7 +65,8 @@ describe('Cursor hard write path (4.5.7)', () => {
     const merged = mergeCursorArkHook(existing, cursorHooks(REPO));
     expect(merged).toBeTruthy();
     const parsed = JSON.parse(merged!);
-    expect(parsed.hooks.beforeShellExecution).toHaveLength(1);
+    expect(parsed.hooks.beforeShellExecution[0]).toEqual({ command: './hooks/audit.sh' });
+    expect(parsed.hooks.beforeShellExecution).toHaveLength(2);
     expect(parsed.hooks.preToolUse.some((e: { matcher?: string }) => e.matcher === 'Shell')).toBe(
       true
     );
@@ -138,7 +137,7 @@ describe('Cursor hard write path (4.5.7)', () => {
     expect(model.support?.capabilities?.['repair-reinjection-guaranteed']).toBe(false);
   });
 
-  it('reject-only gap notes missing MCP when Cursor hooks exist without advisory surface', () => {
+  it('reject-only gap does not ask for MCP when Cursor hooks exist without it', () => {
     const root = tmpRoot();
     fs.mkdirSync(path.join(root, '.cursor'), { recursive: true });
     fs.writeFileSync(path.join(root, '.cursor', 'hooks.json'), cursorHooks(root));
@@ -148,7 +147,8 @@ describe('Cursor hard write path (4.5.7)', () => {
     expect(model.capabilities['advisory-write']).toBe(false);
     expect(model.capabilities['repair-payload']).toBe(false);
     expect(model.gap?.id).toBe('write-path-reject-only');
-    expect(model.gap?.message).toMatch(/Install its MCP surface|enable hook repair/i);
+    expect(model.gap?.message).toMatch(/A deny names the rule/);
+    expect(model.gap?.message).not.toMatch(/MCP/);
   });
 
   it('hook mode denies Cursor Write with contents + permission JSON', () => {

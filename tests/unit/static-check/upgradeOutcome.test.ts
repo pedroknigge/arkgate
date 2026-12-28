@@ -12,11 +12,14 @@ import { behaviorChangeLines, UPGRADE_BEHAVIOR_CHANGES } from '../../../bin/lib/
 import { classifyManagedAsset } from '../../../bin/lib/managed-upgrade.mjs';
 import {
   aggregateFailingRules,
+  architectureVerificationDetail,
+  architectureVerificationOk,
   exitCodeFor,
   formatPostUpgradeHuman,
   runPostUpgradeVerification,
   upgradeOutcome,
 } from '../../../bin/lib/upgrade-outcome.mjs';
+import { pasteArk } from '../../helpers/pasteArk';
 
 const ARK = path.resolve('bin/ark.mjs');
 const ARK_CHECK = path.resolve('bin/ark-check.mjs');
@@ -84,6 +87,58 @@ afterEach(() => {
   for (const root of temps.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
+/** Apply a stale skill to a project that has one forbidden import. */
+function upgradeRedProject(prepare: (root: string) => void = () => {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-outcome-red-'));
+  temps.push(root);
+  write(root, 'package.json', '{"name":"outcome-red","private":true}\n');
+  write(root, 'package-lock.json', '{}\n');
+  write(root, 'tsconfig.json', '{"compilerOptions":{"strict":true}}\n');
+  write(root, 'src/ui/widget.ts', 'export const widget = 1;\n');
+  write(
+    root,
+    'src/domain/order.ts',
+    'import { widget } from "../ui/widget";\nexport const order = widget;\n'
+  );
+  write(
+    root,
+    'ark.config.json',
+    `${JSON.stringify({
+      include: ['src'],
+      layers: [
+        { name: 'DomainModel', patterns: ['src/domain/**'] },
+        { name: 'Ui', patterns: ['src/ui/**'] },
+      ],
+      rules: [{ from: 'DomainModel', to: 'Ui', allowed: false }],
+    })}\n`
+  );
+  const installed = run(ARK_CHECK, ['--root', root, '--install-agent-gates', '--tools', 'claude']);
+  expect(installed.status, installed.stderr || installed.stdout).toBe(0);
+  prepare(root);
+  adopt(root);
+
+  const skillPath = '.agents/skills/ark-upgrade/SKILL.md';
+  const skillFile = path.join(root, skillPath);
+  const original = fs.readFileSync(skillFile, 'utf8');
+  fs.writeFileSync(skillFile, original.replace(/^arkVersion:.*$/m, 'arkVersion: 0.0.0-old'));
+
+  const preview = run(ARK, [
+    'upgrade', '--root', root, '--tools', 'claude', '--no-install', '--json',
+  ]);
+  expect(preview.status, preview.stderr || preview.stdout).toBe(0);
+  const previewReport = JSON.parse(preview.stdout) as {
+    planDigest: string;
+    summary: { wouldWrite: number };
+  };
+  expect(previewReport.summary.wouldWrite).toBeGreaterThan(0);
+
+  const applied = run(ARK, [
+    'upgrade', '--root', root, '--tools', 'claude', '--no-install',
+    '--apply', '--plan-digest', previewReport.planDigest, '--json',
+  ]);
+  return { applied, skillFile };
+}
+
 describe('upgrade outcome value', () => {
   it('maps exit codes and aggregates failing rules from check JSON', () => {
     expect(exitCodeFor(upgradeOutcome({ applied: true, postUpgrade: { verdict: 'green', failing: [], behaviorChanges: [], mode: 'strict-merge', exitCode: 0 } }))).toBe(0);
@@ -105,6 +160,41 @@ describe('upgrade outcome value', () => {
         count: 2,
         sample: 'tests/a.test.ts:4 — missing title',
       },
+    ]);
+  });
+
+  it('a failed hook command is 5, but a red check and a file that waits come first', () => {
+    const codeOf = (input: object) => exitCodeFor(upgradeOutcome({ launcherFailed: true, ...input } as never));
+    const verdict = (value: string) => ({ verdict: value, failing: [], behaviorChanges: [], mode: 'strict-merge', exitCode: 0 });
+    expect(codeOf({ nothingToApply: true })).toBe(5);
+    expect(codeOf({ applied: true, postUpgrade: verdict('green') })).toBe(5);
+    expect(codeOf({ applied: true, postUpgrade: verdict('skipped') })).toBe(5);
+    expect(codeOf({ applied: true, postUpgrade: verdict('red') })).toBe(3);
+    expect(codeOf({ applied: true, postUpgrade: verdict('error') })).toBe(1);
+    expect(codeOf({ applied: true, waiting: true, postUpgrade: verdict('green') })).toBe(2);
+  });
+
+  it('a red check names its rule when no violation is in the JSON', () => {
+    expect(
+      aggregateFailingRules({
+        violations: [],
+        warnings: [
+          { ruleId: 'missing-gates', message: 'no gate', count: 3, samples: ['.mcp.json'], failsStrict: true },
+          { ruleId: 'only-advice', message: 'x', failsStrict: false },
+        ],
+        completeness: 'partial',
+        completenessReasons: [{ code: 'typescript-missing', message: 'install typescript' }],
+        policyDelta: { valid: false, findings: [
+          { classification: 'weakening', path: 'ark.config.json', message: 'rule removed' },
+          { classification: 'strengthening', message: 'x' },
+        ] },
+        designDelta: { valid: false, changes: [{ smellId: 'fan-out', evidence: { file: 'src/a.ts' }, repairHint: 'split it' }] },
+      })
+    ).toEqual([
+      { ruleId: 'missing-gates', count: 3, sample: '.mcp.json — no gate' },
+      { ruleId: 'fan-out', count: 1, sample: 'src/a.ts — split it' },
+      { ruleId: 'policy weakening', count: 1, sample: 'ark.config.json — rule removed' },
+      { ruleId: 'typescript-missing', count: 1, sample: 'install typescript' },
     ]);
   });
 
@@ -162,8 +252,8 @@ describe('upgrade --apply outcomes', () => {
     const root = fixture('absent');
     adopt(root);
     expect(git(root, ['init']).status).toBe(0);
-    write(root, '.gitignore', '.mcp.json\n');
-    fs.rmSync(path.join(root, '.mcp.json'));
+    write(root, '.gitignore', '.claude/settings.json\n');
+    fs.rmSync(path.join(root, '.claude/settings.json'));
 
     const preview = run(ARK, [
       'upgrade', '--root', root, '--tools', 'claude', '--no-install', '--no-strict', '--json',
@@ -177,7 +267,7 @@ describe('upgrade --apply outcomes', () => {
     expect(report.summary.blocked).toBe(0);
     expect(report.assets).toContainEqual(
       expect.objectContaining({
-        path: '.mcp.json',
+        path: '.claude/settings.json',
         state: 'absent-local',
         blocked: false,
         willApply: true,
@@ -193,8 +283,8 @@ describe('upgrade --apply outcomes', () => {
     const body = JSON.parse(applied.stdout) as { applied: boolean; outcome: string };
     expect(body.applied).toBe(true);
     expect(body.outcome).toBe('applied-skipped');
-    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
-    expect(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8').length).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(root, '.claude/settings.json'))).toBe(true);
+    expect(fs.readFileSync(path.join(root, '.claude/settings.json'), 'utf8').length).toBeGreaterThan(0);
   });
 
   it('still requires consent, with reason and nextCommand, when a non-gitignored asset was deleted', () => {
@@ -220,8 +310,11 @@ describe('upgrade --apply outcomes', () => {
     });
     expect(asset?.reason).toMatch(/not gitignored/);
     expect(asset?.reason).toMatch(/consent/);
-    expect(asset?.nextCommand).toMatch(/--accept-conflicts/);
-    expect(asset?.nextCommand).toContain(report.planDigest);
+    // The command is a preview that names the file, so it works when it is pasted.
+    const shown = pasteArk(root, asset?.nextCommand ?? '');
+    expect(shown.status, shown.stderr).toBe(0);
+    expect(shown.stdout).toMatch(/accepted +\.github\/workflows\/ark-check\.yml/);
+    expect(fs.existsSync(deleted)).toBe(false);
 
     const applied = run(ARK, [
       'upgrade', '--root', root, '--tools', 'claude', '--no-install', '--no-strict',
@@ -239,60 +332,24 @@ describe('upgrade --apply outcomes', () => {
     expect(body.outcome).toBe('blocked');
     const blockedAsset = body.assets.find((entry) => entry.path === '.github/workflows/ark-check.yml');
     expect(blockedAsset?.reason).toMatch(/not gitignored/);
-    expect(blockedAsset?.nextCommand).toMatch(/--accept-conflicts/);
+    expect(blockedAsset?.nextCommand).toContain('--accept-path .github/workflows/ark-check.yml');
     expect(applied.stderr).toMatch(/Apply refused/);
     expect(applied.stderr).toContain(blockedAsset?.reason ?? 'missing-reason');
     expect(applied.stderr).toMatch(/Next:/);
     expect(fs.existsSync(deleted)).toBe(false);
   });
 
+  it('is green when the frozen baseline holds the only violation, as the generated CI job is', () => {
+    const { applied } = upgradeRedProject((root) => {
+      const frozen = run(ARK_CHECK, ['--root', root, '--update-baseline', '--contract-session']);
+      expect(frozen.status, frozen.stderr || frozen.stdout).toBe(0);
+    });
+    expect(applied.status, applied.stderr || applied.stdout).toBe(0);
+    expect(JSON.parse(applied.stdout)).toMatchObject({ applied: true, postUpgrade: { verdict: 'green' } });
+  });
+
   it('exits 3 when apply lands and the architecture check is red', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-outcome-red-'));
-    temps.push(root);
-    write(root, 'package.json', '{"name":"outcome-red","private":true}\n');
-    write(root, 'package-lock.json', '{}\n');
-    write(root, 'tsconfig.json', '{"compilerOptions":{"strict":true}}\n');
-    write(root, 'src/ui/widget.ts', 'export const widget = 1;\n');
-    write(
-      root,
-      'src/domain/order.ts',
-      'import { widget } from "../ui/widget";\nexport const order = widget;\n'
-    );
-    write(
-      root,
-      'ark.config.json',
-      `${JSON.stringify({
-        include: ['src'],
-        layers: [
-          { name: 'DomainModel', patterns: ['src/domain/**'] },
-          { name: 'Ui', patterns: ['src/ui/**'] },
-        ],
-        rules: [{ from: 'DomainModel', to: 'Ui', allowed: false }],
-      })}\n`
-    );
-    const installed = run(ARK_CHECK, ['--root', root, '--install-agent-gates', '--tools', 'claude']);
-    expect(installed.status, installed.stderr || installed.stdout).toBe(0);
-    adopt(root);
-
-    const skillPath = '.agents/skills/ark-upgrade/SKILL.md';
-    const skillFile = path.join(root, skillPath);
-    const original = fs.readFileSync(skillFile, 'utf8');
-    fs.writeFileSync(skillFile, original.replace(/^arkVersion:.*$/m, 'arkVersion: 0.0.0-old'));
-
-    const preview = run(ARK, [
-      'upgrade', '--root', root, '--tools', 'claude', '--no-install', '--json',
-    ]);
-    expect(preview.status, preview.stderr || preview.stdout).toBe(0);
-    const previewReport = JSON.parse(preview.stdout) as {
-      planDigest: string;
-      summary: { wouldWrite: number };
-    };
-    expect(previewReport.summary.wouldWrite).toBeGreaterThan(0);
-
-    const applied = run(ARK, [
-      'upgrade', '--root', root, '--tools', 'claude', '--no-install',
-      '--apply', '--plan-digest', previewReport.planDigest, '--json',
-    ]);
+    const { applied, skillFile } = upgradeRedProject();
     expect(applied.status, applied.stderr || applied.stdout).toBe(3);
     const body = JSON.parse(applied.stdout) as {
       applied: boolean;
@@ -324,6 +381,52 @@ describe('upgrade --apply outcomes', () => {
 });
 
 describe('runPostUpgradeVerification', () => {
+  function fakeCheck(body: string) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-outcome-fake-'));
+    temps.push(root);
+    const arkCheck = path.join(root, 'fake-check.mjs');
+    fs.writeFileSync(arkCheck, body);
+    return runPostUpgradeVerification(root, { arkCheck });
+  }
+
+  it('is green for a passing check that prints more than 1 MB of JSON (#451)', () => {
+    const result = fakeCheck(
+      `const warnings = Array.from({ length: 20000 }, (_, i) => ({ ruleId: 'ADVISORY', message: 'x'.repeat(100) + i }));
+       process.stdout.write(JSON.stringify({ ok: true, valid: true, violations: [], warnings }));`
+    );
+    expect(result).toMatchObject({ verdict: 'green', failing: [], exitCode: 0 });
+    expect(exitCodeFor(upgradeOutcome({ applied: true, postUpgrade: result }))).toBe(0);
+  });
+
+  it.each([
+    ['a killed check', `process.kill(process.pid, 'SIGKILL'); setInterval(() => {}, 1000);`, /stopped by SIGKILL/],
+    ['exit 0 without a verdict', `process.stdout.write('{"ok":true,"viol');`, /without a readable JSON verdict/],
+    ['a crash before any verdict', `throw new SyntaxError('broken install');`, /exited 1 without a readable JSON verdict/],
+    ['truncated JSON with a failing exit', `process.stdout.write('{"ok":false,"viol'); process.exitCode = 134;`, /exited 134 without/],
+  ])('reports %s as a tool error, not as a failing rule', (_name, body, error) => {
+    const result = fakeCheck(body);
+    expect(result).toMatchObject({ verdict: 'error', failing: [], error: expect.stringMatching(error) });
+    const outcome = upgradeOutcome({ applied: true, postUpgrade: result });
+    expect(outcome.kind).toBe('applied-unverified');
+    expect(exitCodeFor(outcome)).toBe(1);
+    expect(architectureVerificationOk(result)).toBe(false);
+    expect(architectureVerificationDetail(result)).toMatch(/tool error, not a rule failure/);
+    const human = formatPostUpgradeHuman(result).join('\n');
+    expect(human).toMatch(/Tool error:/);
+    expect(human).not.toContain('ARCHITECTURE_CHECK');
+  });
+
+  it('names a truncated output and a missing binary', () => {
+    const truncated = runPostUpgradeVerification('/tmp', {
+      checkResult: { exitCode: 1, stdout: '{"ok":true', error: 'could not read the check output: ENOBUFS' },
+    });
+    expect(truncated).toMatchObject({ verdict: 'error', failing: [], error: expect.stringContaining('ENOBUFS') });
+    expect(runPostUpgradeVerification('/tmp', {})).toMatchObject({
+      verdict: 'error',
+      error: expect.stringContaining('binary is missing'),
+    });
+  });
+
   it('reuses injected check JSON instead of treating exit 1 as an empty failure', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-outcome-verify-'));
     temps.push(root);

@@ -1,6 +1,6 @@
 /**
  * INT-001 / INT-002 — LAYER_INTENT_REFERENCE_VIOLATION shares the peerIsolation
- * classifier with import edges (fromPath + sharedRoots). Amarilla field:
+ * classifier with import edges (fromPath + sharedRoots). Field:
  * ApplicationOrchestration → DomainModel with allowed:false + peerIsolation
  * was denying shared-root app/kernel files that referenced Domain intents.
  *
@@ -189,7 +189,7 @@ describe('INT-001 intent refs share the peerIsolation classifier', () => {
   it('write-gate LAYER_REFERENCE_VIOLATION uses the same shared-root fromPath evidence', () => {
     const gate = createAICodeGate({
       architectureProfile: {
-        name: 'amarilla-peer',
+        name: 'field-peer',
         layers: [
           { name: 'ApplicationOrchestration', prefixes: ['Application.'] },
           { name: 'DomainModel', prefixes: ['Domain.'] },
@@ -253,7 +253,7 @@ function writeIntentTree(files: Record<string, string>, config: unknown): string
   return root;
 }
 
-const amarillaIntentConfig = {
+const fieldIntentConfig = {
   include: ['src'],
   layers: [
     {
@@ -288,11 +288,11 @@ describe('INTENT-001 intent refs only at declared event/saga/publish-metadata si
           '',
         ].join('\n'),
       },
-      amarillaIntentConfig
+      fieldIntentConfig
     );
     const loaded = await loadTypeScript(root);
     expect(loaded.ts).toBeTruthy();
-    const contract = loadContract(amarillaIntentConfig);
+    const contract = loadContract(fieldIntentConfig);
     const facts = resolveCandidateFacts({
       root,
       config: contract.config,
@@ -317,11 +317,11 @@ describe('INTENT-001 intent refs only at declared event/saga/publish-metadata si
           '',
         ].join('\n'),
       },
-      amarillaIntentConfig
+      fieldIntentConfig
     );
     const loaded = await loadTypeScript(root);
     expect(loaded.ts).toBeTruthy();
-    const contract = loadContract(amarillaIntentConfig);
+    const contract = loadContract(fieldIntentConfig);
     const facts = resolveCandidateFacts({
       root,
       config: contract.config,

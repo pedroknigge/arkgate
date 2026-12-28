@@ -1,18 +1,20 @@
 /**
  * Generated gate files whose Ark command only resolves through a local arkgate pin.
  *
- * `npx ark-check`, `pnpm exec arkgate-mcp` and `yarn ark-check` reach arkgate's bins only
+ * `npx ark-check`, `pnpm exec arkgate-mcp`, `yarn ark-check` and `bunx ark-check` reach arkgate's bins only
  * when package.json declares arkgate. Without that pin the same line asks npm for a package
- * named `ark-check` (404) or runs a stale global copy. The pinned form
+ * named `ark-check` (404) or runs a stale global copy, and a `node node_modules/arkgate/…`
+ * MCP registration has no file to start. The pinned form
  * (`npx -y -p arkgate@<exact>`) does not depend on the pin and is not reported.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { npxArkgatePrefixLength } from './package-manager.mjs';
+import { npxArkgatePrefixLength, runnerPrefixLength } from './package-manager.mjs';
 
 const ARK_BIN = /^(?:arkgate-check|arkgate-mcp|arkgate|ark-check|ark-mcp|ark)$/;
 const LOCAL_RUNNER_TEXT =
-  /(?:^|[\s"'`;&|(])(?:npx|pnpm(?:\s+--config\.verify-deps-before-run=false)?\s+exec|yarn)\s+(?:arkgate-check|arkgate-mcp|arkgate|ark-check|ark-mcp|ark)(?=[\s"'`;&|)]|$)/m;
+  /(?:^|[\s"'`;&|(])(?:npx|pnpm(?:\s+--config\.verify-deps-before-run=false)?\s+exec|yarn(?:\s+--silent)?|bunx)\s+(?:arkgate-check|arkgate-mcp|arkgate|ark-check|ark-mcp|ark)(?=[\s"'`;&|)]|$)/m;
+const PACKAGE_LAUNCHER = /(?:^|\/)node_modules\/arkgate\/bin\/ark-mcp\.mjs$/;
 const TOML_SERVER = /command\s*=\s*"([^"]*)"\s*\r?\nargs\s*=\s*\[([^\]]*)\]/g;
 
 /** Host hooks, package scripts, and MCP registrations Ark generates. */
@@ -39,12 +41,13 @@ function readText(file) {
   }
 }
 
-/** True when this argv runs an Ark bin through a runner that needs the local pin. */
+/** True when this argv runs an Ark bin that is only there when arkgate is installed locally. */
 function argvDependsOnArkgatePin(command, args) {
   if (typeof command !== 'string' || !Array.isArray(args)) return false;
   const runner = path.basename(command.trim().replace(/\\/g, '/')).replace(/\.(?:cmd|exe)$/i, '');
+  if (runner === 'node') return PACKAGE_LAUNCHER.test(args[0] ?? '');
   if (runner === 'npx') return npxArkgatePrefixLength(args) === 0 && ARK_BIN.test(args[0] ?? '');
-  if (runner === 'yarn') return ARK_BIN.test(args[0] ?? '');
+  if (runner === 'yarn' || runner === 'bunx') return ARK_BIN.test(args[runnerPrefixLength(runner, args)] ?? '');
   if (runner === 'pnpm') {
     const exec = args.indexOf('exec');
     return exec >= 0 && ARK_BIN.test(args[exec + 1] ?? '');

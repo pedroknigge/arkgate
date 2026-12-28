@@ -30,8 +30,15 @@ export {
   loadArkConfigContract,
   parseArkConfigJson,
   type ArkConfig,
+  type ArkConfigIssue,
+  type ArkConfigLayer,
   type ArkConfigLoadResult,
+  type ArkConfigRule,
+  type ArkConfigSchemaVersion,
 } from './domain/configContract';
+
+export type { ArkConfigArkOrder, ArkConfigArkRun } from './domain/configTypes';
+export type { LayerFlowConfigShape } from './domain/sourcePolicy';
 
 export {
   ARK_RULES_SCHEMA,

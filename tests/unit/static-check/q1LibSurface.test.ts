@@ -99,8 +99,6 @@ import {
 } from '../../../bin/lib/ts-resolve.mjs';
 import {
   createImportTargetResolver,
-  readTsconfigAliases,
-  resolveSpecifierToRel,
 } from '../../../bin/lib/import-resolve.mjs';
 import {
   intentLayersFromManifest,
@@ -640,6 +638,15 @@ export = 1;
       true
     );
     expect(sourceFileExportsOnlyTypes(ts, side)).toBe(false);
+
+    // A default binding is a value, also beside inline type names.
+    const defaultAndType = ts.createSourceFile(
+      'defaultAndType.ts',
+      "import Db, { type R } from './x';\nexport type T = R;\n",
+      ts.ScriptTarget.Latest,
+      true
+    );
+    expect(sourceFileExportsOnlyTypes(ts, defaultAndType)).toBe(false);
     expect(sourceFileHasTopLevelSideEffects(ts, side)).toBe(true);
     const valueNames = valueExportNames(ts, side);
     expect(valueNames == null || valueNames.length >= 0 || valueNames.size >= 0).toBe(true);
@@ -768,11 +775,6 @@ describe('import/ts-resolve + config-warnings + scan branch push', () => {
       expect(resolve('../infra/db', path.join(root, 'src/domain/bad.ts'))).toBeTruthy();
       const lodashHit = resolve('lodash', path.join(root, 'src/domain/bad.ts'));
       expect(lodashHit == null || lodashHit.layer == null || lodashHit.relPath === 'lodash').toBe(true);
-      const aliases = readTsconfigAliases(ts, root);
-      expect(aliases === undefined || typeof aliases === 'object').toBe(true);
-      expect(
-        resolveSpecifierToRel('./x', path.join(root, 'src/domain/bad.ts'), root, aliases || null)
-      ).toBeTruthy();
 
       const layers = intentLayersFromManifest({
         intents: [

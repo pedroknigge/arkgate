@@ -3,7 +3,7 @@
 **Status:** `LC01` done (#251). Slice 2 (`DF243` / `DF246` / `DF247`) done in **4.8.15** — dogfood honesty.<br>
 **Does not close** `Z09` / `K01`. No `schemaVersion` bump. No new skill.
 
-Field: Pedro / Amarilla — many git worktrees and branches on one machine
+Field: many git worktrees and branches on one machine
 (64 GB Mac). `ark-check` / write-hook analysis felt like one machine-wide
 multi-minute block. Related residual: `#205 --changed` still felt expensive
 before the scoped-facts fix; dogfood saw doctor / full check ~109 s.

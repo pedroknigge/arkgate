@@ -15,10 +15,12 @@ import {
   claudeSettings,
   codexHooks,
   cursorHooks,
+} from './hook-templates.mjs';
+import {
   mergeAntigravityArkHook,
   mergeClaudeStyleArkHooks,
   mergeCursorArkHook,
-} from './hook-templates.mjs';
+} from './hook-merge.mjs';
 
 /** Hosts whose hook file the installer merges (keeping user keys) instead of replacing. */
 const MERGEABLE_HOOK_FILES = {
@@ -94,7 +96,7 @@ export function validateHardWriteRequest({ root, host, tools, force = false }) {
     return {
       ok: false,
       error:
-        `${normalizedHost} supports advisory-write plus the shared CI check, not a hard local write hook. ` +
+        `${normalizedHost} has no hard local write hook. Its gate is the CLI check while you work plus the shared CI check. ` +
         'Omit --require-write-hook, keep --strict-merge in CI, and require that status to block merges.',
     };
   }

@@ -5,11 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { codexProjectMcpIsValid } from './codex-home.mjs';
+import { ciWorkflowFiles, projectDirInRepository, resolveRunDirectory } from './ci-workflow-files.mjs';
 import { enforcingArkRunText, runsArkCheck } from './github-enforcement.mjs';
-import { parseJsonMergeInputs } from './hook-templates.mjs';
-import { npxArkgatePrefixLength } from './package-manager.mjs';
+import { projectLauncherOf } from './hook-merge.mjs';
+import { arkMcpArgs, bindingTargetsProject, misboundArkMcpFiles } from './mcp-launch.mjs';
+import { viaHookRunner } from './package-manager.mjs';
 import { inspectVercelCiGate } from './vercel-ci.mjs';
+
+export { hasArkMcpRegistration } from './mcp-launch.mjs';
 
 export const __packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -151,22 +154,19 @@ export function ensureTypecheckScript(root, opts = {}) {
   return { changed: true, reason: 'added', script };
 }
 
-export const REQUIRED_GATE_FILES = [
-  'AGENTS.md',
-  '.mcp.json',
-];
+export const REQUIRED_GATE_FILES = ['AGENTS.md'];
 export const REQUIRED_GATE_WORKFLOW = '.github/workflows/*.yml running ark-check';
 const CI_NOT_FAIL_CLOSED_ERROR = 'ci-not-fail-closed';
 const COMPACT_ROUTER = /<!--\s*arkgate:compact-router host=([a-z]+)\s*-->/;
 const FAIL_CLOSED_ARK_FLAG = /(?:^|\s)--(?:strict|strict-merge|require-gates)(?=\s|$)/;
 
+/** Files that carry enforcement or instructions. A host with none reads AGENTS.md itself. */
 const COMPACT_HOST_FILES = {
+  none: [],
+  opencode: [],
   claude: ['.claude/settings.json'],
-  grok: ['.grok/config.toml', '.grok/hooks/ark-write-gate.json'],
-  cursor: ['.cursor/mcp.json', '.cursor/hooks.json'],
-  codex: ['.codex/hooks.json', '.codex/config.toml'],
-  antigravity: ['.agents/hooks.json', '.agents/mcp_config.json'],
-  opencode: ['opencode.json'],
+  grok: ['.grok/hooks/ark-write-gate.json'],
+  antigravity: ['.agents/hooks.json'],
   windsurf: ['.windsurf/rules/ark.md'],
   cline: ['.clinerules/ark.md'],
   copilot: ['.github/copilot-instructions.md'],
@@ -206,127 +206,36 @@ function hasCursorFailClosedHook(root) {
   }
 }
 
-function hasCursorCompactRegistration(root) {
-  return hasArkMcpRegistration(root, '.cursor/mcp.json') && hasCursorFailClosedHook(root);
-}
-
 function hasCompactHostRegistration(root, host) {
-  if (host === 'none') return hasArkMcpRegistration(root);
-  if (host === 'cursor') return hasCursorCompactRegistration(root);
+  if (host === 'cursor') return hasCursorFailClosedHook(root);
   if (host === 'codex') return hasCodexCompactRegistration(root);
   const files = COMPACT_HOST_FILES[host];
   return Boolean(files) && files.every((relativePath) => fs.existsSync(path.join(root, relativePath)));
 }
 
-function executableName(value) {
-  return path.basename(String(value).trim().replace(/\\/g, '/')).replace(/\.(?:cmd|exe)$/i, '');
-}
-
-function arkMcpArgs(server) {
-  if (!server || typeof server !== 'object' || typeof server.command !== 'string') return null;
-  if (server.args !== undefined && !Array.isArray(server.args)) return null;
-  const args = server.args ?? [];
-  if (!args.every((value) => typeof value === 'string')) return null;
-  const command = executableName(server.command);
-  const isArkBin = (value) => /^(?:arkgate-mcp|ark-mcp)(?:\.mjs)?$/.test(executableName(value));
-  if ([server.command, ...args].filter(isArkBin).length !== 1) return null;
-  if (isArkBin(server.command)) return args;
-  const npxPrefix = command === 'npx' ? npxArkgatePrefixLength(args) : 0;
-  if ((command === 'npx' || command === 'yarn') && isArkBin(args[npxPrefix])) {
-    return args.slice(npxPrefix + 1);
-  }
-  if (command === 'pnpm') {
-    const binIndex =
-      args[0] === 'exec'
-        ? 1
-        : args[0] === '--config.verify-deps-before-run=false' && args[1] === 'exec'
-          ? 2
-          : -1;
-    return binIndex >= 0 && isArkBin(args[binIndex]) ? args.slice(binIndex + 1) : null;
-  }
-  if (command === 'node') {
-    const script = String(args[0] ?? '').replace(/\\/g, '/');
-    return /(?:^|\/)bin\/ark-mcp\.mjs$/.test(script) ? args.slice(1) : null;
-  }
-  return null;
-}
-
-function projectBindingArguments(args) {
-  if (args.length !== 4) return null;
-  const values = {};
-  for (let index = 0; index < args.length; index += 2) {
-    const name = args[index];
-    if ((name !== '--root' && name !== '--config') || values[name] !== undefined) return null;
-    const value = args[index + 1];
-    if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) return null;
-    values[name] = value;
-  }
-  return values['--root'] && values['--config']
-    ? { root: values['--root'], config: values['--config'] }
-    : null;
-}
-
-function nativePathInput(value) {
-  const text = String(value).trim();
-  return path.sep === '/' ? text.replace(/\\/g, '/') : text.replace(/\//g, '\\');
-}
-
-function canonicalNativePath(value) {
-  const absolute = path.resolve(value);
-  let canonical = absolute;
-  try {
-    canonical = fs.realpathSync.native(absolute);
-  } catch {
-    /* A missing candidate still compares by its normalized absolute path. */
-  }
-  const normalized = path.normalize(canonical);
-  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
-}
-
-function bindingTargetsProject(binding, root, invocationRoot = root) {
-  const resolvedRoot = path.resolve(invocationRoot, nativePathInput(binding.root));
-  if (canonicalNativePath(resolvedRoot) !== canonicalNativePath(root)) return false;
-  const nativeConfig = nativePathInput(binding.config);
-  const resolvedConfig = path.isAbsolute(nativeConfig)
-    ? nativeConfig
-    : path.resolve(resolvedRoot, nativeConfig);
-  return (
-    canonicalNativePath(resolvedConfig) ===
-    canonicalNativePath(path.join(root, 'ark.config.json'))
-  );
-}
-
-function registrationTargetsProject(server, args, root) {
-  const binding = projectBindingArguments(args);
-  if (!binding) return false;
-  if (server.cwd !== undefined && (typeof server.cwd !== 'string' || !server.cwd.trim())) {
-    return false;
-  }
-  const invocationRoot = server.cwd
-    ? path.resolve(root, nativePathInput(server.cwd))
-    : root;
-  return bindingTargetsProject(binding, root, invocationRoot);
-}
-
-export function hasArkMcpRegistration(root, relativePath = '.mcp.json') {
-  try {
-    const server = readJson(path.join(root, relativePath))?.mcpServers?.ark;
-    const args = arkMcpArgs(server);
-    return Boolean(args && registrationTargetsProject(server, args, root));
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Shared MCP JSON destinations written by install-agent-gates (catalog + host copies).
- * Upsert `mcpServers.ark` without clobbering sibling servers — same contract as
- * mergeOpencodeArkMcp / mergeCursorArkHook.
- */
-export const MCP_JSON_GATE_FILES = ['.mcp.json', '.cursor/mcp.json', '.agents/mcp_config.json'];
-
 /** Claude-style hook files: Ark SessionStart/PreToolUse groups are merged, never whole-file replaced. */
 export const CLAUDE_STYLE_HOOK_FILES = ['.claude/settings.json', '.codex/hooks.json'];
+
+/**
+ * Parse an existing config file (blank → `{}`) and Ark's generated one for an
+ * upsert merge. Null when either is unparsable or not a plain JSON object.
+ * @param {string|null|undefined} existingText
+ * @param {string} generatedText
+ * @returns {{ existing: Record<string, any>, generated: Record<string, any> } | null}
+ */
+function parseJsonMergeInputs(existingText, generatedText) {
+  let existing;
+  let generated;
+  try {
+    existing = existingText && existingText.trim() ? JSON.parse(existingText) : {};
+    generated = JSON.parse(generatedText);
+  } catch {
+    return null;
+  }
+  if (!existing || typeof existing !== 'object' || Array.isArray(existing)) return null;
+  if (!generated || typeof generated !== 'object' || Array.isArray(generated)) return null;
+  return { existing, generated };
+}
 
 /**
  * Upsert mcpServers.ark into an existing MCP JSON document.
@@ -350,8 +259,8 @@ export function mergeArkMcpJson(existingText, generatedText) {
   return `${JSON.stringify(next, null, 2)}\n`;
 }
 
-function commandArkMcpArgs(command) {
-  if (typeof command !== 'string') return null;
+/** The words of a command that starts one process, or null. */
+function commandWords(command) {
   const words = [];
   let consumed = 0;
   for (const match of command.matchAll(/"([^"]*)"|'([^']*)'|(&&|\|\||[;|#])|([^\s;&|#]+)/g)) {
@@ -359,8 +268,21 @@ function commandArkMcpArgs(command) {
     words.push(match[1] ?? match[2] ?? match[4]);
     consumed = Number(match.index) + match[0].length;
   }
-  if (command.slice(consumed).trim()) return null;
-  return arkMcpArgs({ command: words[0], args: words.slice(1) });
+  return command.slice(consumed).trim() ? null : words;
+}
+
+/** These words print or ignore the Ark arguments, so they start no gate. */
+const STARTS_NOTHING = /^(?:echo|printf|true|false|:|test|\[)$/;
+
+function commandArkMcpArgs(command) {
+  if (typeof command !== 'string') return null;
+  const words = commandWords(viaHookRunner(command));
+  if (!words) return null;
+  const start = words.findIndex((word) => !/^(?:env|[A-Za-z_]\w*=.*)$/.test(word));
+  const args = arkMcpArgs({ command: words[start], args: words.slice(start + 1) });
+  if (args || start < 0 || STARTS_NOTHING.test(path.basename(words[start]))) return args;
+  const launcher = projectLauncherOf(command);
+  return launcher && words.slice(commandWords(launcher).length);
 }
 
 function codexHookArguments(args, expectedModes) {
@@ -374,7 +296,7 @@ function codexHookArguments(args, expectedModes) {
       seenModes.add(name);
       continue;
     }
-    if (!['--root', '--root-env', '--config'].includes(name) || values[name] !== undefined) {
+    if (!['--root', '--root-env', '--config', '--format'].includes(name) || values[name] !== undefined) {
       return null;
     }
     const value = args[++index];
@@ -385,7 +307,8 @@ function codexHookArguments(args, expectedModes) {
     seenModes.size !== allowedModes.size ||
     !values['--root'] ||
     !values['--root-env'] ||
-    !values['--config']
+    !values['--config'] ||
+    (values['--format'] ?? 'codex') !== 'codex'
   ) {
     return null;
   }
@@ -438,10 +361,8 @@ function hookGroupHasValidCodexContract(group, root, expectedModes, expectedTool
 
 function hasCodexCompactRegistration(root) {
   try {
-    const config = fs.readFileSync(path.join(root, '.codex', 'config.toml'), 'utf8');
     const hooks = readJson(path.join(root, '.codex', 'hooks.json'))?.hooks;
     return (
-      codexProjectMcpIsValid(config, root) &&
       hookGroupHasValidCodexContract(hooks?.SessionStart, root, ['--session-context']) &&
       hookGroupHasValidCodexContract(hooks?.PreToolUse, root, [
         '--hook',
@@ -463,7 +384,7 @@ function architectureScript(root) {
   }
 }
 
-function isFailClosedArchitectureScript(script) {
+function isFailClosedArchitectureScript(script, projectDir) {
   if (!script) return false;
   if (
     /(?:^|;|\n|(?<!&)&(?!&))\s*exit(?:\s+\/b)?\s+0(?=\s*(?:;|&&|\|\||#|$))/im.test(
@@ -480,10 +401,11 @@ function isFailClosedArchitectureScript(script) {
   ark:
     runs-on: ubuntu-latest
     steps:
-      - run: |
+      - working-directory: ${JSON.stringify(projectDir)}
+        run: |
 ${body}
 `;
-  return FAIL_CLOSED_ARK_FLAG.test(enforcingArkRunText(workflow));
+  return FAIL_CLOSED_ARK_FLAG.test(enforcingArkRunText(workflow, '', projectDir));
 }
 
 export function hasArkAgentsContract(root) {
@@ -494,9 +416,9 @@ export function hasArkAgentsContract(root) {
         content
       );
     const scriptCheck =
-      /\b(?:npm|pnpm)\s+run\s+check:architecture\b|\byarn(?:\s+run)?\s+check:architecture\b/.test(
+      /\b(?:npm|pnpm|bun)\s+run\s+check:architecture\b|\b(?:pnpm|yarn(?:\s+run)?)\s+check:architecture\b/.test(
         content
-      ) && isFailClosedArchitectureScript(architectureScript(root));
+      ) && isFailClosedArchitectureScript(architectureScript(root), projectDirInRepository(root));
     return (
       /^#{1,6}\s+Ark(?:Gate)?\s+Enforcement\b/im.test(content) &&
       /\bark\.config\.json\b/i.test(content) &&
@@ -508,12 +430,14 @@ export function hasArkAgentsContract(root) {
   }
 }
 
-function withFailClosedArkActions(content) {
-  const lines = String(content).split('\n');
+const ARK_ACTION = /['"]?pedroknigge\/arkgate@[^'"\s#]+['"]?/i;
+const ARK_ACTION_LINE = new RegExp(`^(\\s*)(-\\s+)?uses:\\s*${ARK_ACTION.source}\\s*(?:#.*)?$`, 'i');
+
+/** Each `uses: pedroknigge/arkgate@…` step: its line, its text, and its `root` input. */
+function arkActionSteps(lines) {
+  const steps = [];
   for (let index = 0; index < lines.length; index += 1) {
-    const match = lines[index].match(
-      /^(\s*)(-\s+)?uses:\s*['"]?pedroknigge\/arkgate@[^'"\s#]+['"]?\s*(?:#.*)?$/i
-    );
+    const match = lines[index].match(ARK_ACTION_LINE);
     if (!match) continue;
     const propertyIndent = match[1].length + (match[2] ? 2 : 0);
     let start = index;
@@ -539,13 +463,23 @@ function withFailClosedArkActions(content) {
       }
     }
     const block = lines.slice(start, end).join('\n');
+    const root = block.match(/^\s*root:\s*(.*?)\s*(?:\s#.*)?$/m)?.[1] || '.';
+    steps.push({ index, block, root });
+  }
+  return steps;
+}
+
+/** The Action resolves `root` from the workspace, whatever the job's default directory is. */
+function withFailClosedArkActions(content) {
+  const lines = String(content).split('\n');
+  for (const { index, block, root } of arkActionSteps(lines)) {
     const strictInput = block.match(/^\s*strict-config:\s*(.*?)\s*(?:#.*)?$/im)?.[1];
     if (strictInput !== undefined && !/^['"]?true['"]?$/i.test(strictInput)) {
       continue;
     }
     lines[index] = lines[index].replace(/\buses:/, 'run:').replace(
-      /['"]?pedroknigge\/arkgate@[^'"\s#]+['"]?/i,
-      'ark-check --strict-merge'
+      ARK_ACTION,
+      () => `cd "$GITHUB_WORKSPACE" && ark-check --strict-merge --root ${root}`
     );
   }
   return lines.join('\n');
@@ -642,18 +576,26 @@ function neutralizeSkippableJobControls(content) {
   return lines.join('\n');
 }
 
-function workflowMentionsArkAction(content) {
-  return /^\s*(?:-\s+)?uses:\s*['"]?pedroknigge\/arkgate@/im.test(String(content));
+function workflowRunsArkAction(content, projectDir) {
+  return arkActionSteps(String(content).split('\n')).some(({ root }) => {
+    const directory = resolveRunDirectory('.', root);
+    return directory === null ? projectDir === '.' : directory === projectDir;
+  });
 }
 
-function listWorkflowYamlFiles(root) {
-  const workflowsDir = path.join(root, '.github', 'workflows');
-  if (!fs.existsSync(workflowsDir)) return [];
-  try {
-    return fs.readdirSync(workflowsDir).filter((file) => /\.ya?ml$/i.test(file));
-  } catch {
-    return [];
+/** True when an `if:` that can skip the check is what keeps the workflow from being a merge line. */
+function onlyAnIfBreaksTheGate(root, relativePath) {
+  const content = ciWorkflowFiles(root).find((workflow) => workflow.path === relativePath)?.text ?? '';
+  const canSkip = (value) => value !== undefined && !isGuaranteedJobCondition(value);
+  const { lines, jobs } = workflowJobSections(content);
+  if (jobs.some((job) => canSkip(jobProperty(lines, job, 'if')?.value))) {
+    const visible = neutralizeSkippableJobControls(withFailClosedArkActions(content));
+    const runs = enforcingArkRunText(visible, architectureScript(root), projectDirInRepository(root));
+    if (FAIL_CLOSED_ARK_FLAG.test(runs)) return true;
   }
+  return arkActionSteps(lines).some(({ block }) =>
+    canSkip(block.match(/^\s*(?:-\s+)?if:\s*(.*?)\s*(?:#.*)?$/m)?.[1])
+  );
 }
 
 /**
@@ -665,29 +607,22 @@ export function inspectArkCiGate(root) {
   const failClosedFiles = [];
   const presentFiles = [];
   const declaredScript = architectureScript(root);
-  const failClosedScript = isFailClosedArchitectureScript(declaredScript)
+  const projectDir = projectDirInRepository(root);
+  const failClosedScript = isFailClosedArchitectureScript(declaredScript, projectDir)
     ? declaredScript
     : '';
-  const workflowsDir = path.join(root, '.github', 'workflows');
-  for (const file of listWorkflowYamlFiles(root)) {
-    let content = '';
-    try {
-      content = fs.readFileSync(path.join(workflowsDir, file), 'utf8');
-    } catch {
-      continue;
-    }
+  for (const { path: relativePath, text: content } of ciWorkflowFiles(root)) {
     // The shared analyzer proves `needs:` chains (github-enforcement.mjs), so this
     // file-level view and doctor merge-gate evidence cannot disagree.
     const prepared = withFailClosedArkActions(content);
     const failClosed = FAIL_CLOSED_ARK_FLAG.test(
-      enforcingArkRunText(prepared, failClosedScript)
+      enforcingArkRunText(prepared, failClosedScript, projectDir)
     );
     const visible = neutralizeSkippableJobControls(prepared);
     const present =
       failClosed ||
-      runsArkCheck(visible, declaredScript) ||
-      workflowMentionsArkAction(content);
-    const relativePath = `.github/workflows/${file}`;
+      runsArkCheck(visible, declaredScript, projectDir) ||
+      workflowRunsArkAction(content, projectDir);
     if (failClosed) failClosedFiles.push(relativePath);
     if (present) presentFiles.push(relativePath);
   }
@@ -728,6 +663,15 @@ export function ciNotFailClosed(root) {
         'CI is not fail-closed. Vercel CI task in turbo.json runs ark-check without --strict-merge / --strict / --require-gates.',
     };
   }
+  if (!onlyAnIfBreaksTheGate(root, workflowFile)) {
+    return {
+      error: CI_NOT_FAIL_CLOSED_ERROR,
+      workflowFile,
+      workflowFiles: ci.presentFiles,
+      nextAction: `Run ark-check --strict-merge in ${named} in a step that fails the job, or write .ark/adoption-stance.json with stance: advisory-only`,
+      message: `CI is not fail-closed. Workflow ${named} runs ark-check, but no step with --strict-merge, --strict or --require-gates fails the job.`,
+    };
+  }
   return {
     error: CI_NOT_FAIL_CLOSED_ERROR,
     workflowFile,
@@ -737,15 +681,28 @@ export function ciNotFailClosed(root) {
   };
 }
 
+/** The missing-workflow line. Below the repository top it also says which workflow counts. */
+function requiredWorkflowGate(root) {
+  const projectDir = projectDirInRepository(root);
+  if (projectDir === '.') return REQUIRED_GATE_WORKFLOW;
+  return (
+    `${REQUIRED_GATE_WORKFLOW} for ${projectDir}, at the top of the Git repository ` +
+    `(GitHub does not read ${projectDir}/.github/workflows; use working-directory: ${projectDir} ` +
+    `or --root ${projectDir}, because a path from a variable or a matrix is not proof)`
+  );
+}
+
 export function missingGates(root) {
   const compactHost = compactRouterHost(root);
   const missing = [];
   if (!hasArkAgentsContract(root)) missing.push('AGENTS.md');
-  if (!compactHost && !hasArkMcpRegistration(root)) missing.push('.mcp.json');
+  for (const relativePath of misboundArkMcpFiles(root, compactHost)) {
+    missing.push(`${relativePath} ark server bound to this project (repair it, or remove the optional entry)`);
+  }
   if (compactHost && !hasCompactHostRegistration(root, compactHost)) {
     missing.push(`compact host registration (${compactHost})`);
   }
-  if (!inspectArkCiGate(root).present) missing.push(REQUIRED_GATE_WORKFLOW);
+  if (!inspectArkCiGate(root).present) missing.push(requiredWorkflowGate(root));
   return missing;
 }
 

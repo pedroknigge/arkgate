@@ -23,6 +23,8 @@ import {
   layerForFile,
 } from './ark-shared.mjs';
 
+import { shellQuote } from './lib/start-install-recovery.mjs';
+import { withManagedRecord } from './lib/managed-record.mjs';
 import {
   runInstallAgentGates,
   loadTypeScript,
@@ -32,6 +34,7 @@ import {
   codexConcernIsActive,
   printSkillAndCodexGapHints,
   missingGates,
+  staleRunnerFix,
   staleRunnerGateFiles,
   brokenMcpGateFiles,
   readJson,
@@ -50,7 +53,8 @@ import {
   recordTreeCacheSuccess,
   treeCacheCheckName,
 } from './lib/tree-cache.mjs';
-import { syncBaselineIntoCheckSurfaces } from './lib/field-install.mjs';
+import { unsafeCacheDirectoryReason } from './lib/scan-cache.mjs';
+import { dropBaselineFromCheckSurfaces, syncBaselineIntoCheckSurfaces } from './lib/field-install.mjs';
 import {
   detectEnforcement,
   renderHtmlReport,
@@ -113,7 +117,7 @@ import {
   walk,
 } from './lib/scan-files.mjs';
 import { configInvalidJsonEnvelope, configWarning } from './lib/config-warnings.mjs';
-import { runArchitectureScan } from './lib/architecture-scan.mjs';
+import { openArchitectureScanCache, runArchitectureScan } from './lib/architecture-scan.mjs';
 import {
   ANALYSIS_COMPLETENESS,
   analysisIncompleteStatement,
@@ -214,8 +218,8 @@ function printInitNextSteps(root) {
   console.log('');
   console.log('Next steps:');
   console.log(`  1. CI gate:        ${arkCheckCommand(root)}`);
-  console.log(`  2. AI write gate:  ${arkCommand(root, 'ark-mcp', '--root . --config ark.config.json')}`);
-  console.log('     (bind its validate_code tool to your agent\'s pre-write hook — see README)');
+  console.log(`  2. AI write gate:  ${arkCommand(root, 'ark-check', '--install-agent-gates')}`);
+  console.log('     (installs the write hook where your agent host has one; CI is the gate for the others)');
   if (!hasCheckArchitectureScript(root)) {
     console.log('  3. Add the package.json alias if you want `run check:architecture`:');
     console.log(`     ${checkArchitectureScriptSnippet(root)}`);
@@ -998,18 +1002,23 @@ async function main() {
   if (await tryResidentDoctor(args)) return;
   if (args.version) { console.log(arkPackageVersion()); process.exit(0); }
   if (args.help) { console.log(args.all ? checkUsageAll() : checkUsage()); return; }
-  if (args.treeCache) {
-    const checkName = treeCacheCheckName(args);
-    const hit = maybeTreeCacheHit({
-      root: args.root,
-      cacheDir: args.treeCache,
-      checkName,
-    });
-    if (hit.hit) {
-      console.log(hit.message);
-      process.exitCode = 0;
+  // Taken before the run binds team refs into `args`, so the lookup and the record agree.
+  const treeCache = args.treeCache
+    ? { cacheDir: args.treeCache, checkName: treeCacheCheckName(args), startedAtMs: Date.now() }
+    : null;
+  if (treeCache) {
+    const { hit, treeSha, message } = maybeTreeCacheHit({ root: args.root, ...treeCache });
+    treeCache.treeSha = treeSha;
+    // A hit writes no report, so a run that must write one is never skipped.
+    if (hit && !args.report) {
+      emitResult(args, { ok: true, treeCacheHit: true, treeSha, message }, [message], { exitCode: 0 });
       return;
     }
+  }
+  const unsafeCache = args.noCache ? null : unsafeCacheDirectoryReason(args.root);
+  if (unsafeCache) {
+    args.noCache = true;
+    console.error(unsafeCache);
   }
   if (args.init) return runInit(args);
   if (args.installAgentGates) return runInstallAgentGates(args);
@@ -1047,6 +1056,7 @@ async function main() {
   }
 
   const root = args.root;
+  const startedAtMs = Date.now();
   const verdictPath = !args.plan && !args.coverage && !args.doctor;
   const configName = typeof args.config === 'string' ? args.config : '';
   const explicitConfigPath = path.isAbsolute(configName) || /[\\/]/.test(configName);
@@ -1075,7 +1085,8 @@ async function main() {
           classificationAccountsForPath(path.relative(fileRoot, abs).split(path.sep).join('/'), layers)
             ? 'accounted'
             : undefined,
-        root
+        root,
+        1
       ),
       ungovernedSourceCount: governedCount === 0 ? countUngovernedSourceFiles(root) : 0,
       ungovernedSourceCap: UNGOVERNED_PROBE_CAP,
@@ -1186,6 +1197,7 @@ async function main() {
 
   const bound = bindTeamBaseRefs(args, root);
   Object.assign(args, bound.args);
+  if (bound.notice) console.error(bound.notice);
   const config = loadConfig();
   const policyDelta = analyzePolicyTransition({
     root,
@@ -1208,18 +1220,12 @@ async function main() {
   const changedPaths = preflight.changedPaths;
   if (preflight.halt) {
     if (args.json) {
-      console.log(
-        JSON.stringify(
-          {
-            ok: preflight.halt.exitCode === 0,
-            ...(preflight.halt.cheap ? { cheap: true } : {}), ...localCheckEnvelope(args, root),
-            teamParliament: preflight.halt.teamParliament,
-            ...(policyDelta ? { policyDelta } : {}),
-          },
-          null,
-          2
-        )
-      );
+      emitJson(args, {
+        ok: preflight.halt.exitCode === 0,
+        ...(preflight.halt.cheap ? { cheap: true } : {}), ...localCheckEnvelope(args, root),
+        teamParliament: preflight.halt.teamParliament,
+        ...(policyDelta ? { policyDelta } : {}),
+      });
     } else if (preflight.halt.exitCode === 0) {
       console.log('✔ Ark check passed (no governed source or constitution files in the diff).');
     } else {
@@ -1249,7 +1255,7 @@ async function main() {
     if (dumped.length > 0) {
       const message = ungovernedDumpMessage(dumped);
       if (args.json) {
-        console.log(JSON.stringify({ ok: false, teamParliament: { ...teamParliament, ungoverned: dumped }, message }, null, 2));
+        emitJson(args, { ok: false, teamParliament: { ...teamParliament, ungoverned: dumped }, message });
       } else {
         console.error(message);
       }
@@ -1268,8 +1274,30 @@ async function main() {
     return;
   }
 
-  const loaded = await loadTypeScript(root);
-  if (!loaded?.ts) {
+  const scanOptions = {
+    root,
+    config,
+    manifest,
+    rules,
+    // Full-tree callers already have the governed list. Passing it as `files`
+    // used to trigger the --changed scoped path (import-closure + a second
+    // resolveModuleName pass) on every doctor/check (#212). Empty = unbounded.
+    files: args.changed ? files : [],
+    governedFiles: args.changed ? undefined : files,
+    startedAtMs,
+    args,
+    // ADR 0037: doctor / report read a compact importer index, never the verdict path.
+    graphProjection: Boolean(args.doctor || args.report) && !args.changed,
+  };
+  const scanCache = openArchitectureScanCache(scanOptions);
+  const storedScan = scanCache?.load() ?? null;
+  const observedPaths = new Set(scanCache?.storedPaths());
+  const designDeltaEnabled = args.failOnNewSmells || args.strictMerge;
+  // Over unchanged inputs a JSON verdict has no other use for the compiler. Human
+  // output names a fallback host, so it still loads one.
+  const needsHost = !storedScan || !args.json || designDeltaEnabled;
+  const loaded = needsHost ? await loadTypeScript(root) : { ts: null };
+  if (needsHost && !loaded?.ts) {
     const nextAction =
       'Reinstall or upgrade arkgate to restore its exact typescript-ark-host@6.0.3 fallback; ' +
       `alternatively install an API-compatible host with ${installDevHint(root, 'typescript@6.0.3')} — ` +
@@ -1296,31 +1324,31 @@ async function main() {
   const {
     violations: rawViolations, warnings, safety, parseHealth, completeness, completenessReasons,
     mode, policyHash, resolverIdentity, factsHash, candidateTreeHash, importGraph,
-  } = runArchitectureScan({
-    root,
-    config,
-    manifest,
-    rules,
-    // Full-tree callers already have the governed list. Passing it as `files`
-    // used to trigger the --changed scoped path (import-closure + a second
-    // resolveModuleName pass) on every doctor/check (#212). Empty = unbounded.
-    files: args.changed ? files : [],
+  } = storedScan ?? runArchitectureScan({
+    ...scanOptions,
     ts,
-    args,
-    // ADR 0037: doctor / report read a compact importer index, never the verdict path.
-    graphProjection: Boolean(args.doctor || args.report) && !args.changed,
+    scanCache,
+    onInput: treeCache ? (inputPath) => observedPaths.add(inputPath) : undefined,
   });
 
   if (args.changed) pruneScopedPatternWarnings(warnings, root, loadGovernedFiles);
   // Align merge with extraMergeTeeth stamp: demote enforced ArkRules under classification floor.
-  const preCov = computeCoverage(root, config, files, rules);
-  const populatedLayerCount = Array.isArray(preCov.layers)
-    ? preCov.layers.filter((row) => (row?.files ?? 0) > 0).length
-    : 0;
-  const violations = demoteArkRuleTeethUnderClassificationFloor(rawViolations, {
-    governedPercent: preCov.governed?.percent ?? null,
-    populatedLayerCount,
-  });
+  // Classifying the tree again is only worth it when there is a finding to demote or a view to render.
+  let coverageCache = null;
+  const loadCoverage = () => (coverageCache ??= computeCoverage(root, config, files, rules));
+  const classificationFloor = () => {
+    const { governed, layers } = loadCoverage();
+    return {
+      governedPercent: governed?.percent ?? null,
+      populatedLayerCount: Array.isArray(layers)
+        ? layers.filter((row) => (row?.files ?? 0) > 0).length
+        : 0,
+    };
+  };
+  const violations =
+    rawViolations.length === 0
+      ? rawViolations
+      : demoteArkRuleTeethUnderClassificationFloor(rawViolations, classificationFloor());
 
   // --promote reuses the analysis that just ran rather than running its own:
   // the advisory findings it counts are already in `violations` + `warnings`,
@@ -1332,10 +1360,7 @@ async function main() {
     // buys a label and not a tooth. `violations` above was already demoted by
     // it; the preview has to know, or it sells teeth the gate then removes.
     const { extraMergeTeethAllowed } = await import('./lib/extra-merge-teeth.mjs');
-    const teethDemotedByFloor = !extraMergeTeethAllowed({
-      governedPercent: preCov.governed?.percent ?? null,
-      populatedLayerCount,
-    });
+    const teethDemotedByFloor = !extraMergeTeethAllowed(classificationFloor());
     const { runPromote } = await import('./lib/sensor-promote-cli.mjs');
     await runPromote(root, config, args, {
       files,
@@ -1349,16 +1374,19 @@ async function main() {
 
   const createdPathsOnly = Boolean(args.strictMerge && !args.failOnNewSmells);
   const designCheck = createDesignDeltaCheck({
-    enabled: args.failOnNewSmells || args.strictMerge,
+    enabled: designDeltaEnabled,
     createdPathsOnly,
     missingBase: createdPathsOnly ? 'skip' : 'fail-closed',
     root,
     config,
     configPath: args.config,
-    baseRef: resolveDesignDeltaBaseRef(root, args.baseRef),
+    baseRef: designDeltaEnabled ? resolveDesignDeltaBaseRef(root, args.baseRef) : undefined,
     ts,
+    cache: !args.noCache,
+    governedFiles: args.changed ? undefined : files,
   });
   const designDelta = designCheck.result;
+  if (designCheck.notice) console.error(designCheck.notice);
 
   if (args.doctor) {
     const absConfig = resolveFromRoot(root, args.config);
@@ -1368,7 +1396,7 @@ async function main() {
       configRoot: args.configRoot ?? root,
       configWalkedUp: args.configWalkedUp === true,
       safety, designDelta,
-      ts, parseHealth, completeness, completenessReasons,
+      ts, parseHealth, completeness, completenessReasons, coverage: loadCoverage(),
       all: args.all === true, changed: args.changed === true, requireGates: args.requireGates === true,
       warnings, architectureFacts: importGraph ? { importGraph } : undefined,
     });
@@ -1396,12 +1424,15 @@ async function main() {
       printViolationBreakdown(summary, { toStderr: true });
       console.error('');
       console.error('Freezing this would bury a likely CONTRACT bug as "debt". Fix the contract');
-      console.error('first (/ark-adopt), then re-run. To freeze anyway: --update-baseline --force.');
+      console.error('first (/ark-adopt), then re-run. To freeze anyway: --update-baseline --contract-session --force.');
       process.exitCode = 2;
       return;
     }
     const baselineName = args.baseline || '.ark-baseline.json';
     const fullBaselinePath = resolveFromRoot(root, baselineName);
+    const baselineRel = path.isAbsolute(baselineName)
+      ? path.relative(root, baselineName).split(path.sep).join('/')
+      : String(baselineName).replace(/^\.\/+/, '');
     if (violations.length === 0) {
       if (fs.existsSync(fullBaselinePath)) {
         fs.unlinkSync(fullBaselinePath);
@@ -1411,15 +1442,16 @@ async function main() {
       } else {
         console.log('No violations to freeze — baseline not written (zero debt).');
       }
+      const dropped = withManagedRecord(root, () => dropBaselineFromCheckSurfaces(root, baselineRel));
+      if (dropped.length > 0) console.log(`Removed --baseline from: ${dropped.join(', ')}`);
       console.log('Gate with: ark-check --root . --config ark.config.json --strict-config');
       return;
     }
     const { fullPath, count } = writeBaseline(root, baselineName, violations);
     console.log(`Wrote ${fullPath} with ${count} frozen violation key(s).`);
-    const baselineRel = path.isAbsolute(baselineName)
-      ? path.relative(root, baselineName).split(path.sep).join('/')
-      : String(baselineName).replace(/^\.\/+/, '');
-    const sync = syncBaselineIntoCheckSurfaces(root, { baselineRel: baselineRel || '.ark-baseline.json' });
+    const sync = withManagedRecord(root, () =>
+      syncBaselineIntoCheckSurfaces(root, { baselineRel: baselineRel || '.ark-baseline.json' })
+    );
     console.log(
       sync.changed.length > 0
         ? `Synced --baseline into: ${sync.changed.map((c) => c.file).join(', ')}`
@@ -1445,6 +1477,7 @@ async function main() {
       occurrenceKeys: violationOccurrenceKeys,
       rules,
       layers: config.layers,
+      baseBaseline: preflight.baseBaseline,
     });
     activeViolations = ratcheted.activeViolations;
     suppressed = ratcheted.suppressed;
@@ -1459,11 +1492,13 @@ async function main() {
       activeViolations = judged.filter((_, index) => !baseline.keys.has(violationOccurrenceKeys[index]));
       staleBaselineKeys = countStaleBaselineKeys(baseline.keys, violationOccurrenceKeys);
     } else {
+      const file = baselineTarget === '.ark-baseline.json' ? '' : ` ${shellQuote(baselineTarget)}`;
+      const next =
+        violations.length === 0
+          ? 'There are no violations to freeze: run the check without --baseline'
+          : `Generate it with: ${arkCommand(root, 'ark-check', `--update-baseline${file} --contract-session`)}`;
       warnings.push(
-        configWarning(
-          'BASELINE_NOT_FOUND',
-          `Baseline file not found: ${baseline.fullPath}. Generate it with: ark-check --update-baseline`
-        )
+        configWarning('BASELINE_NOT_FOUND', `Baseline file not found: ${baseline.fullPath}. ${next}`)
       );
     }
   }
@@ -1483,7 +1518,7 @@ async function main() {
   const ok = observedOk && analysisComplete;
 
   if (args.plan) {
-    const cov = computeCoverage(root, config, files, rules);
+    const cov = loadCoverage();
     // Plan goal.met uses blocking (value) edges; type-only placement debt stays in steps via full list.
     const plan = runPlan(root, activeViolations, args.json, cov.governed.percent, cov.governed.totalFiles, {
       config,
@@ -1536,7 +1571,7 @@ async function main() {
         exampleByLayer.set(layer, normalize(path.relative(root, file)));
       }
     }
-    const coverage = computeCoverage(root, config, files, rules);
+    const coverage = loadCoverage();
     const enforcementForReport = detectEnforcement(root);
     const fitness = computeReportFitness({
       coverage,
@@ -1761,7 +1796,7 @@ async function main() {
     if (staleBaselineKeys > 0) {
       console.error(
         color.dim(
-          `${staleBaselineKeys} baseline entr(y/ies) no longer occur — tighten the ratchet with: ark-check --update-baseline`
+          `${staleBaselineKeys} baseline entr(y/ies) no longer occur — tighten the ratchet with: ${arkCommand(root, 'ark-check', '--update-baseline --contract-session')}`
         )
       );
     }
@@ -1816,7 +1851,7 @@ async function main() {
       if (!(args.strictConfig && strictWarnings.length > 0) && !args.changed && !args.watch) {
         const { greenPlanPointer } = await import('./lib/design-smells.mjs');
         const pointer = greenPlanPointer({
-          root, config, files, coverage: preCov,
+          root, config, files, coverage: loadCoverage(),
           blockingViolations: blockingViolations.length,
           suppressedCount: suppressed.length,
           planCommand: arkCommand(root, 'ark-check', '--plan'),
@@ -1850,7 +1885,7 @@ async function main() {
       console.log(
         color.dim(
           `Ark commands in ${staleRunners.join(', ')} use a runner that doesn't match this repo's ` +
-            `package manager. Fix (no clobber): ${arkCommand(root, 'ark-check', '--install-agent-gates --migrate-commands')}`
+            `package manager. Fix (no clobber): ${staleRunnerFix(root, staleRunners)}`
         )
       );
     }
@@ -1877,12 +1912,8 @@ async function main() {
 
   const exitCode = designCheck.exitCode(observedOk && (!args.strictMerge || analysisComplete) ? 0 : 1);
   process.exitCode = exitCode;
-  if (exitCode === 0 && args.treeCache) {
-    recordTreeCacheSuccess({
-      root,
-      cacheDir: args.treeCache,
-      checkName: treeCacheCheckName(args),
-    });
+  if (exitCode === 0 && treeCache) {
+    recordTreeCacheSuccess({ ...treeCache, args, observed: observedPaths });
   }
 }
 

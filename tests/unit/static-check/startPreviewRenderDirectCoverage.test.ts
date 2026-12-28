@@ -20,6 +20,8 @@ function captureRender(preview: Parameters<typeof renderStartPreview>[0], option
   return lines.join('\n');
 }
 
+const APPLY_LINE = /^Apply this plan with: npx -y -p arkgate@\S+ arkgate start --root \/\S+ --apply$/m;
+
 describe('renderStartPreview direct output coverage', () => {
   it('renders the complete preview, including exceeded budget and unresolved decisions', () => {
     const output = captureRender({
@@ -70,7 +72,7 @@ describe('renderStartPreview direct output coverage', () => {
     expect(output).toContain('Write gate: host pre-hook first; MCP prepare is fallback if that hook is missing or fail-open.');
     expect(output).toContain('Unresolved decisions:');
     expect(output).toContain('Classify three remaining files.');
-    expect(output).not.toContain('Apply this plan with: arkgate start --apply');
+    expect(output).not.toContain('Apply this plan with:');
     expect(output).toContain('too big for compact start');
     expect(output).toContain('arkgate-check --init');
     expect(output).toContain(START_APPLY_REFUSE_FOOTER);
@@ -108,7 +110,7 @@ describe('renderStartPreview direct output coverage', () => {
     expect(output).toContain('Files create/edit/delete:\n  (none)');
     expect(output).not.toContain('Compact setup budget');
     expect(output).not.toContain('Commands in the approved setup plan:');
-    expect(output).not.toContain('Apply this plan with: arkgate start --apply');
+    expect(output).not.toContain('Apply this plan with:');
     expect(output).not.toContain('Apply this plan with: ark start --apply');
   });
 
@@ -124,7 +126,7 @@ describe('renderStartPreview direct output coverage', () => {
       unresolvedDecisions: [],
     });
     expect(refused).toContain(APPLY_WILL_REFUSE_FIRST_STEP);
-    expect(refused).not.toContain('Apply this plan with: arkgate start --apply');
+    expect(refused).not.toContain('Apply this plan with:');
     expect(refused).not.toContain(ARKORDER_ONE_BREATH);
 
     const ready = captureRender({
@@ -138,7 +140,7 @@ describe('renderStartPreview direct output coverage', () => {
       unresolvedDecisions: [],
       arkOrderCandidate: true,
     });
-    expect(ready).toContain('Apply this plan with: arkgate start --apply');
+    expect(ready).toMatch(APPLY_LINE);
     expect(ready).not.toContain(APPLY_WILL_REFUSE_FIRST_STEP);
     expect(ready).toContain(ARKORDER_ONE_BREATH);
     expect(ready).toContain(ARKORDER_FIRST_CONTACT_NEXT);
@@ -157,7 +159,7 @@ describe('renderStartPreview direct output coverage', () => {
       shapeLocked: true,
       force: true,
     });
-    expect(locked).toContain('Apply this plan with: arkgate start --apply');
+    expect(locked).toMatch(APPLY_LINE);
     expect(locked).not.toContain(APPLY_WILL_REFUSE_FIRST_STEP);
 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-start-preview-'));
@@ -173,6 +175,6 @@ describe('renderStartPreview direct output coverage', () => {
       unresolvedDecisions: [],
     });
     fs.rmSync(root, { recursive: true, force: true });
-    expect(onDisk).toContain('Apply this plan with: arkgate start --apply');
+    expect(onDisk).toMatch(APPLY_LINE);
   });
 });

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { globToRegExp } from '../../src/domain/layerMatch';
 import { runFuzz } from '../helpers/fuzz';
 
 describe('glob fuzzing', () => {
-  it('compiles arbitrary bounded glob input deterministically without crashing', () => {
-    runFuzz(
+  it('compiles arbitrary bounded glob input deterministically without crashing', async () => {
+    await runFuzz(
       'glob-pattern',
       fc.property(fc.string({ maxLength: 128 }), fc.string({ maxLength: 128 }), (pattern, candidate) => {
         const first = globToRegExp(pattern);

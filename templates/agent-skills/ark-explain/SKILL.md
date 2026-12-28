@@ -55,7 +55,7 @@ The CLI is a **sensor**, never the whole job. Claiming done without the explorat
 
 
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;
@@ -227,8 +227,8 @@ when residual signals remain (`physical-cohesion-residual` included).
 
 ## Related
 
-- Onboarding: `/ark-adopt`, `ark-check --recommend`, `docs/enthusiast/README.md`
-- Brownfield: `/ark-adopt`, `docs/brownfield-adoption.md`
+- Onboarding: `/ark-adopt`, `ark-check --recommend`, `node_modules/arkgate/docs/enthusiast/README.md`
+- Brownfield: `/ark-adopt`, `node_modules/arkgate/docs/brownfield-adoption.md`
 - Autopilot: `/ark-autopilot` after the user understands the contract
 
 ## Completion contract (skill incomplete if missing)

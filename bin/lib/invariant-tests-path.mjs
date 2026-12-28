@@ -15,7 +15,6 @@ import {
   catalogDemandsInvariantTestsPath,
   catalogHasEnforcedInvariant,
   configuredCoverageRoots,
-  configuredInvariantTestsPaths,
   collectMissingCoverageRootsFindings,
   collectMissingInvariantTestsPathFindings,
   hasConfiguredCoverageRoots,
@@ -23,6 +22,7 @@ import {
   INVARIANT_COVERAGE_ROOTS_MESSAGE,
   INVARIANT_TESTS_PATH_MESSAGE,
 } from './invariant-coverage.mjs';
+import { coverageOptionsFromConfig } from './invariant-coverage-io.mjs';
 import { loadEffectiveArkRulesFromDisk } from './effective-contract-load.mjs';
 
 export const INVARIANT_TESTS_PATH_ASK = INVARIANT_TESTS_PATH_MESSAGE;
@@ -47,6 +47,26 @@ export function scanDemandsInvariantTestsPath(root, args = {}) {
   return isAdopted(classifyAdopted({ stance: readAdoptionStance(root) }));
 }
 
+/** `tests/{unit,int}/**` as `tests/unit/**` and `tests/int/**`; the innermost braces first. */
+function braceBranches(glob) {
+  const braces = /(?<!\\)\{([^{}]*)\}/.exec(glob);
+  if (!braces) return [glob.replace(/\\([{},\\])/g, '$1')];
+  const rest = glob.slice(braces.index + braces[0].length);
+  return braces[1]
+    .split(',')
+    .flatMap((branch) => braceBranches(glob.slice(0, braces.index) + branch + rest));
+}
+
+/** `tests/un*` starts at an entry of `tests` whose name starts with `un`. */
+function hasEntryStartingWith(prefix, observeInput) {
+  const directory = path.dirname(prefix);
+  observeInput?.(directory, 'coverage-directory');
+  return (
+    fs.existsSync(directory) &&
+    fs.readdirSync(directory).some((name) => name.startsWith(path.basename(prefix)))
+  );
+}
+
 /**
  * True when some declared glob's concrete prefix (text before the first `*`/`?`)
  * exists under root, or when every declared glob is wildcard-only. Prefixes that
@@ -54,8 +74,10 @@ export function scanDemandsInvariantTestsPath(root, args = {}) {
  *
  * @param {string} root
  * @param {string[]} declared
+ * @param {(absolute: string, kind: string) => void} [observeInput]
+ * @param {ReadonlySet<string>} [partialNames] entries whose last name can be incomplete
  */
-function firstConcreteGlobPrefixPresent(root, declared) {
+function firstConcreteGlobPrefixPresent(root, declared, observeInput, partialNames) {
   if (declared.length === 0) return false;
   if (typeof root !== 'string' || root.length === 0) return true;
   let sawConcrete = false;
@@ -66,8 +88,10 @@ function firstConcreteGlobPrefixPresent(root, declared) {
     const abs = path.resolve(root, prefix);
     const rel = path.relative(path.resolve(root), abs).replace(/\\/g, '/');
     if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) continue;
+    observeInput?.(abs, 'exists');
     try {
       if (fs.existsSync(abs)) return true;
+      if (partialNames?.has(entry) && hasEntryStartingWith(abs, observeInput)) return true;
     } catch {
       continue;
     }
@@ -80,9 +104,17 @@ function firstConcreteGlobPrefixPresent(root, declared) {
  *
  * @param {string} root
  * @param {{ testGlobs?: unknown, coverageRoots?: unknown } | null | undefined} coverage
+ * @param {(absolute: string, kind: string) => void} [observeInput]
  */
-export function declaredInvariantTestsPathPresent(root, coverage) {
-  return firstConcreteGlobPrefixPresent(root, configuredInvariantTestsPaths(coverage));
+export function declaredInvariantTestsPathPresent(root, coverage, observeInput) {
+  const { testGlobs = [] } = coverageOptionsFromConfig({ coverage });
+  const globs = testGlobs.flatMap(braceBranches);
+  return firstConcreteGlobPrefixPresent(
+    root,
+    [...globs, ...configuredCoverageRoots(coverage)],
+    observeInput,
+    new Set(globs.filter((glob) => /^[^*?]*[^*?/][*?]/.test(glob)))
+  );
 }
 
 /**
@@ -140,9 +172,10 @@ export function collectInvariantTestsPathResidual(input = {}) {
  *
  * @param {string} root
  * @param {{ coverageRoots?: unknown } | null | undefined} coverage
+ * @param {(absolute: string, kind: string) => void} [observeInput]
  */
-export function declaredCoverageRootsPresent(root, coverage) {
-  return firstConcreteGlobPrefixPresent(root, configuredCoverageRoots(coverage));
+export function declaredCoverageRootsPresent(root, coverage, observeInput) {
+  return firstConcreteGlobPrefixPresent(root, configuredCoverageRoots(coverage), observeInput);
 }
 
 function residualHasEnforcedInvariant(input) {

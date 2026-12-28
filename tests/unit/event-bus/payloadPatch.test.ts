@@ -27,5 +27,19 @@ describe('payloadPatch (EventBus interceptor helpers)', () => {
     expect(next).toEqual([1, 2]);
     expect(() => applyPayloadPatch([1], [9])).toThrow(/cannot overwrite/);
   });
-});
 
+  it('adds a field named like an Object.prototype member', () => {
+    expect(applyPayloadPatch({ id: '1' }, { constructor: 'acme' })).toEqual({
+      id: '1',
+      constructor: 'acme',
+    });
+  });
+
+  it('keeps a __proto__ key as own data, never as the payload prototype', () => {
+    const patch = JSON.parse('{"__proto__":{"admin":true}}') as Record<string, unknown>;
+    const next = applyPayloadPatch({ id: '1' }, patch) as Record<string, unknown>;
+    expect(next.admin).toBeUndefined();
+    expect(Object.getPrototypeOf(next)).toBe(Object.prototype);
+    expect(Object.keys(next)).toEqual(['id', '__proto__']);
+  });
+});

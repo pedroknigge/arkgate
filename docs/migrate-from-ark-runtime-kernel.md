@@ -1,7 +1,7 @@
 # Migrate from `ark-runtime-kernel` → **ArkGate** (`arkgate`)
 
 **Same product.** Only the npm name and primary CLI names changed.
-Config, baselines, and `/ark-*` skills stay.
+Config and baselines stay. The `/ark-*` skills stay too, except the retired redirect names.
 
 | | Before | After |
 |--|--------|--------|
@@ -26,7 +26,7 @@ npm install -D arkgate
 # pnpm: pnpm remove ark-runtime-kernel && pnpm add -D arkgate
 # yarn: yarn remove ark-runtime-kernel && yarn add -D arkgate
 
-# 2) Refresh gates, skills, MCP templates
+# 2) Refresh gates and skills (the MCP server is optional: --with-mcp)
 npx arkgate-check --install-agent-gates --force
 
 # 3) Verify
@@ -37,17 +37,18 @@ npx arkgate-check --root . --config ark.config.json --strict-config
 One-liner if the old bin is still on the path after installing `arkgate`:
 
 ```bash
-npx arkgate upgrade
+npx arkgate upgrade           # preview, no writes
+npx arkgate upgrade --apply   # installs arkgate@latest and refreshes the gates
 ```
 
-(`ark upgrade` works too — both install `arkgate@latest` and refresh gates.)
+(`ark upgrade` works too.)
 
 ### TypeScript 7
 
-**arkgate@3.8.0+** (including **3.9.x** and **4.0.0**) installs a physically distinct exact TypeScript 6
+**arkgate@3.8.0+** installs a physically distinct exact TypeScript 6
 analysis host and reports required `complete | partial | unavailable` state, so project TypeScript 7
 cannot deduplicate away the JS-API fallback and incomplete analysis cannot satisfy plan or strict
-merge. Prefer **`arkgate@latest`** once **4.0.0** is published, or pin the version you intend.
+merge. Prefer **`arkgate@latest`**, or pin the version you intend.
 If you are still on **3.7.0 or earlier**, upgrade: that release predates the correction (package
 managers could remove the fallback; unavailable `--plan --json` could report `goal.met: true`).
 Keep the project's TypeScript/`tsc` unchanged; require `completeness: complete` from the final
@@ -83,8 +84,7 @@ are additive and do not change inter-layer verdicts when absent.
 + "arkgate": "^4.0.0"
 ```
 
-Prefer `arkgate@latest` for a fresh migration (after **4.0.0** publish), or pin an exact version intentionally.
-Until 4.0.0 is on npm `latest`, the registry may still serve **3.9.2**.
+Prefer `arkgate@latest` for a fresh migration, or pin an exact version intentionally.
 
 Scripts:
 
@@ -93,7 +93,7 @@ Scripts:
 + "check:architecture": "arkgate-check --root . --config ark.config.json --strict-config"
 ```
 
-(`ark-check` still works as a compat alias for one major.)
+(`ark-check` still works as an alias.)
 
 ### CI / GitHub Actions
 
@@ -109,7 +109,9 @@ Composite action:
 + uses: pedroknigge/arkgate@<tag-or-SHA> # the tag matching your arkgate version
 ```
 
-### MCP (Claude / Cursor / `.mcp.json`)
+### MCP (optional; Claude / Cursor / `.mcp.json`)
+
+The write hook, the CLI, and CI do not need the MCP server. If you keep a registration:
 
 ```json
 {
@@ -126,7 +128,7 @@ Then restart the agent / reload MCP.
 
 ### Codex
 
-Re-register the project MCP binding with the new bin:
+Refresh the project hook (add `--with-mcp` only if you want the optional MCP server):
 
 ```bash
 npx arkgate-check --install-agent-gates --tools codex --force
@@ -140,7 +142,7 @@ npx arkgate-check --install-agent-gates --codex-home --force
 npx arkgate-check --install-agent-gates --tools grok --force
 ```
 
-Or edit `.grok/config.toml` → `args` use `arkgate-mcp`.
+If you registered the MCP server: in `.grok/config.toml`, `args` use `arkgate-mcp`.
 
 ### TypeScript imports (runtime / Nest / ESLint only)
 

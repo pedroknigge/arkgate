@@ -62,8 +62,8 @@ function createFixture(): string {
   return root;
 }
 
-function install(root: string, tools: string, host: Host, requireHard = false) {
-  const args = ['--root', root, '--install-agent-gates', '--tools', tools];
+function install(root: string, tools: string, host: Host, requireHard = false, flags: string[] = []) {
+  const args = ['--root', root, '--install-agent-gates', '--tools', tools, ...flags];
   if (requireHard) args.push('--require-write-hook', host);
   return run(ARK_CHECK, args, root, host);
 }
@@ -168,7 +168,7 @@ describe('host-specific enforcement profiles', () => {
 
       const writePath = doctor(root, host);
       expect(writePath.capabilities['merge-gate']).toBe(true);
-      expect(writePath.capabilities['advisory-write']).toBe(true);
+      expect(writePath.capabilities['advisory-write']).toBe(false);
       expect(writePath.capabilities['hard-write']).toBe(hardHost);
       expect(writePath.capabilities['repair-payload']).toBe(repairPayload);
       if (!hardHost) {
@@ -196,7 +196,7 @@ describe('host-specific enforcement profiles', () => {
       } else {
         expect(hard.status).toBe(2);
         expect(`${hard.stdout}\n${hard.stderr}`).toMatch(
-          /advisory-write.*shared CI check/i
+          /no hard local write hook.*shared CI check/i
         );
       }
 
@@ -209,10 +209,10 @@ describe('host-specific enforcement profiles', () => {
     }
   });
 
-  it('keeps every host verdict separate after a mixed install', () => {
+  it('keeps every host verdict separate after a mixed install with the optional MCP server', () => {
     const root = createFixture();
     try {
-      const result = install(root, HOSTS.join(','), 'codex');
+      const result = install(root, HOSTS.join(','), 'codex', false, ['--with-mcp']);
       expect(result.status, result.stderr).toBe(0);
 
       expect(

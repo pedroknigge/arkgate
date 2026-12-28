@@ -517,7 +517,7 @@ export function runPlan(
 export function runDoctor(root, config, files, rules, violations, asJson, options = {}) {
   const completeness = normalizeAnalysisCompleteness(options.completeness);
   const analysisComplete = completeness === ANALYSIS_COMPLETENESS.complete;
-  const cov = computeCoverage(root, config, files, rules);
+  const cov = options.coverage ?? computeCoverage(root, config, files, rules);
   const summary = summarizeViolations(violations);
   const configPath = options.configPath ?? path.join(root, 'ark.config.json');
   const configMissing = options.configMissing ?? !fs.existsSync(configPath);

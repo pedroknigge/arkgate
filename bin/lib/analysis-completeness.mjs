@@ -146,7 +146,8 @@ export function startApplyNextLine(root, doctorCommand) {
     count === 1
       ? "1 tsconfig file extends a package that isn't installed"
       : `${count} tsconfig files extend packages that aren't installed`;
-  return `Start apply complete. Next: \`${pm} install\`, then ${doctorCommand}. ${fact}, so a check before that install is a partial count.`;
+  const where = fs.realpathSync(root) === process.cwd() ? '' : ` in ${root}`;
+  return `Start apply complete. Next: \`${pm} install\`${where}, then ${doctorCommand}. ${fact}, so a check before that install is a partial count.`;
 }
 
 /** Public diagnostic id for a verdict asked to certify an empty file set. */
@@ -222,10 +223,19 @@ export function emptyAnalysisRefusal(input = {}) {
   return { ruleId: EMPTY_ANALYSIS_RULE_ID, message, nextAction };
 }
 
-/** Path-only classified count. `undefined` when no layers — caller keeps the include-only meaning. */
-export function classifiedCountFromFiles(files, layers, layerForFile, root) {
+/**
+ * Path-only classified count, stopped at `limit`: the refusal only asks whether
+ * any file is classified. `undefined` when no layers — caller keeps the
+ * include-only meaning.
+ */
+export function classifiedCountFromFiles(files, layers, layerForFile, root, limit = Infinity) {
   if (!Array.isArray(layers) || layers.length === 0 || typeof layerForFile !== 'function') {
     return undefined;
   }
-  return files.filter((abs) => layerForFile(root, abs, layers)).length;
+  let count = 0;
+  for (const abs of files) {
+    if (count >= limit) break;
+    if (layerForFile(root, abs, layers)) count += 1;
+  }
+  return count;
 }

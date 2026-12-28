@@ -181,7 +181,7 @@ export function buildBaselineHonesty(input = {}) {
  *   selfHost?: boolean,
  *   motherCli?: boolean,
  *   nativeFailClosed?: boolean | null,
- *   nativeFailClosedPolicy?: 'required' | 'unsupported' | 'none',
+ *   nativeFailClosedPolicy?: 'required' | 'optional' | 'unsupported' | 'none',
  * }} [extras]
  */
 export function buildWritePathHonesty(activeHost, hardWriteActive = false, extras = {}) {
@@ -205,9 +205,7 @@ export function buildWritePathHonesty(activeHost, hardWriteActive = false, extra
   const effectiveHard =
     Boolean(hardWriteActive) && hardCapable && !softWriteHost && hardAllowed;
   const nativeFailClosedPolicy =
-    extras.nativeFailClosedPolicy === 'required' ||
-    extras.nativeFailClosedPolicy === 'none' ||
-    extras.nativeFailClosedPolicy === 'unsupported'
+    ['required', 'optional', 'none', 'unsupported'].includes(extras.nativeFailClosedPolicy)
       ? extras.nativeFailClosedPolicy
       : HOST_SUPPORT_MATRIX[host]?.nativeFailClosed ?? (hardCapable ? 'unsupported' : 'none');
   const nativeFailClosed =

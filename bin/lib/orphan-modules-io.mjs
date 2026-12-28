@@ -123,10 +123,12 @@ function reachFrom(rel, text, candidates, byBase) {
     if (!hits.has(file)) hits.set(file, why);
   };
   for (const match of text.matchAll(QUOTED)) {
-    if (inComment(text, match.index)) continue;
     const literal = match[2];
     const base = literal.slice(literal.lastIndexOf('/') + 1);
-    for (const file of byBase.get(base) ?? []) {
+    const files = byBase.get(base);
+    // Last: it reads back to the line start, and one line can hold thousands of strings.
+    if (!files || inComment(text, match.index)) continue;
+    for (const file of files) {
       const exact = literal === file || literal.endsWith(`/${file}`) || relativeTo(rel, literal) === file;
       const bare = literal === base && !base.startsWith('index.');
       if (exact || bare) mark(file, `${rel} names it by path`);

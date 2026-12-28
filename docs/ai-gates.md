@@ -25,9 +25,9 @@ overview: [develop.md](develop.md) · hub: [README.md](README.md).
 
 | Host | Write-time boundary | Hard merge boundary |
 |------|---------------------|---------------------|
-| **Claude Code** | Hard PreToolUse for listed ops when installed + trusted + (for `hard:true`) runtime-observed | Required `arkgate-check --strict-merge` status |
+| **Claude Code** | Hard PreToolUse for listed ops when installed + trusted + (for `hard:true`) runtime-observed; the write still lands when the hook cannot run | Required `arkgate-check --strict-merge` status |
 | **Grok Build** | Hard PreToolUse for listed ops when installed + trusted + `failClosed` + (for `hard:true`) runtime-observed | Required `arkgate-check --strict-merge` status |
-| **Google Antigravity** | Hard PreToolUse for listed write tools when installed + trusted + (for `hard:true`) runtime-observed | Required `arkgate-check --strict-merge` status |
+| **Google Antigravity** | Hard PreToolUse for listed write tools when installed + trusted + (for `hard:true`) runtime-observed; the write still lands when the hook cannot run | Required `arkgate-check --strict-merge` status |
 | **Cursor** | Hard preToolUse for Write/StrReplace when installed + trusted + `failClosed` + runtime-observed | Required CI status (same check) |
 | **OpenAI Codex** | Hard PreToolUse for complete local `apply_patch` in CLI/Desktop when installed + trusted + runtime-observed | Required CI status (same check) |
 | **OpenCode** | **Advisory / best-effort** (MCP + optional experimental plugin) — **not** a hard boundary | Required CI status (same check) |
@@ -48,8 +48,11 @@ while a required merge status is the one boundary a repository can make every wr
 Prefer fail-closed honesty over fake hard guarantees on advisory hosts.
 
 **Write-gate order:** install and trust the host pre-hook first (hard when the host
-can do it). MCP `ark_prepare_write` is fallback when that path is missing or
-fail-open. OpenCode is MCP-only. Required CI is always the merge line.
+can do it). When that path is missing or fail-open, run the CLI:
+`npx ark-check --root . --config ark.config.json --strict` (or `ark preflight --changes <file>`
+for one batch). The Ark MCP server is optional ([opt in](#optional-mcp-server)); its
+`ark_prepare_write` is one more fallback when it is registered. OpenCode has no hook, so its gate
+is the CLI and CI. Required CI is always the merge line.
 
 Everything below uses the same `ark.config.json` as `arkgate-check` / `ark-check` (CI) — one
 rules file shared by every surface. From **4.0**, optional **ArkRules** (`arkRules` map +
@@ -76,8 +79,8 @@ npx arkgate start --apply  # apply exactly the previewed setup
 # or: npx ark init
 ```
 
-`ark start` detects one active host and previews a compact setup (≤5 files / 25 KB). Nothing is
-written until `--apply`, which rejects stale inputs. Select a host with `--tools <host>`; use the
+`ark start` detects one active host and previews a compact setup (at most 8 gate files and
+less than 32 KB). Nothing is written until `--apply`, which rejects stale inputs. Select a host with `--tools <host>`; use the
 broader installer below only for the full `/ark-*` inventory.
 
 You can also generate only the starter gate files for common agent runtimes and CI:
@@ -86,19 +89,53 @@ You can also generate only the starter gate files for common agent runtimes and 
 npx arkgate-check --install-agent-gates
 ```
 
-The command writes templates for `.mcp.json`, Claude hooks, Cursor MCP/rules,
-GitHub Actions, `AGENTS.md`, Codex `.codex/hooks.json` plus a TOML snippet under `docs/`, and (when
-selected) Grok Build project files under `.grok/`, Antigravity `.agents/hooks.json` plus
-`.agents/mcp_config.json`, and OpenCode
-`opencode.json` MCP registration. It skips existing files unless
-you pass `--force`, so review and commit only the templates that match your project.
+The command writes templates for Claude hooks, Cursor hooks/rules, GitHub Actions, `AGENTS.md`,
+Codex `.codex/hooks.json`, and (when selected) the Grok Build hook under `.grok/` and Antigravity
+`.agents/hooks.json`. It skips existing files unless you pass `--force`, so review and commit only
+the templates that match your project. It does **not** register the Ark MCP server.
+
+### Optional MCP server
+
+The write hook and CI enforce the contract. The Ark MCP server is advisory: the agent must call
+it, and every answer is also in the CLI (`ark status --json`, `ark-check`, `ark preflight`). A
+registered stdio server is also one more process for each open agent session. Therefore new
+installs do not register it, and no doctor verdict depends on it. Ask for it explicitly:
+
+```bash
+npx arkgate start --with-mcp --apply
+npx arkgate-check --install-agent-gates --tools claude --with-mcp
+```
+
+| Host | Registration file |
+|------|-------------------|
+| Claude Code | `.mcp.json` |
+| Cursor | `.cursor/mcp.json` |
+| Codex | `.codex/config.toml` (and `$CODEX_HOME/config.toml` with `--codex-home`) |
+| Grok Build | `.grok/config.toml` |
+| Antigravity | `.agents/mcp_config.json` |
+| OpenCode | `opencode.json` |
+
+- **Launch:** the registration starts `node node_modules/arkgate/bin/ark-mcp.mjs` directly, with no
+  package-manager wrapper process. In a workspace package whose arkgate is hoisted, the path points
+  up to the workspace `node_modules`. The package runner (`npx`, `pnpm exec`, `yarn`, `bunx`) is used
+  only when that file cannot exist, such as Yarn Plug'n'Play.
+- **Your registration is the record.** `ark upgrade` keeps an existing `ark` entry and changes a
+  wrapper launch that Ark generated to the direct one; your `env` and other keys stay. It never adds
+  an entry where there is none, and an empty `mcpServers` object counts as none. A command that you
+  wrote yourself is not changed.
+- **Opt out:** delete the `ark` entry. Nothing else depends on it.
+- **A present entry must be correct.** `--require-gates` still denies a registration that does not
+  start exactly one Ark server for this project root. Repair it or remove it. In the registry
+  file of another host, only a launch that Ark can read and that names another project is denied.
+- **Ark does not guess at TOML.** An `ark` entry that is inline or dotted, or whose `args` use more
+  than one line, stays as it is. Ark never adds a second definition beside it.
 
 **Doctor (W5):** `ark-check --doctor --json` includes `doctor.writePath`
 (`mode`: `repair` | `reject-only` | `mcp-only` | `none`, plus `prepareWrite` /
 `autoPatch` flags), the supported profile for the active host, and the evidence actually found.
 `writePath.enforcementState` separately reports `supported`, `analyzed`, `configured`, `installed`,
 `runtimeObserved`, `operation`, `operationCoverage`, `active`, `bypassable`, `required`, and `hard`
-with structured evidence for local hooks, advisory MCP, and CI. Its public schema is
+with structured evidence for local hooks, the optional MCP registration, and CI. Its public schema is
 `arkgate/schema/enforcement-state`; `enforcementLadder` remains a compatibility projection. Doctor
 leaves hook trust and required-status policy `unverified` without runtime/provider evidence and
 prints an explicit red flag for installed-but-unverified local hooks. Only a fresh covered
@@ -117,44 +154,74 @@ supported smells on touched paths. Companion plan JSON: `plan.patternBets[]` wit
 — never treat as write-boundary `autoPatch` / mechanical-safe. See
 [package-surface.md](package-surface.md) and [brownfield-adoption.md](brownfield-adoption.md) §6.
 
-If your project uses Codex or Grok, treat MCP registration as part of the default
-setup, not an optional extra. Ark works best when the agent can call `ark_manifest`
-before it writes code; that is the fast path to avoiding architecture drift during
-generation. Registration on disk is not runtime proof: after the host starts the server, call
+If you register the optional MCP server, registration on disk is not runtime proof: after the host
+starts the server, call
 `ark_identity` with `project.expectedRoot` set to the exact project's absolute root and require
 a `matched`, authoritative binding. Then call `ark_manifest` with that root plus the returned
 project id before using project evidence.
 
 ## Claude Code — hook (recommended, hard block)
 
-`ark-mcp --hook` is a one-shot PreToolUse gate: it reads the hook payload from stdin, computes the **post-edit** file content, validates it, and exits `2` (block, violations on stderr) or `0` (allow). The agent sees the violations and self-corrects.
+`ark-mcp --hook` is a one-shot PreToolUse gate: it reads the hook payload from stdin, computes the **post-edit** file content, validates it, and exits `2` (block, violations on stderr) or `0` (allow). (Antigravity counts a decision only with exit `0`, so there the deny is JSON on stdout.) The agent sees the violations and self-corrects.
 
 Like `ark-check --baseline`, the hook ratchets: an edit is blocked only when it **adds**
 violations relative to the file's current on-disk state, so files with pre-existing
 (baselined) violations stay editable — they just can't get worse. New files block on
 every violation. A contract failure (`WRITE_GATE_UNAVAILABLE`, e.g. a referenced ArkRules
 file missing) is never ratcheted: it blocks edits to existing files as well as new ones.
-The Codex `apply_patch` atomic preflight ratchets ArkRules-plane findings (`ARKRULE_*`,
-`INVARIANT_*`) the same way against the base tree: debt the repository already has is
-reported as a warning (`preExisting: true`), and only findings the patch adds block.
+The Codex `apply_patch` atomic preflight ratchets the same way against the base tree, for
+every finding that `ark-check --update-baseline` can freeze: layer edges, forbidden globals,
+capabilities, cycles, publish metadata, and the ArkRules, ArkRun and ArkOrder planes. Debt
+the repository already has is reported as a warning (`preExisting: true`), and only findings
+the patch adds block. A type-only import excuses no value import. The project-wide safety
+totals are never old debt. The deny names the file and line of each finding.
+`ark_prepare_change` and `ark preflight` share this verdict.
 
-The hook classifies import targets with the same `layerForRelativePath` specificity as
-`ark-check` (an explicit file pattern beats a broader glob such as `src/lib/**`).
+Missing evidence ratchets too. A file with a syntax error, or a tsconfig that TypeScript cannot
+read, does not block a patch that repairs it or that does not touch it: the patch passes, and
+the answer names what is still not judged in full (`baseCompletenessReasons` and
+`candidateCompletenessReasons` in JSON). A patch blocks when it adds such a gap, or when a file
+that it writes does not parse; the deny then names the reason, for example `PARSE_FAILURE`, and
+the file. When the facts are `unavailable`, every patch blocks with that reason.
+
+The Write/Edit hook, `validate_code` and `ark_prepare_write` find the target of an import with
+the module resolution of `ark-check`: TypeScript, with the nearest tsconfig or the one of
+`--tsconfig`. This covers path aliases, `baseUrl`, `extends`, workspace links, package `exports`
+and `imports`, and the own package name. An import of an asset (`.json`, `.css`, `?raw`, `?url`)
+or of a declaration without JavaScript is not a layer edge. A target that does not exist yet is
+judged by its path. If a tsconfig cannot be read, an import that needs it is not judged, and the
+hook says so on stderr. In a scanned file, a write that closes a two-file import cycle is blocked
+when `cyclePolicy` is `strict`.
+
+The layer of a target comes from the same `layerForRelativePath` specificity as `ark-check` (an
+explicit file pattern beats a broader glob such as `src/lib/**`).
 `LEXICAL_EVIDENCE_INCOMPLETE` means the single-file check is provisional — `ark-check`
 on the tree is the authority. Do not move files solely because the hook named a layer.
+
+### Compiled-code cache
+
+On Node 22.1 or later the hook, the MCP server, and `ark-check` keep compiled code between runs
+in `arkgate-<uid>/compile-cache` below the system temp directory. Only your user can open it.
+It never holds a verdict. `NODE_DISABLE_COMPILE_CACHE=1` turns it off; `NODE_COMPILE_CACHE=<dir>`
+moves it.
 
 ### Opt-in resident hook pilot (Z07)
 
 Set `ARK_RESIDENT_HOOK=1` on both `ark-mcp` and its hook command. The pilot reuses the
-authoritative evaluator without caching decisions; stale inputs fall back one-shot.
-It is off by default, and `ApplyPatch` always uses the atomic one-shot preflight.
+authoritative evaluator without caching decisions. A changed tsconfig, `package.json` or lockfile
+builds the evaluator again; after a changed contract or TypeScript library the hook runs one-shot
+and that server gives up the endpoint.
+It is off by default. The server acknowledges a hook at once. Without that acknowledgement the
+hook runs one-shot; with it, the hook waits up to 5 s for the verdict (15 s for a patch), or
+`ARK_RESIDENT_HOOK_TIMEOUT_MS`. One server per project answers. When it stops, or is killed,
+another open server of the same project takes over.
 With that MCP resident, `ark-check --doctor --json --resident` reuses canonical facts but
 recomputes live doctor surfaces; an absent or invalid snapshot falls back to the cold CLI.
 
 ### Opt-in repair payload (W4)
 
 Default is **hard block with prose** on stderr. Hosts that can re-inject a fixed write
-can enable a **machine-readable repair payload** (still exit `2` — **never** silent write):
+can enable a **machine-readable repair payload** (still a deny — **never** silent write):
 
 | Enable | Effect on deny |
 |--------|----------------|
@@ -165,11 +232,13 @@ can enable a **machine-readable repair payload** (still exit `2` — **never** s
 
 ```json
 {
-  "schemaVersion": "1.3",
+  "schemaVersion": "1.5",
   "mode": "lexical-compatibility",
   "valid": false,
   "completeness": "partial",
   "completenessReasons": [{ "code": "LEXICAL_EVIDENCE_INCOMPLETE", "message": "…" }],
+  "diagnostics": [{ "ruleId": "LAYER_IMPORT_VIOLATION", "location": { "file": "src/domain/use.ts", "line": 1 }, "nextAction": "…" }],
+  "enforcement": { "activeHost": "claude", "localWrite": { "installed": true, "hard": false } },
   "repair": true,
   "decision": "deny",
   "filePath": "src/domain/use.ts",
@@ -187,9 +256,11 @@ can enable a **machine-readable repair payload** (still exit `2` — **never** s
 
 When no mechanical-safe patch applies, `autoPatch` is `null` (host still re-reasons or uses
 `ark_prepare_write` / judgment). Grok deny JSON also includes `autoPatch` + `"repair": true`
-when repair mode is on.
+when repair mode is on. Antigravity shows the agent only the `reason`, so there `ARK_AUTOPATCH_JSON:…`
+is at its end.
 
-`--install-agent-gates` writes Claude/Grok/Codex PreToolUse commands with `--hook-repair` enabled.
+`--install-agent-gates` writes the write hook of each host (Claude, Codex, Cursor, Grok, Antigravity)
+with `--hook-repair` enabled.
 Reject-only installs: drop `--hook-repair` (or unset `ARK_HOOK_REPAIR`).
 
 Add to your project's `.claude/settings.json`:
@@ -203,7 +274,7 @@ Add to your project's `.claude/settings.json`:
         "hooks": [
           {
             "type": "command",
-            "command": "npx ark-mcp --hook --hook-repair --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json"
+            "command": "npx ark-mcp --hook --hook-repair --fail-on-new-smells --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json"
           }
         ]
       }
@@ -212,18 +283,26 @@ Add to your project's `.claude/settings.json`:
 }
 ```
 
-That's the whole setup. Try asking the agent to import a persistence adapter from your domain layer:
+That's the whole setup. The installer writes a longer command that does the same without the package
+runner; see [How a hook starts](#how-a-hook-starts). Claude Code lets a tool call continue when a hook
+cannot run. From v2.1.295 you can add `"onFailure": "block"` to the hook to change that; Ark does not
+set it, because its effect in older versions is not documented.
+
+Try asking the agent to import a persistence adapter from your domain layer:
 
 ```
-Ark architecture gate blocked this write to src/domain/order.ts (layer: DomainModel):
-- [FORBIDDEN_PATTERN] Forbidden pattern matched: /from ['"].*\/(infra|adapters|persistence|db)/i (line 1)
-- [FORBIDDEN_IMPORT] Forbidden import target: "../adapters/persistence/pg-order-repository". (line 1)
-Fix the violations and retry. After ark_identity matches, call ark_manifest with the same project expectation for the authoritative contract.
+blocked src/domain/order.ts — Layer "DomainModel" must not import "PersistenceAdapters".
+Next: Define a port in DomainModel, inject the PersistenceAdapters implementation, test at the public interface, then preflight again.
+[LAYER_IMPORT_VIOLATION]
+…
+Fix: Depend on a port/interface owned by an inner layer instead, or move this code to a layer allowed to make this import.
 ```
 
 ## Claude Code — SessionStart context injection (know the rules before the first token)
 
 The write gate teaches by rejection; the SessionStart hook teaches up front.
+It runs on every host with hooks; see
+[Session start, turn end, and shell writes](#session-start-turn-end-and-shell-writes-every-host).
 `ark-mcp --session-context` prints a compact contract summary — layers, forbidden
 globals, denied-edge count, baseline state, and the check command — which Claude Code
 injects into the agent's context at session start:
@@ -236,7 +315,7 @@ injects into the agent's context at session start:
         "hooks": [
           {
             "type": "command",
-            "command": "npx ark-mcp --session-context --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json"
+            "command": "npx ark-mcp --session-context --format claude --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json"
           }
         ]
       }
@@ -252,21 +331,178 @@ Ark architecture contract governs this project (ark.config.json is authoritative
 Layers:
   - DomainModel: src/domain/** — forbidden globals: fetch, process, Date.now, Math.random
   - PersistenceAdapters: src/adapters/persistence/**
-Rules: 10 denied layer edge(s). Full authoritative contract: ark_manifest after ark_identity.
+Rules: 10 denied layer edge(s). Full contract: ark.config.json.
 Baseline: 3 frozen violation(s) — only NEW violations fail; do not add to them.
-After edits run: npx ark-check --root . --config ark.config.json --strict
+After edits run: npx ark-check --root . --config ark.config.json --strict-config --baseline
+If Ark reports violations, fix the architecture instead of weakening the gate.
 ```
+
+The command has `--baseline` only when the project has a baseline file.
 
 The hook belongs in the **project's** `.claude/settings.json` (that's what
 `--install-agent-gates` generates). An existing `.claude/settings.json` (or `.codex/hooks.json`)
-is **merged**, not skipped or replaced: Ark upserts only its own `SessionStart` / `PreToolUse`
+is **merged**, not skipped or replaced: Ark upserts only its own `SessionStart` / `PreToolUse` / `Stop`
 `arkgate-mcp` entries and keeps `permissions`, `env`, other hook events, and your own hook
 entries; re-running is a no-op. Only a file that is not a JSON object is left untouched (and
 `--require-write-hook` then refuses until you fix it or pass `--force`). It is also safe by construction if you prefer it in
 your global settings: without an `ark.config.json` in the project, `--session-context`
 prints nothing and exits 0, so non-Ark projects are untouched.
 
-## Claude Code — MCP server (contract discovery + on-demand validation)
+## Session start, turn end, and shell writes (every host)
+
+The write hook sees only the edit tools of the host. A heredoc, `sed -i`, `tee`, `git apply`, or
+`node` writes a file without that hook. `--install-agent-gates`, `ark start`, and `ark upgrade`
+install three more hooks beside it. **None of them is a write boundary.** In the host matrix
+`operationCoverage.shell` stays `false`, and `--require-write-hook` does not ask for them. Required
+CI stays the gate for every path.
+
+<!-- arkgate:turn-matrix:start -->
+| Host | Session context | Turn-end event | Can hold the turn | Pre-shell event | Undecided shell write |
+|------|-----------------|----------------|-------------------|-----------------|-----------------------|
+| Claude Code | `SessionStart` | `Stop` | Yes | PreToolUse `Bash` | Runs; the agent gets a message |
+| Grok Build | `SessionStart` (output ignored) | `Stop` | **No** (output ignored) | PreToolUse `Bash` | Runs; the hook says nothing |
+| Google Antigravity | `SessionStart` | `Stop` | Yes | PreToolUse `run_command` | Runs; the agent gets a message |
+| Cursor | `sessionStart` | `stop` | Yes | `beforeShellExecution` | Runs; the agent gets a message |
+| OpenAI Codex | `SessionStart` | `Stop` | Yes | PreToolUse `Bash` | Runs; the agent gets a message |
+<!-- arkgate:turn-matrix:end -->
+
+The table follows the vendor documentation of 2026-12-27. Ark tests each shape with started hook
+processes and the documented payloads, not inside each host.
+
+**Output ignored:** Grok Build reads the output of a hook only for `PreToolUse` and
+`UserPromptSubmit`. `SessionStart` and `Stop` are passive there, so the agent does not get the
+contract summary, and the turn-end check cannot hold the turn. Ark installs both hooks, but only the
+write gate and CI count on Grok Build. OpenCode has none of these hooks.
+
+Vendor documentation: [Claude Code](https://code.claude.com/docs/en/hooks) ·
+[Codex](https://learn.chatgpt.com/docs/hooks) ·
+[Cursor](https://cursor.com/docs/hooks) ·
+[Grok Build](https://docs.x.ai/build/features/hooks) ·
+[Antigravity](https://antigravity.google/docs/hooks/).
+
+### How a hook starts
+
+A package runner (`npx`, `pnpm exec`, `yarn`) adds its own start time to each hook. When `arkgate` is
+installed in the project (`node_modules/arkgate`), the generated command is
+`node -e "…" arkgate-mcp …`. It loads the installed launcher in the same process.
+
+- **It finds the project.** The search starts at the root variable of the host
+  (`CLAUDE_PROJECT_DIR`, `CURSOR_PROJECT_DIR`, `GROK_WORKSPACE_ROOT`), or else at the directory in
+  which the host starts the hook, and goes up. A session in a subfolder finds the same package.
+- **It is not weaker than the runner.** If the launcher does not load, for example in a checkout
+  without `node_modules`, the command starts the package runner with the same arguments and gives
+  back its exit code. So one committed file serves the whole team.
+- **One text for each shell.** The program has no `$`, `%`, backtick, or inner double quote, so that
+  `sh`, Git Bash, PowerShell, and `cmd.exe` read it in the same way. Ark tests it with `sh`; the
+  Windows shells are not tested.
+- **The runner stays** without a local install, with Yarn Plug'n'Play, with Bun, with a Node.js
+  version that pnpm manages, and for the **Codex write gate**. Codex skips a hook whose text changed
+  until you trust it again, so a faster text could turn that gate off.
+
+### Session context (`--session-context --format <host>`)
+
+The hook prints the contract summary in the JSON shape of the host. `--format` takes `claude`,
+`codex`, `cursor`, `grok`, or `antigravity`; without it the output is plain text. The hook looks
+for the nearest `ark.config.json` above the session directory, so a session that starts in
+`packages/x` gets the contract of the repository. Without a contract it prints nothing and exits 0.
+
+### Turn-end check (`--stop-hook --format <host>`)
+
+When the agent wants to end its turn, the hook compares the work tree with the commit that was
+`HEAD` at the start of the session: commits of the session, tracked changes, and untracked files.
+It uses the rules and the baseline of `ark-check --changed`.
+
+- **It holds the turn** when the work tree adds a violation that this commit does not have. The
+  agent gets the first violation (`file:line`, rule id), one next step, and the count of the others.
+  A contract that got weaker, is deleted, or is not readable, and a baseline that grew, are held too.
+  The source is judged also when the contract or the baseline changed.
+- **Old violations are not held:** the ones of the start commit, of a file that only moved, and of a
+  commit from before the session that a pull or a merge brought. A file that the baseline froze is
+  held after a move, because CI needs a new baseline entry for the new path.
+- **Your uncommitted work from before the session is not held.** The session hook records the changed
+  source and JSON files with their hashes. A violation is skipped only while its file, the imported
+  file, the contract, and the module resolution still have that content. When the agent changes one
+  of them, the violation is held. More than 2,000 changed files are not recorded, and a file of more
+  than 1 MB is not: their violations are held.
+- **Start of the session:** the session hook records it. Without that hook, or in a session without
+  an id, the first turn end compares with `HEAD`, and only CI sees what that turn committed.
+- **Commits of the session** are the ones that a command in this work tree made after the start,
+  also when they are already pushed. The check reads them from the reflog of `HEAD`. A new commit
+  that a pull brought from a remote, and an old commit that a rebase only moved, do not count.
+  Without a reflog, each commit made after the start counts.
+- **Each contract counts.** In a repository with more than one `ark.config.json`, the nearest
+  contract judges each changed file, wherever the session started.
+- **Module resolution:** a changed `tsconfig*.json`, `jsconfig*.json`, or resolution field of
+  `package.json` (`imports`, `exports`, `main`, `types`) starts a check of the whole contract. A base
+  config with another name does not. The check does not see a file that git ignores.
+- **It does not loop.** The turn ends with a message when the same content was already reported in
+  this session, or after three holds in one chain of continuations. A host that sends no loop field
+  is held once for the same set of violations. A violation that was reported and then committed is
+  not reported again. The hook reads `stop_hook_active` (Claude Code,
+  Codex), `loop_count` (Cursor; the installed hook also sets `loop_limit: 3`), and
+  `continuationActive` (Antigravity). A turn that you cancelled is not checked.
+- **It is cheap when nothing changed.** Without a changed governed file or contract file, it does
+  not load TypeScript. It also remembers the content that was clean, for seven days, in your private
+  directory below the system temp directory.
+- **It never traps the agent.** On an internal error or a time limit the turn ends, and the message
+  says that the check did not run and that CI is the gate. The installed host timeout is 120 s; the
+  check stops itself after 100 s. `ARK_STOP_HOOK_TIMEOUT_MS` changes that second limit.
+- **No git repository, or no commit yet:** no hold, and one note per session. The same applies when
+  the analysis is partial and finds no new violation.
+
+### Pre-shell check (`--shell-hook --format <host>`)
+
+Before a shell command runs, the hook looks for output redirects, heredocs, `sed -i`, `perl -i`,
+`tee`, `git apply`, `patch`, `cp`, and `mv` onto a governed source path.
+
+- **Deny** only when all of these are true: the command holds the complete new text (one literal
+  heredoc into `cat >` or `tee`, with no append and no expansion), the target is a literal governed
+  path, no `cd` comes before it, and the write hook denies that text for that path.
+- **Advise** for each other write that it recognizes. The command runs, and the agent gets a message
+  that names the files and the check to run. The hook never asks: an agent that works alone has
+  nobody to answer. Claude Code and Codex get context without a decision; Cursor and Antigravity get
+  "allow" with a message. Grok Build documents no message beside an allow, so there the hook says
+  nothing. The hook judges all the texts of one command together and stops after 20 s; what it did
+  not judge gets the message.
+- **Silent** for all other commands. A command without a candidate pattern starts no analysis.
+  The check takes about as long as an empty Node process, plus the package runner where the hook
+  [still needs it](#how-a-hook-starts). Cursor filters the command text first, so a plain command
+  starts nothing there.
+
+This check is best effort and is **not complete**. It does not see an interpreter (`node -e`,
+`python`), a script, `xargs`, a glob, or a path in a variable. If the check itself fails, the
+command runs. The turn-end check and CI see the result.
+
+### Existing installs
+
+An install without these hooks stays valid: no gate turns red. `ark-check --doctor --all` lists the
+turn-end check per host, and the JSON has it in
+`doctor.writePath.inventory.hosts.<host>.turnEndCheck`. In a hook file that you changed, `ark
+upgrade` adds the missing Ark groups, brings an Ark command that ArkGate generated to the new
+version and `--format`, and keeps your arguments, entries, and keys. An Ark hook that your project
+starts with its own launcher keeps that launch text byte for byte, and a new session hook in the file
+starts in the same way. New shell and turn-end hooks use the generated launcher: a gate launcher can
+exit 2 when it fails, and then a checkout without packages could not run its install command. While
+your launch text itself still names an older ArkGate version, the upgrade leaves that file, names
+it, and writes the others. If you remove a
+group after an upgrade, `ark upgrade` does not add it again, also not in a later release;
+`ark-check --install-agent-gates --tools <host> --force` does. `ark start --remove-host <host>` takes
+out all Ark groups and leaves yours.
+
+**Antigravity:** the matcher of an older install names only retired tools, so that hook does not run
+on a current version. `ark upgrade` replaces the matcher when you did not edit the group. Until then
+the doctor does not count the file as a hard gate.
+
+**Codex trust:** Codex trusts each hook by the hash of its definition and skips a new or changed
+hook until you review it. After an install or an upgrade, open `/hooks` in Codex and trust the
+session, shell, and turn-end hooks. When `arkgate` is a dependency of the project, the write-gate
+command stays the same, so its trust stays. Without that dependency the command names the version
+(`npx -y -p arkgate@<version>`), so each upgrade changes it: trust the write gate again too, or it
+does not run.
+
+## Claude Code — optional MCP server (contract discovery + on-demand validation)
+
+Register it with `--with-mcp`; see [Optional MCP server](#optional-mcp-server).
 
 The MCP server exposes tools plus one compatibility resource that agents can use proactively
 (not an exhaustive list — `tools/list` is authoritative):
@@ -285,13 +521,11 @@ The MCP server exposes tools plus one compatibility resource that agents can use
 - **`validate_code`** (tool) — validates a snippet against the architecture on demand (the write-path gate). May return additive **`autoPatch`** (W1) for mechanical-safe import-type rewrites.
 - **`ark_prepare_write`** (tool) — **W2:** place + constrain + validate + optional autoPatch + judgmentBrief + contentHash in one call (composes `ark_place` + write gate).
 - **`ark_prepare_change`** (tool) — **T02–T05:** read-only atomic create/update/delete preflight with cross-file edge/cycle findings and candidate fingerprints. Optional `changeMap` accepts strict schema `1.0` intent and returns its hash plus satisfied/missing/contradictory/unplanned structural convergence; behavioral completion is not evaluated. Omission is supported. MCP registration remains advisory unless the host makes invocation non-bypassable.
-- **3.7.0 corrective boundary:** the compiler-free candidate graph can miss aliases/workspace
-  edges that final TypeScript-backed CI resolves. Keep the strict CI backstop mandatory while
-  [Phase Z](https://github.com/pedroknigge/arkgate/blob/main/docs/plans/enforcement-truth-at-speed/README.md)
-  restores differential parity.
+  The preflight resolves imports as `ark-check` does (aliases, workspaces). Required CI stays the
+  merge boundary.
 - Blocking CLI/MCP/hook diagnostics include the same deterministic `nextAction`. `AGENTS.md`, skill
   catalogs, session prose, and live LLM calls are not inputs to the enforcement verdict.
-- **`ark_place`** (tool) — given a target file path, returns its layer, forbidden globals, and which layers it may / must not import. Call it *before* writing a new file so generated code lands in a governed location.
+- **`ark_place`** (tool) — given a target file path, returns its layer, forbidden globals, and which layers it may / must not import. `filePath` can be absolute, in any spelling of the root; the answer gives it relative to the project. Call it *before* writing a new file so generated code lands in a governed location.
 - **`ark_check`** (tool) — runs the full architecture check and returns structured violations (applies the baseline automatically when one exists).
 - **`ark_coverage`** (tool) — per-layer file counts, the full unclassified-file list, and layers whose patterns match nothing.
 
@@ -307,11 +541,11 @@ is always unverified/non-authoritative.
 Only `overallOk` combines them; a graph-clean result cannot paint an unverified binding,
 incomplete analysis, empty/partial coverage, or inactive gates green.
 
-Tools appear in the agent's tool list automatically — no skill or doc-reading needed — so the
-agent can query the contract instead of shelling out and parsing.
+When the server is registered, its tools appear in the agent's tool list. The CLI gives the same
+answers without it.
 
 ```bash
-claude mcp add ark -- npx ark-mcp --root . --config ark.config.json
+claude mcp add ark -- node node_modules/arkgate/bin/ark-mcp.mjs --root . --config ark.config.json
 ```
 
 or in `.mcp.json`:
@@ -321,18 +555,20 @@ or in `.mcp.json`:
   "mcpServers": {
     "ark": {
       "type": "stdio",
-      "command": "npx",
-      "args": ["ark-mcp", "--root", ".", "--config", "ark.config.json"]
+      "command": "node",
+      "args": ["node_modules/arkgate/bin/ark-mcp.mjs", "--root", ".", "--config", "ark.config.json"]
     }
   }
 }
 ```
 
-Use both: the MCP server for discovery, the hook for enforcement.
+The hook enforces; the MCP server only answers questions.
 
 ## Cursor
 
-Cursor supports MCP servers (`.cursor/mcp.json`) and project hooks (`.cursor/hooks.json`):
+Cursor supports project hooks (`.cursor/hooks.json`). This is the write gate; the installer adds
+the [three hooks for session start, turn end, and shell](#session-start-turn-end-and-shell-writes-every-host)
+beside it:
 
 ```json
 {
@@ -357,7 +593,8 @@ A hook without `failClosed` is fail-open: if the checker cannot run, the write s
 Cursor does **not** guarantee Write `updated_input` reinjection — the agent must fix and retry
 from `agent_message`. Shell, Tab, and human edits still rely on CI.
 
-Pair with MCP + a rules file so the agent also calls advisory tools. `.cursor/rules/ark.mdc`:
+Pair with a rules file so the agent also runs the CLI. The installer generates
+`.cursor/rules/ark.mdc`; its core is:
 
 ```markdown
 ---
@@ -365,11 +602,14 @@ description: Ark architecture contract
 alwaysApply: true
 ---
 
-Before trusting Ark MCP evidence, call `ark_identity` with `project.expectedRoot`
-set to the exact project root. Then call `ark_manifest`. The write gate is the project `.cursor/hooks.json` pre-hook when installed,
-trusted, and `failClosed`. Call MCP `ark_prepare_write` / `validate_code` only
-as fallback if that hook is missing or fail-open.
+`ark.config.json` is the authoritative Ark contract: place each file in the layer it declares.
+The write gate is the host pre-hook when `.cursor/hooks.json` is installed, trusted, and
+`failClosed`. After edits, run `npx ark-check --root . --config ark.config.json --strict-config`.
+Only if the optional Ark MCP server is registered: call `ark_identity` first with
+`project.expectedRoot` set to the exact project root, then `ark_manifest`.
 ```
+
+With `--with-mcp` the installer also registers the server in `.cursor/mcp.json`.
 
 Your repository backstop remains CI: `ark-check` fails its check on anything that slips
 through (Shell bypass, Tab, incomplete coverage). It blocks the merge only when that status
@@ -379,14 +619,15 @@ is required by repository policy.
 
 Recommended for Ark projects.
 
-Platform authority: [Codex Hooks](https://developers.openai.com/codex/hooks) ·
+Platform authority: [Codex Hooks](https://learn.chatgpt.com/docs/hooks) ·
 [Advanced configuration](https://developers.openai.com/codex/config-advanced) ·
 [App Server](https://developers.openai.com/codex/app-server). Project-local hooks run only after
 the project and exact hook definition are trusted.
 
 Codex 0.123+ dispatches `PreToolUse` for the native `apply_patch` handler. Ark installs
 `.codex/hooks.json` with `ApplyPatch|apply_patch|Write|Edit|MultiEdit` aliases and reconstructs
-every added or updated file in a multi-file patch before allowing it. The hook passes
+every added or updated file in a multi-file patch before allowing it. When it cannot follow one
+section, it still judges the files that it can read, and it names the others. The hook passes
 `--root . --root-env CODEX_PROJECT_DIR`: ArkGate reads the environment directly without
 POSIX shell expansion and safely falls back to the hook working directory.
 
@@ -404,13 +645,13 @@ repair envelope (same JSON shape as Claude/Grok). **Reinjection is not guarantee
 the host must re-apply any fix. Exit `2` is the supported deny, and required CI remains the
 all-path hard merge boundary. Codex still needs hook trust enabled for the project.
 
-Modern Codex resolves MCP servers from the active project's `.codex/config.toml`. Ark writes
-that file with relative paths, so every repository owns its primary `ark` binding without
-competing for a global slot:
+The MCP server is optional. Modern Codex resolves MCP servers from the active project's
+`.codex/config.toml`. With `--with-mcp`, Ark writes that file with relative paths, so every
+repository owns its primary `ark` binding without competing for a global slot:
 
 ```bash
-npx ark-check --install-agent-gates --tools codex
-# optional: install /ark-* skills and a legacy global MCP fallback under $CODEX_HOME
+npx ark-check --install-agent-gates --tools codex --with-mcp
+# optional: install /ark-* skills under $CODEX_HOME; add --with-mcp for a legacy global MCP fallback
 npx ark-check --install-agent-gates --codex-home
 ```
 
@@ -418,12 +659,12 @@ Project-scoped shape:
 
 ```toml
 [mcp_servers.ark]
-command = "npx"
-args = ["arkgate-mcp", "--root", ".", "--config", "ark.config.json"]
+command = "node"
+args = ["node_modules/arkgate/bin/ark-mcp.mjs", "--root", ".", "--config", "ark.config.json"]
 ```
 
 This file means **configured on disk**, not active. Install and compact
-`ark start --tools codex --json` therefore report the setup-time state explicitly:
+`ark start --tools codex --with-mcp --json` therefore report the setup-time state explicitly:
 
 ```json
 {
@@ -467,16 +708,15 @@ non-authoritative. `ark_identity` reports `processPackage.processStale`; project
 `PROCESS_PACKAGE_STALE` until Codex/local Desktop restarts or retargets the server. A modern
 outside-tree/global `ark upgrade` hands the original invocation to the project-local CLI.
 
-Codex uses an operation-scoped hard local patch hook plus advisory MCP for discovery/validation
-and `ark-check` as the all-path hard merge backstop. Register all three as soon as the repo is
-adopted.
+Codex uses an operation-scoped hard local patch hook and `ark-check` as the all-path hard merge
+backstop. Set up both as soon as the repo is adopted.
 
 ### Legacy Codex home fallback
 
 `$CODEX_HOME/config.toml` remains supported for older clients or an explicit global binding.
 Because it is global, its `[mcp_servers.ark]` is a single primary. If project A is already
-registered and you run `--codex-home` for project B without `--force`, Ark preserves A and
-writes a scoped secondary table:
+registered and you run `--codex-home --with-mcp` for project B without `--force`, Ark preserves A and
+writes a scoped secondary table. It does the same when it cannot read the `args` of the primary:
 
 ```toml
 [mcp_servers.ark]            # primary — still project A
@@ -488,9 +728,9 @@ writes a scoped secondary table:
 
 | Goal | Command |
 |------|---------|
-| Install the normal project binding | `ark-check --install-agent-gates --tools codex` |
-| Add B to the legacy home fallback | `ark-check --install-agent-gates --codex-home` |
-| Make B the legacy home primary | `ark-check --install-agent-gates --codex-home --force` |
+| Install the normal project binding | `ark-check --install-agent-gates --tools codex --with-mcp` |
+| Add B to the legacy home fallback | `ark-check --install-agent-gates --codex-home --with-mcp` |
+| Make B the legacy home primary | `ark-check --install-agent-gates --codex-home --with-mcp --force` |
 | Doctor: primary points at another permanent project | gap id `codex-home-multi-project` (warn if no secondary yet and session host is unknown/Codex; **info + `deferred`** when the session host is known and not Codex — e.g. Grok/Claude/Cursor; info if a scoped secondary is already present) |
 | When using Codex: refresh home skills | Prefer project `.agents/skills`. If Codex lists `/ark-*` twice, prune home copies: `ark-check --install-agent-gates --skills-only --prune-home-duplicates`. `--codex-home` skips when the project catalog exists. |
 
@@ -581,7 +821,7 @@ released from Ark ownership.
 
 ## Grok Build (xAI)
 
-Grok reads project rules from **`AGENTS.md`**, project MCP from **`.grok/config.toml`**
+Grok reads project rules from **`AGENTS.md`**, optional project MCP from **`.grok/config.toml`**
 (and repo-root `.mcp.json`), skills from **`.grok/skills/<name>/SKILL.md`**, and
 hooks from **`.grok/hooks/*.json`**.
 
@@ -595,10 +835,10 @@ That writes:
 
 | Path | Role |
 |------|------|
-| `.grok/config.toml` | `[mcp_servers.ark]` → `ark-mcp` (relative `--root .`) |
-| `.grok/hooks/ark-write-gate.json` | SessionStart context + PreToolUse write gate |
+| `.grok/hooks/ark-write-gate.json` | PreToolUse write gate, plus the session, shell, and turn-end hooks (Grok Build ignores the output of the session and turn-end hooks) |
 | `.grok/skills/ark-*/SKILL.md` | All `/ark-*` skills (slash-invocable) |
-| `AGENTS.md` + `.mcp.json` + CI | Shared with other hosts |
+| `.grok/config.toml` | Only with `--with-mcp`: `[mcp_servers.ark]` (relative `--root .`) |
+| `AGENTS.md` + CI | Shared with other hosts |
 
 Grok also loads Claude/Cursor MCP and skill paths when compat is enabled, so a repo
 already wired for Claude often “just works” in Grok — but the native `.grok/*` layout
@@ -607,7 +847,8 @@ is the supported, commit-friendly path.
 **Write gate:** Grok’s PreToolUse uses camelCase payloads (`toolName` / `toolInput`)
 and may call `write` / `search_replace`. `ark-mcp --hook` accepts both Claude and Grok
 shapes and returns a Grok-compatible `{ "decision": "deny", "reason": "…" }` on stdout
-when it blocks.
+when it blocks. The hook has `"failClosed": true`, the documented key to deny the write when the hook
+cannot run.
 
 **Trust:** the first time you open a project with hooks, run `/hooks-trust` (or
 `grok --trust`) so project hooks and local MCP are allowed.
@@ -615,10 +856,10 @@ when it blocks.
 Manual MCP only:
 
 ```toml
-# .grok/config.toml  (or: grok mcp add --scope project ark -- npx ark-mcp --root . --config ark.config.json)
+# .grok/config.toml
 [mcp_servers.ark]
-command = "npx"
-args = ["ark-mcp", "--root", ".", "--config", "ark.config.json"]
+command = "node"
+args = ["node_modules/arkgate/bin/ark-mcp.mjs", "--root", ".", "--config", "ark.config.json"]
 ```
 
 Then restart Grok or refresh via `/mcps`. Pair with CI `ark-check`; require that status if it
@@ -628,12 +869,13 @@ must block merges.
 
 Antigravity loads project hooks from **`.agents/hooks.json`** (also
 `~/.gemini/config/hooks.json` for user-global). Official PreToolUse **`decision: "deny"`** is a
-hard block for matched tools.
+hard block for matched tools. The host counts it only from a hook that exits `0` with valid JSON. A
+hook that fails, or runs out of time, lets the write through, and no option changes that.
 
-Workspace MCP is **`.agents/mcp_config.json`** (also `~/.gemini/config/mcp_config.json` /
+Optional workspace MCP is **`.agents/mcp_config.json`** (also `~/.gemini/config/mcp_config.json` /
 `~/.gemini/antigravity/mcp_config.json` for user-global). Antigravity does **not** load
 repo-root `.mcp.json`. Opening a repo does not write these files — run the installer, trust
-project hooks, then refresh MCP (`/mcp`) or restart.
+project hooks, then restart (or refresh MCP with `/mcp` when you registered it).
 
 Install:
 
@@ -647,19 +889,24 @@ npx ark-check --install-agent-gates --skills-only --antigravity-home --force
 
 | File | Role |
 |------|------|
-| `.agents/hooks.json` | Named hook `ark-write-gate` with PreToolUse on write tools |
-| `.agents/mcp_config.json` | Official workspace MCP (`mcpServers.ark` stdio) |
+| `.agents/hooks.json` | Named hook `ark-write-gate` with PreToolUse on write tools, plus `ark-session-context`, `ark-shell-check`, and `ark-turn-end-check` |
+| `.agents/mcp_config.json` | Only with `--with-mcp`: official workspace MCP (`mcpServers.ark` stdio) |
 | `GEMINI.md` | Instruction rule for Gemini CLI / legacy consumers sharing the tree |
 | `.agents/skills/*/SKILL.md` | Agent Skills catalog (shared path with Codex) |
 | `~/.gemini/config/skills/*/SKILL.md` | Official Antigravity **global** catalog (`--antigravity-home` / `--agent-homes`) |
-| `AGENTS.md` + `.mcp.json` + CI | Shared with other hosts (`.mcp.json` is not the Antigravity MCP path) |
+| `AGENTS.md` + CI | Shared with other hosts |
 
-**Write tools covered:** `write_to_file`, `replace_file_content`, `multi_replace_file_content`.
-`ark-mcp --hook` accepts the Antigravity stdin shape (`toolCall.name` / `toolCall.args` with
-PascalCase fields such as `TargetFile`, `CodeContent`, `TargetContent`, `ReplacementContent`,
-`ReplacementChunks`). **Gating is stdout `decision`** (official PreToolUse contract): allow →
-`{ "decision": "allow" }` on stdout (exit 0); deny → `{ "decision": "deny", "reason": "…" }` on
-stdout (exit 2). Exit codes are secondary/plumbing for hosts that also honor them.
+**Write tools covered:** `write_file` (`Path`, `Content`, `Append`) and `edit_file` (`Path`,
+`Target`, `Replacement`). The [vendor documentation](https://antigravity.google/docs/hooks/) names
+these tools and compares the matcher with that exact name. The matcher also keeps the retired names
+for an older Antigravity: `write_to_file`, `replace_file_content`, and
+`multi_replace_file_content` (`TargetFile`, `CodeContent`, `TargetContent`, `ReplacementContent`,
+`ReplacementChunks`). `ark-mcp --hook` reads both forms from `toolCall.name` and `toolCall.args`.
+
+**Answer:** always exit `0`, with one JSON object on stdout: `{ "decision": "allow" }` or
+`{ "decision": "deny", "reason": "…" }`. The violations are also on stderr. Ark tests this with
+started hook processes and the documented payloads. A run inside the Antigravity application is **not
+verified**.
 
 **Honesty:** hard for listed ops when installed + trusted, and for `hard:true` only with
 runtime-observed covered PreToolUse evidence (same ladder as Claude/Grok). Alternate tools,
@@ -672,8 +919,8 @@ evidence under host `antigravity`.
 
 ## OpenCode
 
-OpenCode is first-class for MCP (`opencode.json` / `~/.config/opencode/opencode.json`) and supports
-plugin hooks such as `tool.execute.before`. Plugin coverage is **not** a complete write boundary
+OpenCode has no hard write hook. It supports plugin hooks such as `tool.execute.before` and MCP
+servers (`opencode.json` / `~/.config/opencode/opencode.json`). Plugin coverage is **not** a complete write boundary
 (subagent and alternate tool paths may bypass).
 
 Install:
@@ -684,17 +931,18 @@ npx ark-check --install-agent-gates --tools opencode
 
 | File | Role |
 |------|------|
-| `opencode.json` | Merges local MCP server `ark` (`type: "local"`, command argv) |
+| `opencode.json` | Only with `--with-mcp`: merges local MCP server `ark` (`type: "local"`, command argv) |
 | `.opencode/skills/*/SKILL.md` | Optional skill catalog when skills are installed |
 | `AGENTS.md` + CI | Shared with other hosts |
 
-**Write path (honest):** advisory MCP only. An optional experimental plugin template lives at
+**Write path (honest):** nothing blocks a write on OpenCode. The agent runs the CLI, and CI is the
+gate. An optional experimental plugin template lives at
 `templates/hooks/opencode-ark-write-gate.mjs` (copy into `.opencode/plugins/` if you want
 best-effort `tool.execute.before` → `ark-mcp --hook`). Never claim hard write for OpenCode.
 Pair with required CI `--strict-merge`.
 
-Doctor detects `opencode.json` / `opencode.jsonc` MCP registration as advisory-write evidence for
-host `opencode`.
+Doctor reports an `opencode.json` / `opencode.jsonc` MCP registration as advisory-write evidence
+for host `opencode`; without one it says that the CLI and CI are the gate.
 
 ## Instruction-tier agents: Windsurf, Cline, Copilot, Kiro, Roo Code, Continue, Gemini CLI
 
@@ -727,16 +975,29 @@ If your runtime can run a shell command before file writes and pass the tool pay
 
 - stdin (Claude): JSON `{ "tool_name": "Write|Edit|MultiEdit", "tool_input": { "file_path": ..., ... } }`
 - stdin (Grok): JSON `{ "toolName": "write|search_replace|…", "toolInput": { "file_path": ..., ... } }` (also accepts Claude names)
-- stdin (Codex): JSON `{ "tool_name": "apply_patch", "tool_input": { "patch": "*** Begin Patch…" } }`
-- stdin (Antigravity): JSON `{ "toolCall": { "name": "write_to_file|…", "args": { "TargetFile": …, … } } }`
-- exit `0` → allow; exit `2` → block, human-readable violations on stderr
+- stdin (Codex): JSON `{ "tool_name": "apply_patch", "tool_input": { "command": "*** Begin Patch…" } }`
+- stdin (Antigravity): JSON `{ "toolCall": { "name": "write_file|edit_file", "args": { "Path": …, … } } }`
+- exit `0` → allow; exit `2` → block, human-readable violations on stderr (Antigravity: see below)
 - Grok: `{ "decision": "deny", "reason": "…" }` on stdout when blocked
 - Antigravity: **stdout `decision` is required** — allow → `{ "decision": "allow" }`; deny →
-  `{ "decision": "deny", "reason": "…" }` (exit 2 still set on deny)
+  `{ "decision": "deny", "reason": "…" }`. The exit code is `0` in both cases
 - plumbing problems (no stdin, malformed payload, non-file tools, non-source files, files outside
   `--root`) never block; Antigravity still emits `{ "decision": "allow" }` on those fail-open paths.
   "Outside `--root`" is judged after realpath: `/tmp` vs `/private/tmp` or a symlinked checkout is
-  the same workspace and is gated
+  the same workspace and is gated. On a disk that ignores letter case, the name on disk counts:
+  `SRC/domain/x.ts` is `src/domain/x.ts`. A relative path is relative to the payload `cwd`; without
+  one, to the hook process directory, or to `--root` when that directory is not in the project. A
+  write through a link is judged by the layer of the real path when `include` reaches that path. A
+  file that `include` reaches only through a link is judged under the path of the link, also when
+  the write names the real path
+- a file that the scan skips gets no verdict, as in `ark-check`: a path that no `include` entry
+  reaches, `exclude`, test files (`*.test.*`, `*.spec.*`) and skipped folders (`__tests__`, `tests`,
+  `dist`, …) below the `include` entry. A file in a `layers[].exclude` folder is a declared hole:
+  the hook allows it, and `ark-check` still reports `CONFIG_UNCLASSIFIED_FILES`
+- one contract governs one file. A file below a nested `ark.config.json` outside the scope of the
+  session contract is judged by the nested one, also when one patch touches both projects; the first
+  deny wins. Inside that scope, the session contract keeps judging, and a new nested contract is
+  denied (`POLICY_WEAKENING_BLOCKED`) unless the contract session is on
 - a gate that **cannot run** blocks every governed source write (exit `2`, `WRITE_GATE_UNAVAILABLE`,
   plus the host deny JSON): `ark.config.json` missing / unparsable / invalid, a referenced ArkRules
   file missing or invalid, or `dist/` missing or broken. No checker, no write. This applies to
@@ -744,14 +1005,21 @@ If your runtime can run a shell command before file writes and pass the tool pay
   files (`ark.config.json` and every ArkRules file it references under `arkRules`) are still
   allowed so the contract can be repaired, but a write or `apply_patch` delete that would leave
   one unloadable is denied (`WRITE_GATE_UNAVAILABLE`)
-- Codex `apply_patch`: the full grammar is reconstructed (`*** End of File`, a first hunk without
-  `@@`, `*** Move to:` judged at the destination). A patch that truly cannot be reconstructed is
-  allowed with a stderr notice and stays CI-backed
+- Codex `apply_patch`: Ark follows the sections in order, as the Codex engine does (empty
+  `Add File`, `*** End of File`, a first hunk without `@@`, a file named two times, `*** Move to:`
+  judged at the destination, a heredoc around the patch). Files outside `--root` are skipped, and
+  the rest of the patch is still judged. When Ark cannot follow a section, each file that it did
+  read gets the single-file check, and a stderr notice names the files that were not judged; those
+  stay CI-backed. Such a section for a law file is denied. An edit whose `old_string` is not in the
+  file gets the same notice
+- a payload that does not arrive in 20 s on a non-blocking stdin is denied (`WRITE_GATE_UNAVAILABLE`)
 - the hook runs the same file-local extra planes CI runs on that file: enforced ArkRun editor
   sensors, enforced ArkRules structure sensors (`ARKRULE_STRUCTURE`), and enforced ArkOrder editor
   sensors (`ARKORDER_KERNEL_IN_DOMAIN`, `ARKORDER_GENERIC_UPDATE`, …), under the same
-  classification floor. Cross-file evidence (invariant coverage, missing plane roots) stays
-  CI-authoritative
+  classification floor, which counts the new file too. Cross-file evidence (invariant coverage,
+  missing plane roots) stays CI-authoritative
+- `safety.maxAnyCasts` and `safety.maxTsSuppressions` are project totals: the `apply_patch`
+  preflight and `ark-check` check them, and Write/Edit does not
 
 ## ESLint (editor feedback) — bounded parity envelope
 
@@ -815,8 +1083,8 @@ fails in CI, is still only a warning here.
 `message` and the slice reason (cross-slice, cross-sibling, cross-parent, unclassifiable) plus
 the type-only suffix. ArkOrder and ArkRules findings print the sensor's own message.
 
-**Invalid contract.** When `ark.config.json` does not parse or validate, or a referenced
-ArkRules file is missing or invalid, ESLint does not crash. The file gets one
+**Invalid contract.** When `ark.config.json` cannot be read, does not parse or validate, or a
+referenced ArkRules file is missing or invalid, ESLint does not crash. The file gets one
 `configInvalid` error carrying the validator text (fail closed, same as `ark-check`, which
 exits `2`), and other rules and files keep linting.
 
@@ -847,7 +1115,9 @@ source of truth.
 **Exact layer-edge parity envelope:** the linted production source is inside `include`,
 outside configured/generated exclusions, parse-clean, and uses a static `import`/`export` with
 a **relative** or **tsconfig `paths` / `baseUrl` alias** (e.g. `@/*`) literal whose target is
-on disk. Inside that envelope, ESLint uses the same layer glob specificity, rule decision,
+on disk. Files the CLI walk skips (`*.test.*` / `*.spec.*`, `.d.ts`, and `tests`, `__tests__`,
+`fixtures`, `examples`, `dist` and similar folders below an include root) get no verdict from a
+contract-driven rule. Inside that envelope, ESLint uses the same layer glob specificity, rule decision,
 severity, rule id, message, and evidence as the resolved CLI. It reloads `ark.config.json`
 when its content changes and never invents a not-yet-created target. File-local facts
 (`new`, ArkOrder, ArkRules structure) come from the editor buffer, so unsaved edits and
@@ -859,8 +1129,12 @@ to the linted file, so a nested `apps/web/tsconfig.json` is used under a single 
 strings are safe). `extends` may be relative, absolute, a package (`@tsconfig/next/...`), or an
 array. Inheritance follows TypeScript: a child's `paths` replaces the parent's, and `paths`
 resolve against `baseUrl`, else against the tsconfig that declares them. Each target in a path
-array is tried in order, and a `*` may sit mid-pattern. Parsed tsconfigs are cached and re-read
-when the file changes. Not claimed: TypeScript project references, catch-all `*` mappings,
+array is tried in order, and a `*` may sit mid-pattern. A bare specifier that no pattern matches
+is looked up below `baseUrl`. An emitted extension names its source (`./db.js` → `db.ts`). A
+declaration next to JavaScript (`leg.d.ts`, `leg.js`) names that JavaScript, because the program runs
+it. A declaration alone, a `.json` file or a style file is not a layer edge. Parsed tsconfigs are cached and re-read
+when the file changes; a new, nearer `tsconfig.json` or `ark.config.json` is seen within two
+seconds. Not claimed: TypeScript project references, catch-all `*` mappings,
 package/workspace bare imports, or symlink hops. Those stay CI / preflight / write-gate truth.
 
 Outside that envelope—packages/workspaces, symlinks, CommonJS, `import = require`, dynamic
@@ -872,7 +1146,7 @@ Additional rule notes:
 
 - Relative and tsconfig-aliased imports resolve only to existing on-disk TS/JS targets; package bare imports are left to CI/TS.
 - Value forbidden edges error (same pass/fail as `arkgate-check`). Type-only forbidden edges that are not `peerIsolation` walls are **placement debt**: a warning on `ark/architecture-advisory`, never an error — align with doctor `typeEdgePolicy`.
-- `no-forbidden-globals` applies from the file layer’s `forbiddenGlobals`; the `globals` option is only a standalone fallback when no project config applies, never an override that weakens the project contract. Layers without either surface are not inventively restricted. It sees dotted access (`Date.now`), static bracket access (`Date['now']`, ``Date[`now`]``, `globalThis['fetch']`), and destructuring from a global (`const { now } = Date`, `const { now: n } = globalThis.Date`); a dynamic key (`Date[k]`) is not a verdict. `process` also owns exact value imports of `process` / `node:process`; type-only forms, subpaths, and `child_process` stay excluded. If the same layer also denies the `process` capability, this rule is the single `FORBIDDEN_GLOBAL` voice.
+- `no-forbidden-globals` applies from the file layer’s `forbiddenGlobals`; the `globals` option is only a standalone fallback when no project config applies, never an override that weakens the project contract. Layers without either surface are not inventively restricted. It sees dotted access (`Date.now`), static bracket access (`Date['now']`, ``Date[`now`]``, `globalThis['fetch']`), and destructuring from a global (`const { now } = Date`, `const { now: n } = globalThis.Date`); a dynamic key is a use of the path before it: `process.env[k]` is reported when `process.env` or `process` is listed, and `Date[k]` with only `Date.now` listed is not. `process` also owns exact value imports of `process` / `node:process`; type-only forms, subpaths, and `child_process` stay excluded. If the same layer also denies the `process` capability, this rule is the single `FORBIDDEN_GLOBAL` voice.
 - `require-publish-source` uses the ark-check candidate test: the first argument is an Ark intent string (`'Domain.Order.Placed'`), an `{ intent }` object, or an intent-creator reference (`OrderPlaced`, `Events.OrderPlaced`). `source` counts in the first argument's `metadata`, or in the second or third argument. A generic `pubsub.publish('USER_CREATED', …)` or `client.publish({ topic })` is not flagged. The rule is silent without an `ark.config.json` and outside `include`, like ark-check.
 - Without `ark.config.json`, `no-domain-infra-imports` emits no contract verdict.
 - **ArkRun (RN06):** when `arkRun` is present, `no-arkrun-kernel-in-domain`,
@@ -892,6 +1166,8 @@ Additional rule notes:
   `Domain.` — with the same sensor as ark-check. `no-arkorder-generic-update` runs the
   file-local ξ sensors: generic `update()`, ξ field writes, `ingest()` into a Release, and
   oversized `release()`. Missing-plane stays CLI / preflight / CI.
+- The ArkRun, ArkOrder, and ArkRules rules read the syntax tree with the TypeScript package of the
+  project, as ark-check does. A project without one gets a text scan, which can miss a form.
 - **ArkRules:** `arkrules-structure` resolves the same Effective Contract as ark-check (a
   missing or invalid referenced file is the `configInvalid` error above) and runs the
   **structure** sensors on the linted file: `aggregate-private-state`,
@@ -911,10 +1187,17 @@ for standalone linting where no project contract applies.
 Whatever the agent side does, run the merge profile in CI:
 
 ```yaml
+on:
+  pull_request:
+    # The draft skip below is green, so "Ready for review" must start a new run.
+    types: [opened, synchronize, reopened, ready_for_review]
+```
+
+```yaml
 # Generated workflow: draft skip inside the script (not a job if:); PR fetches base fail-closed.
 - name: Ark architecture check
   env:
-    ARK_CACHE_DIR: .ark/cache
+    ARK_CACHE_DIR: ${{ runner.temp }}/arkgate-cache
     ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
     ARK_POLICY_BASE_BRANCH: ${{ github.base_ref }}
   run: |
@@ -947,19 +1230,46 @@ Whatever the agent side does, run the merge profile in CI:
     fi
 ```
 
+**Drafts:** GitHub does not start a run on "Ready for review" unless `types` names
+`ready_for_review`. Without it, the green status of the skipped draft run stays on the commit and
+the pull request can merge unchecked. Doctor names this gap `enforcement-ci-draft-not-rechecked`.
+`arkgate upgrade` updates a workflow that you did not edit. In a workflow with your edits, add the
+`types` line yourself.
+
+**A package inside a repository:** GitHub reads workflows only at the top of the repository. When
+the Ark project is a subdirectory, a workflow file in that subdirectory never runs. ArkGate does not
+write there: `ark start` and `--install-agent-gates` print the workflow and its path at the
+repository top, and you add it. That workflow sets `defaults.run.working-directory`. Doctor and
+`--require-gates` read the top directory, and count a run only when it checks this project: by
+`working-directory`, by a `cd`, by `--root`, or by the `root` input of the Action. A path that only
+the runner knows (a variable or a matrix value) and a workspace filter (`pnpm --filter`, `npm -w`)
+are not proof.
+
+**Command forms that count:** `npx`, `npm exec --`, `pnpm exec`, `pnpm`, `yarn`, `yarn run`, `bunx`,
+`bun x`, `node_modules/.bin/…`, and a `package.json` script that runs the check. `npm exec` without
+`--` does not count, because npm then takes the flags for itself. A command can continue on the next
+line with `\`.
+
+**Lint and typecheck steps:** the generated workflow adds a step only for a script that the
+`package.json` of the project has, by its own name (`typecheck`, `type-check`, `check:types`, `tsc`;
+`lint`, `lint:ci`, `check:lint`, `eslint`). It adds none for a script that only a nested package has.
+
 The required status command is `arkgate-check --strict-merge` (alias `--strict`): import edges
 plus created-path `domain-logic-in-ui` when a Git base exists. The composite Action already runs
 `--strict` and exports `ARK_POLICY_BASE_REF`; it needs no extra flags. Generated CI still adds
 `--fail-on-new-smells --base-ref` when the SHA is resolvable (stricter than created-path).
 On **pull_request**, a missing base after `git fetch` fails closed. On **push**, first-push
 all-zero / unresolvable `before` keeps `--strict-merge` without the full smell ratchet (EH04).
+When the base commit has no contract (the pull request that adds Ark, and the push after its merge),
+there is nothing to compare: the run prints a note and keeps the rest of `--strict-merge`.
 Residual, path-only moves, unrelated work, and worsened rules in existing files stay green on
-the merge command. Generated Claude/Grok hooks share the delta and golden-pattern repair hint.
+the merge command. The generated write hooks share the delta and golden-pattern repair hint.
 MCP exposes the result but stays advisory.
 
 **Facts cache:** defaults to `$XDG_CACHE_HOME/ark-facts` or `~/.cache/ark-facts` when
 `ARK_CACHE_DIR` is unset — the second local/self-hosted run is often ~20× faster. Generated CI
-and the Action set `ARK_CACHE_DIR=.ark/cache` and restore it with `actions/cache`. See
+and the Action keep it outside the checkout (`${{ runner.temp }}/arkgate-cache`) and restore it with
+`actions/cache`. A cache directory that holds a committed file is ignored. See
 [self-hosted runners](self-hosted-runners.md).
 
 **CLI vs required status:** `arkgate-check --strict-merge` / `ark-check --strict-merge` is the
@@ -987,7 +1297,7 @@ checker from the ref you pin, so an older ref runs an older checker, and that ch
 config keys (for example `schemaVersion` 1.3, `childSlices`, `sliceIdentity`) with exit 2:
 
 ```yaml
-- uses: pedroknigge/arkgate@v4.10.2 # same version as the arkgate devDependency
+- uses: pedroknigge/arkgate@v4.10.3 # same version as the arkgate devDependency
   with:
     root: .
     config: ark.config.json
@@ -1005,6 +1315,8 @@ config keys (for example `schemaVersion` 1.3, `childSlices`, `sliceIdentity`) wi
 | `baseline` | empty | Optional frozen-violation baseline; empty disables baseline mode. |
 | `version` | empty | Optional exact npm version override; empty runs the code from the pinned Action revision. |
 | `github-token` | empty | Token for a pull-request failure comment; empty skips the comment. |
+| `cache` | `true` | Restore the facts cache in a directory outside the checkout. |
+| `changed` | `false` | Check only the files that the pull request or push changed, plus their import closure. The base is the pull-request base or the commit before the push, so the checkout needs `fetch-depth: 0`. Without a usable base (first push, shallow checkout) the Action says so and checks the whole tree. |
 
 ### Vercel CI (Turborepo)
 
@@ -1049,9 +1361,10 @@ chmod +x .git/hooks/pre-commit
 The template runs the project's architecture check before a commit. It is optional and local;
 it does not replace the CI job or repository policy that makes the CI status required for merges.
 
-`--strict-merge` requires strict config plus the shared gate files (`AGENTS.md`, MCP config,
-and CI workflow) and fails on safety diagnostics. `--strict` is a compatibility alias. Neither
-profile requires an editor hook; add `--require-write-hook claude|grok` only when CI must verify
+`--strict-merge` requires strict config plus the shared gate files (`AGENTS.md` and the CI
+workflow; an MCP registration is optional, but a present one must bind this project) and fails on safety diagnostics. `--strict` is a compatibility alias. Neither
+profile requires an editor hook; add `--require-write-hook <host>` (`claude`, `grok`,
+`antigravity`, `cursor`, or `codex`) only when CI must verify
 that host-specific local boundary too. Configure reviewed exceptions explicitly:
 
 ```json
@@ -1095,7 +1408,8 @@ example `const load = require; load(expr)`) and runtime-computed module maps are
 Forbidden globals use single-file TypeScript binding: parameters, variables, functions, classes,
 and imports declared in the file shadow ambient names. Bare ambient value references are reported
 even when assigned to an alias, and static dotted access through `globalThis` is normalized (for
-example `globalThis.Date.now()`). This is not whole-program data-flow analysis: computed property
+example `globalThis.Date.now()`). A layer that forbids `globalThis` itself forbids each of these
+reads. This is not whole-program data-flow analysis: computed property
 names, aliases of dotted members, and cross-file symbol provenance are outside the current
 envelope. When callers omit the `typescript` option, AICodeGate retains its conservative literal
 fallback and does not claim symbol-aware parity; the shipped `ark-mcp` path supplies TypeScript.
@@ -1103,8 +1417,8 @@ fallback and does not claim symbol-aware parity; the shipped `ark-mcp` path supp
 Adopting Ark on an existing codebase with violations? Freeze them once and ratchet down:
 
 ```bash
-npx ark-check --update-baseline   # writes .ark-baseline.json — commit it
-npx ark-check --baseline          # only NEW violations fail
+npx ark-check --update-baseline --contract-session   # writes .ark-baseline.json — commit it
+npx ark-check --baseline                             # only NEW violations fail
 ```
 
 `--update-baseline` always measures the whole governed tree. It refuses `--changed` /
@@ -1121,8 +1435,10 @@ reporting flag can never turn a failing merge run green. Only `--report` refresh
 
 `--update-baseline` also patches existing check **invocations** so CI keeps using the
 new freeze file: `package.json` scripts and GitHub workflow `run:` lines that already
-call `ark-check` / `arkgate-check` via `npx`, `pnpm`, `yarn`, `npm`, or `node`. Those
+call `ark-check` / `arkgate-check` via `npx`, `pnpm`, `yarn`, `npm`, or `node`. In `AGENTS.md`,
+`CLAUDE.md`, and the host rule files it adds the flag to the generated check command. Those
 writes are outside the three law files (`ark.config.json`, `arkrules/`,
-`.ark-baseline.json`) and are announced (`Synced --baseline into: …`). The matcher
+`.ark-baseline.json`) and are announced (`Synced --baseline into: …`). When the last debt is gone,
+the command deletes the baseline and takes the flag out of the same files. The matcher
 does **not** append `--baseline` to YAML that only *names* the check — a
 `concurrency.group` such as `ark-check-${{ github.ref }}`, or a job id `ark-check:`.

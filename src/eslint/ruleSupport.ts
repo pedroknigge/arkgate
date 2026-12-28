@@ -24,6 +24,8 @@ export type AstNode = {
   declaration?: AstNode;
   importKind?: string;
   exportKind?: string;
+  /** TypeScript `declare ...`: no runtime value. */
+  declare?: boolean;
   specifiers?: AstNode[];
   parent?: AstNode;
   init?: AstNode;
@@ -41,7 +43,9 @@ export type AstNode = {
   };
 };
 
-type ScopeVariable = { defs?: unknown[] };
+/** One definition of a scope variable: its kind (`Variable`, `Type`, ...) and its node. */
+export type ScopeDefinition = { type?: string; node?: AstNode };
+export type ScopeVariable = { defs?: ScopeDefinition[] };
 export type ScopeReference = {
   identifier?: AstNode;
   resolved?: ScopeVariable | null;

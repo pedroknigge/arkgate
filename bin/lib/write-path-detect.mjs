@@ -77,13 +77,14 @@ export function detectWritePathCapabilities(root, explicitHost, attempt) {
 
   const tools = installToolsForHost(activeHost);
   let gap = null;
-  // Repo inventory (any host) can show hard/advisory write while activeHost is
-  // unknown (plain shell / `npx ark-check --report` outside an agent session).
+  // Repo inventory (any host) can show a write boundary or the CI check while activeHost
+  // is unknown (plain shell / `npx ark-check --report` outside an agent session).
   // Session projection stays mode=none (other hosts' hooks are not a guarantee for
   // this process) — but do not open an adoption gap: gates exist on disk.
-  const inventoryHasWriteBoundary =
-    Boolean(inventory?.capabilities?.['hard-write']) ||
-    Boolean(inventory?.capabilities?.['advisory-write']);
+  const inventoryHasBoundary = ['hard-write', 'advisory-write', 'merge-gate'].some((name) =>
+    Boolean(inventory?.capabilities?.[name])
+  );
+  const hostHasNoHook = support != null && !support.capabilities['hard-write'];
   if (nativeFailClosed === false) {
     const hookPath = support?.hookPath || 'the write hook';
     const label = support?.label || activeHost;
@@ -98,14 +99,16 @@ export function detectWritePathCapabilities(root, explicitHost, attempt) {
       fix: arkCommand(root, 'ark-check', `--install-agent-gates --tools ${tools} --force`),
     };
   } else if (mode === 'none') {
-    if (activeHost === 'unknown' && inventoryHasWriteBoundary) {
+    if (activeHost === 'unknown' && inventoryHasBoundary) {
       gap = null;
     } else {
       gap = {
         id: 'write-path-none',
-        severity: 'warn',
+        severity: hostHasNoHook && capabilities['merge-gate'] ? 'info' : 'warn',
         message:
-          `Active host ${activeHost} has no hard write boundary or advisory Ark MCP. ` +
+          (hostHasNoHook
+            ? `${support.label} has no write hook, so nothing blocks a local write: the CLI check and CI are the gate. `
+            : `Active host ${activeHost} has no hard write boundary. `) +
           (capabilities['merge-gate']
             ? 'The CI check remains separate and does not block local writes.'
             : 'No Ark CI check was detected either.'),
@@ -124,7 +127,7 @@ export function detectWritePathCapabilities(root, explicitHost, attempt) {
         `Active host ${activeHost} has a hard write boundary without a repair payload. ` +
         (advisoryWrite
           ? 'Advisory MCP tools remain available.'
-          : 'Install its MCP surface or enable hook repair for guided re-entry.'),
+          : 'A deny names the rule and the import to fix; hook repair adds a payload where the host supports it.'),
       fix: arkCommand(
         root,
         'ark-check',
@@ -152,7 +155,7 @@ export function detectWritePathCapabilities(root, explicitHost, attempt) {
       fix:
         activeHost === 'codex' || activeHost === 'opencode'
           ? 'Keep a required GitHub status context on arkgate-check --strict-merge (alias ark-check); ' +
-            `refresh ${activeHost} MCP/skills with ${arkCommand(root, 'ark-check', `--install-agent-gates --tools ${activeHost}`)}`
+            `refresh ${activeHost} gates/skills with ${arkCommand(root, 'ark-check', `--install-agent-gates --tools ${activeHost}`)}`
           : arkCommand(root, 'ark-check', `--install-agent-gates --tools ${tools}`),
     };
   }

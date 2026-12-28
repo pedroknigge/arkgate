@@ -248,6 +248,31 @@ function violationSensorId(violation) {
   return undefined;
 }
 
+/** The files of an import cycle, or null. Its `target` lists the files; it is not a path. */
+export const cycleMembers = (violation) =>
+  violation.ruleId === 'CIRCULAR_DEPENDENCY' ? String(violation.target ?? violation.file).split(' → ') : null;
+
+/** A change of one of these files owns the violation: its file, the import path, each file of a cycle. */
+export function violationFiles(violation) {
+  return [
+    violation.file,
+    ...(Array.isArray(violation.via) ? violation.via : []),
+    ...(violation.reasonId === 'CROSS_PARENT_VIA_SHARED' ? [violation.target] : []),
+    ...(cycleMembers(violation) ?? []),
+  ];
+}
+
+/** A change that makes a frozen import cycle smaller leaves a cycle of files that it froze. */
+export function isLeftOfFrozenCycle(violation, baseKeys) {
+  const members = cycleMembers(violation);
+  if (!members) return false;
+  return [...baseKeys].some((key) => {
+    if (!key.startsWith('CIRCULAR_DEPENDENCY|')) return false;
+    const frozen = new Set(key.slice(key.lastIndexOf('|') + 1).split(' → '));
+    return members.every((member) => frozen.has(member));
+  });
+}
+
 export function violationEdge(violation) {
   if (violation.ruleId === 'CIRCULAR_DEPENDENCY') return 'circular dependency';
   if (violation.ruleId === 'FORBIDDEN_GLOBAL') return `${violation.fromLayer ?? '?'} → ambient global`;

@@ -256,7 +256,9 @@ export {
   createSaga,
   createWorkflowEngine,
   InMemoryWorkflowStore,
+  WorkflowDisposedError,
   type CreateWorkflowEngineOptions,
+  type InMemoryWorkflowStoreOptions,
   type RetryPolicy,
   type SagaDefinition,
   type SagaStep,
@@ -398,3 +400,6 @@ export {
   type WireOrderPlaneOptions,
   type WiredOrderPlane,
 } from './kernel/runtime';
+
+export type { EventDispatchControl } from './kernel/event-bus/types';
+export type { SagaContext } from './kernel/workflow/types';

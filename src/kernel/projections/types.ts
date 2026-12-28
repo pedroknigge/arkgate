@@ -5,6 +5,14 @@ export interface ProjectionDefinition<State = unknown> {
   name: string;
   sourceIntents: IntentName[];
   initialState: State | (() => State);
+  /**
+   * Next state for one event. One projection handles one event at a time, in the order
+   * of the `apply()` calls. A kernel calls `apply()` when the handlers of the event are
+   * done, so a slow handler can put an earlier event after a later one.
+   *
+   * A publish from here that comes back to this projection, also through other
+   * projections, does not wait: that event is applied after this one is saved.
+   */
   project(event: DomainEvent<IntentName, unknown>, state: State): MaybePromise<State>;
 }
 

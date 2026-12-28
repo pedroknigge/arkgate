@@ -6,6 +6,8 @@ export function captureGitSnapshot(root) {
     execFileSync('git', ['-C', root, ...args], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 8_000,
+      maxBuffer: 64 * 1024 * 1024,
     }).trim();
   try {
     const headSha = run(['rev-parse', '--verify', 'HEAD']);

@@ -6,13 +6,13 @@
  * the candidate tarball installed into an os.tmpdir() project.
  *
  * Convenient local form (builds, then packs the current candidate):
- *   node scripts/ts-compat-matrix.mjs 7.0.2
+ *   node scripts/ts-compat-matrix.mjs 7.1.2
  *
  * CI form:
  *   node scripts/ts-compat-matrix.mjs \
  *     --artifact-dir "$RUNNER_TEMP/release-artifacts/gate" \
  *     --package-manager yarn --manager-version 4.17.1 \
- *     --typescript 5.9.3,6.0.3,7.0.2 --out "$RUNNER_TEMP/ts-compat/report.json"
+ *     --typescript 5.9.3,6.0.3,7.1.2 --out "$RUNNER_TEMP/ts-compat/report.json"
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -25,7 +25,7 @@ import { parseNpmPackReport } from './npm-pack-report.mjs';
 const SCRIPT = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT), '..');
 const FIXTURE = path.join(REPO_ROOT, 'tests/fixtures/ts-consumer');
-const DEFAULT_TYPESCRIPT_VERSIONS = Object.freeze(['5.9.3', '6.0.3', '7.0.2']);
+const DEFAULT_TYPESCRIPT_VERSIONS = Object.freeze(['5.9.3', '6.0.3', '7.1.2']);
 const FALLBACK_TYPESCRIPT_VERSION = '6.0.3';
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn']);
 const CHECK_NAMES = Object.freeze([
@@ -91,7 +91,7 @@ export function parseArguments(tokens) {
       options.out = requireFlagValue(tokens, index, token);
       index += 1;
     } else if (!token.startsWith('-')) {
-      // Backward-compatible local invocation: `...mjs 7.0.2`.
+      // Backward-compatible local invocation: `...mjs 7.1.2`.
       options.typescriptVersions.push(...splitVersions(token));
     } else {
       throw new Error(`unknown argument: ${token}`);
@@ -119,7 +119,7 @@ function usage() {
   return `Usage: node scripts/ts-compat-matrix.mjs [typescript-version]
 
 Options:
-  --typescript <v[,v...]>       TypeScript cell(s); defaults to 5.9.3,6.0.3,7.0.2
+  --typescript <v[,v...]>       TypeScript cell(s); defaults to 5.9.3,6.0.3,7.1.2
   --package-manager <manager>   npm, pnpm, or yarn (default: npm)
   --manager-version <version>   Run the manager through corepack at this exact version
   --tarball <file>              Install this packed ArkGate candidate

@@ -3,7 +3,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { ciWorkflowFiles } from './ci-workflow-files.mjs';
 import { readPackageJson, packageScriptsHaveTypecheck, someNestedPackageJson } from './gate-files.mjs';
+
+const LINT_SCRIPTS = ['lint', 'lint:ci', 'check:lint', 'eslint'];
+const TYPECHECK_SCRIPTS = ['typecheck', 'type-check', 'check:types', 'tsc'];
 
 /**
  * Production deploy path quality (universal — any consumer repo).
@@ -18,6 +22,8 @@ import { readPackageJson, packageScriptsHaveTypecheck, someNestedPackageJson } f
  *   engines: string[],
  *   hasLintScript: boolean,
  *   hasTypecheckScript: boolean,
+ *   lintScript: string | null,
+ *   typecheckScript: string | null,
  *   ciRunsLint: boolean,
  *   ciRunsTypecheck: boolean,
  *   eslintIgnoreDuringBuilds: boolean,
@@ -49,14 +55,12 @@ export function detectDeployPathQuality(root) {
   // Next still typechecks during build even when eslint.ignoreDuringBuilds is true.
   const embedsTypecheckInBuild = engines.includes('next') || engines.includes('nuxt');
 
-  const scriptHasLint = (s) =>
-    Boolean(
-      s &&
-        ((typeof s.lint === 'string' && s.lint.trim()) ||
-          (typeof s.eslint === 'string' && s.eslint.trim()) ||
-          (typeof s['lint:ci'] === 'string' && s['lint:ci'].trim()) ||
-          (typeof s['check:lint'] === 'string' && s['check:lint'].trim()))
-    );
+  const declares = (s, name) => typeof s[name] === 'string' && Boolean(s[name].trim());
+  const scriptHasLint = (s) => LINT_SCRIPTS.some((name) => declares(s, name));
+  // CI runs at the root, so it can call only a script of the root package, by its own name.
+  const lintScript = LINT_SCRIPTS.find((name) => declares(scripts, name)) ?? null;
+  const typecheckScript =
+    TYPECHECK_SCRIPTS.find((name) => packageScriptsHaveTypecheck({ [name]: scripts[name] })) ?? null;
 
   let hasLintScript = scriptHasLint(scripts);
   let hasTypecheckScript = packageScriptsHaveTypecheck(scripts);
@@ -95,7 +99,8 @@ export function detectDeployPathQuality(root) {
     (/\btypecheck\b/i.test(ciJoined) ||
       /\btype-check\b/i.test(ciJoined) ||
       /\bcheck:types\b/i.test(ciJoined) ||
-      /\btsc\s+--noEmit\b/i.test(ciJoined));
+      /\btsc\s+--noEmit\b/i.test(ciJoined) ||
+      /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?tsc\b/i.test(ciJoined));
 
   return {
     embedsLintInBuild,
@@ -103,6 +108,8 @@ export function detectDeployPathQuality(root) {
     engines,
     hasLintScript,
     hasTypecheckScript,
+    lintScript,
+    typecheckScript,
     ciRunsLint,
     ciRunsTypecheck,
     eslintIgnoreDuringBuilds,
@@ -164,17 +171,7 @@ function collectCiWorkflowTexts(root) {
   pushFile('bitbucket-pipelines.yml');
   pushFile('azure-pipelines.yml');
   pushFile('.circleci/config.yml');
-  const wfDir = path.join(root, '.github', 'workflows');
-  try {
-    if (fs.existsSync(wfDir)) {
-      for (const f of fs.readdirSync(wfDir)) {
-        if (!/\.ya?ml$/i.test(f)) continue;
-        pushFile(path.join('.github', 'workflows', f));
-      }
-    }
-  } catch {
-    /* ignore */
-  }
+  texts.push(...ciWorkflowFiles(root).map(({ text }) => text));
   return texts;
 }
 

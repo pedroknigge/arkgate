@@ -29,6 +29,7 @@ import {
   emitStartSetupBudgetRefuse,
   evaluateStartSetupBudgetGate,
   planStart,
+  projectCheckCommand,
   renderStartPreview,
 } from './lib/start-preview.mjs';
 import {
@@ -144,6 +145,7 @@ export function parseArgs(argv) {
     if (arg === '--root') args.root = path.resolve(requireValue(arg, i++));
     else if (arg === '--yes' || arg === '-y') args.yes = true;
     else if (arg === '--force') args.force = true;
+    else if (arg === '--with-mcp') args.withMcp = true;
     else if (arg === '--no-strict') args.strict = false;
     else if (arg === '--baseline') {
       const next = argv[i + 1];
@@ -165,8 +167,9 @@ export function parseArgs(argv) {
     else if (arg === '--apply') args.apply = true;
     else if (arg === '--accept-conflicts') args.acceptConflicts = true;
     else if (arg === '--refresh-skills') args.refreshSkills = true;
+    else if (arg === '--accept-path') args.acceptPaths = requireValue(arg, i++);
     else if (arg === '--plan-digest') args.planDigest = requireValue(arg, i++);
-    else if (arg === '--json') args.json = true;
+    else if (['--json', '--verbose', '--write', '--check', '--stdout', '--all'].includes(arg)) args[arg.slice(2)] = true;
     else if (arg === '--internal-apply') args.internalApply = true;
     else if (arg === '--skip-package-manager') args.skipPackageManager = true;
     else if (arg === '--remove-host') args.removeHost = requireValue(arg, i++).trim().toLowerCase();
@@ -184,11 +187,7 @@ export function parseArgs(argv) {
     else if (arg === '--expected-root') args.expectedRoot = path.resolve(requireValue(arg, i++));
     else if (arg === '--expected-project-id') args.expectedProjectId = requireValue(arg, i++);
     else if (arg === '--vs') args.vs = requireValue(arg, i++);
-    else if (arg === '--write') args.write = true;
-    else if (arg === '--check') args.check = true;
-    else if (arg === '--stdout') args.stdout = true;
     else if (arg === '--help' || arg === '-h' || arg === 'help') args.help = true;
-    else if (arg === '--all') args.all = true;
     else if (arg === '--version' || arg === '-V') args.version = true;
     else if (!arg.startsWith('-') && args.command === undefined) {
       args.command = arg;
@@ -213,15 +212,28 @@ function cliVersion() {
   }
 }
 
-// packageInstallArgv is imported from ark-shared (workspace-aware -w / -W).
+/** The check JSON of a large repo passes the 1 MB default of spawnSync. */
+const CHECK_JSON_MAX_BUFFER = 512 * 1024 * 1024;
 
 function runArkCheck(args, options = {}) {
   const result = spawnSync(process.execPath, [arkCheck, ...args], {
     cwd: options.cwd,
     stdio: options.stdio ?? 'inherit',
     encoding: 'utf8',
+    maxBuffer: CHECK_JSON_MAX_BUFFER,
   });
+  if (result.error) console.error(`ark-check did not complete: ${result.error.message}`);
   return result.status ?? 1;
+}
+
+function gateInstallArgs(args) {
+  return [
+    '--root', args.root, '--install-agent-gates',
+    ...(args.tools ? ['--tools', args.tools] : []),
+    ...(args.requireWriteHook ? ['--require-write-hook', args.requireWriteHook] : []),
+    ...(args.withMcp ? ['--with-mcp'] : []),
+    ...(args.force ? ['--force'] : []),
+  ];
 }
 
 function isInteractiveTty() {
@@ -358,7 +370,7 @@ async function init(args) {
       console.log('Skipped ark.config.json generation.');
     }
 
-    // Pin arkgate before the gate templates that call its bins (CI workflow, host hooks, MCP).
+    // Pin arkgate before the gate templates that call its bins (CI workflow, host hooks).
     console.log('');
     pinArkgateForSetup(root, args, cliVersion);
 
@@ -369,23 +381,15 @@ async function init(args) {
     const installGates =
       nonInteractive || (await askYesNo(rl, 'Configure agent and CI gate templates?', true));
     if (installGates) {
-      const gateArgs = ['--root', root, '--install-agent-gates'];
-      if (args.tools) gateArgs.push('--tools', args.tools);
-      if (args.requireWriteHook) {
-        gateArgs.push('--require-write-hook', args.requireWriteHook);
-      }
-      if (args.force) gateArgs.push('--force');
-      const status = runArkCheck(gateArgs, { cwd: root });
+      const status = runArkCheck(gateInstallArgs(args), { cwd: root });
       if (status !== 0) return status;
     }
 
-    if (args.baseline) {
-      const baselineAbs = path.isAbsolute(args.baseline)
-        ? args.baseline
-        : path.join(root, args.baseline);
-      if (!fs.existsSync(baselineAbs) || args.force) {
+    const baselineFile = args.baseline ? path.resolve(root, args.baseline) : null;
+    if (baselineFile) {
+      if (!fs.existsSync(baselineFile) || args.force) {
         const baselineStatus = runArkCheck(
-          ['--root', root, '--config', 'ark.config.json', '--write-baseline', args.baseline],
+          ['--root', root, '--config', 'ark.config.json', '--update-baseline', args.baseline, '--contract-session'],
           { cwd: root }
         );
         if (baselineStatus !== 0) return baselineStatus;
@@ -397,7 +401,8 @@ async function init(args) {
       (nonInteractive || (await askYesNo(rl, 'Run strict architecture check now?', true)));
     if (runStrict) {
       const strictArgs = ['--root', root, '--config', 'ark.config.json', '--strict-merge'];
-      if (args.baseline) {
+      // A tree without debt gets no baseline file.
+      if (baselineFile && fs.existsSync(baselineFile)) {
         strictArgs.push('--baseline', args.baseline);
       }
       if (args.requireWriteHook) {
@@ -407,15 +412,15 @@ async function init(args) {
     }
 
     console.log(
-      `Ark init complete. Run \`${arkCommand(root, 'ark-check', '--root . --config ark.config.json --strict-merge')}\` before merging.`
+      `Ark init complete. Run \`${projectCheckCommand(root, '--root . --config ark.config.json --strict-merge')}\` before merging.`
     );
     if (archetype) {
-      console.log(`Shape: ${archetype}. Plan: ${arkCommand(root, 'ark-check', '--recommend')}`);
+      console.log(`Shape: ${archetype}. Plan: ${projectCheckCommand(root, '--recommend')}`);
     }
     console.log(
       `Day-zero origin: .ark/reports/origin.* (frozen once; later --report shows evolution vs origin).`
     );
-    console.log(`Adoption health: ${arkCommand(root, 'ark-check', '--doctor')}`);
+    console.log(`Adoption health: ${projectCheckCommand(root, '--doctor')}`);
     return 0;
   } finally {
     rl?.close();
@@ -514,6 +519,7 @@ async function start(args) {
               installCommand,
               hostOutput: `${install.stdout}\n${install.stderr}`,
               packageVersion: cliVersion(),
+              spawnErrorCode: install.spawnErrorCode,
             })
           );
           return install.status;
@@ -521,7 +527,7 @@ async function start(args) {
       }
     }
     if (!args.json) {
-      console.log(startApplyNextLine(args.root, arkCommand(args.root, 'ark-check', '--doctor')));
+      console.log(startApplyNextLine(args.root, projectCheckCommand(args.root, '--doctor')));
     }
     return 0;
   }
@@ -632,13 +638,7 @@ async function start(args) {
     console.log('');
     console.log('Installing agent and CI gate templates…');
     {
-      const gateArgs = ['--root', root, '--install-agent-gates', '--compact'];
-      if (args.tools) gateArgs.push('--tools', args.tools);
-      if (args.requireWriteHook) {
-        gateArgs.push('--require-write-hook', args.requireWriteHook);
-      }
-      if (args.force) gateArgs.push('--force');
-      const status = runArkCheck(gateArgs, { cwd: root });
+      const status = runArkCheck([...gateInstallArgs(args), '--compact'], { cwd: root });
       if (status !== 0) return status;
     }
 
@@ -652,12 +652,12 @@ async function start(args) {
     const planCapture = spawnSync(
       process.execPath,
       [arkCheck, '--root', root, '--config', 'ark.config.json', '--plan', '--json'],
-      { cwd: root, encoding: 'utf8' }
+      { cwd: root, encoding: 'utf8', maxBuffer: CHECK_JSON_MAX_BUFFER }
     );
     const doctorCapture = spawnSync(
       process.execPath,
       [arkCheck, '--root', root, '--config', 'ark.config.json', '--doctor', '--json'],
-      { cwd: root, encoding: 'utf8' }
+      { cwd: root, encoding: 'utf8', maxBuffer: CHECK_JSON_MAX_BUFFER }
     );
     let planOk = true;
     let governedPercent = null;
@@ -833,8 +833,8 @@ async function main() {
     return runDashboard(args.passthrough);
   }
 
-  if (args.requireWriteHook && !['start', 'init'].includes(args.command)) {
-    console.error('--require-write-hook is supported by ark start and ark init.');
+  if ((args.requireWriteHook || args.withMcp) && !['start', 'init'].includes(args.command)) {
+    console.error('--require-write-hook and --with-mcp are supported by ark start and ark init.');
     return 2;
   }
   if (
@@ -892,7 +892,9 @@ async function main() {
         shouldSkipArkgateInstall,
       });
     } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (args.json) console.log(JSON.stringify({ outcome: 'error', applied: false, error: message }, null, 2));
+      console.error(message);
       return 2;
     }
   }

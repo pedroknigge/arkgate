@@ -116,11 +116,12 @@ export function lastCheckFactsFromSnapshot(latest, baseline) {
       frozenResidual,
     };
   }
-  const { at, active, verdict } = lastCheckVerdictFacts(latest);
+  const { at, active, debt, verdict } = lastCheckVerdictFacts(latest);
   return {
     lastCheckAt: at,
     lastCheckVerdict: verdict,
     activeViolations: active,
+    ...(debt > 0 ? { nonBlockingDebt: debt } : {}),
     frozenResidual,
   };
 }
@@ -410,6 +411,7 @@ export function collectStatusFacts(options = {}) {
     lastCheckAt: lastCheck.lastCheckAt,
     lastCheckVerdict: lastCheck.lastCheckVerdict,
     activeViolations: lastCheck.activeViolations,
+    nonBlockingDebt: lastCheck.nonBlockingDebt,
     frozenResidual: lastCheck.frozenResidual,
     arkRulesLoaded,
     rulesInventoried,
@@ -522,6 +524,7 @@ export function runStatusCommand(args = {}) {
         `  lastCheck: ${lc.verdict ?? 'none'}` +
           (lc.at ? ` @ ${lc.at}` : '') +
           (lc.activeViolations != null ? ` · active=${lc.activeViolations}` : '') +
+          (lc.nonBlockingDebt ? ` · non-blocking=${lc.nonBlockingDebt}` : '') +
           (lc.frozenResidual != null ? ` · frozen=${lc.frozenResidual}` : '')
       );
       write(

@@ -17,16 +17,6 @@ function normalizePrefix(prefix: string): string {
   return prefix.endsWith('.') ? prefix : `${prefix}.`;
 }
 
-function byLongestPrefix(a: ArchitectureLayer, b: ArchitectureLayer): number {
-  const maxA = a.prefixes.length
-    ? Math.max(...a.prefixes.map((p) => p.length))
-    : 0;
-  const maxB = b.prefixes.length
-    ? Math.max(...b.prefixes.map((p) => p.length))
-    : 0;
-  return maxB - maxA;
-}
-
 export function createArchitectureProfile(
   options: CreateArchitectureProfileOptions
 ): ArchitectureProfile {
@@ -34,7 +24,11 @@ export function createArchitectureProfile(
     ...layer,
     prefixes: layer.prefixes.map(normalizePrefix),
   }));
-  const sortedLayers = [...layers].sort(byLongestPrefix);
+  // Longest prefix wins across all layers, as in `resolveIntentLayer`; the stable sort
+  // keeps declaration order for an identical-prefix tie.
+  const prefixes = layers
+    .flatMap((layer) => layer.prefixes.map((prefix) => ({ prefix, layer: layer.name })))
+    .sort((left, right) => right.prefix.length - left.prefix.length);
   const rules: ArchitectureRule[] = [...(options.rules ?? [])];
 
   return {
@@ -45,9 +39,7 @@ export function createArchitectureProfile(
       // Explicit matchers win over prefix conventions, in declaration order.
       return (
         layers.find((layer) => layer.match?.(name))?.name ??
-        sortedLayers.find((layer) =>
-          layer.prefixes.some((prefix) => name.startsWith(prefix))
-        )?.name
+        prefixes.find(({ prefix }) => name.startsWith(prefix))?.layer
       );
     },
   };

@@ -11,17 +11,23 @@ import {
 } from '../ark-shared.mjs';
 import { describePackageVersionDualTruth } from './field-install.mjs';
 import {
+  checkHookLaunchers,
   exitCodeFor,
-  formatBlockedAssets,
+  formatHookLaunchers,
   formatPostUpgradeHuman,
+  formatRefusedAssets,
+  hookLauncherAction,
   runPostUpgradeVerification,
   upgradeOutcome,
 } from './upgrade-outcome.mjs';
 import { __packageRoot } from './gate-files.mjs';
-import { compareSemverCore } from './upgrade-package-decision.mjs';
+import { PACKAGE_MANAGER_MAX_BUFFER, shellQuote } from './start-install-recovery.mjs';
+import { compareSemverCore, resolveProjectArkgatePackageJson } from './upgrade-package-decision.mjs';
+import { acceptPathCommand, projectArkCommand } from './managed-record.mjs';
 import {
   applyManagedUpgrade,
   managedUpgradeJson,
+  managedUpgradeResult,
   planManagedUpgrade,
   renderManagedUpgrade,
   buildSkillDriftSummary,
@@ -35,24 +41,7 @@ function installedCli(root) {
   return path.join(path.dirname(packageJson), 'bin', 'ark.mjs');
 }
 
-/**
- * Resolve the project's installed arkgate package.json.
- * Shallow `node_modules/arkgate` first, then Node module resolution (hoisted monorepos).
- * @returns {string|null} absolute path to package.json, or null when not installed for this root
- */
-export function resolveProjectArkgatePackageJson(root) {
-  const resolvedRoot = path.resolve(root);
-  const shallow = path.join(resolvedRoot, 'node_modules', 'arkgate', 'package.json');
-  if (fs.existsSync(shallow)) return shallow;
-  try {
-    const requireFromProject = createRequire(path.join(resolvedRoot, 'package.json'));
-    return requireFromProject.resolve('arkgate/package.json');
-  } catch {
-    return null;
-  }
-}
-
-export { compareSemverCore };
+export { compareSemverCore, resolveProjectArkgatePackageJson };
 
 /** True when candidate is the same path as root or a descendant (after resolve). */
 export function isPathInside(candidate, root) {
@@ -267,52 +256,84 @@ export function evaluateStaleUpgradeCli(root, options = {}) {
   };
 }
 
-function previewArgs(args) {
-  const next = ['upgrade', '--root', args.root, '--no-install'];
-  if (args.tools) next.push('--tools', args.tools);
-  if (args.acceptConflicts) next.push('--accept-conflicts');
-  if (args.refreshSkills) next.push('--refresh-skills');
-  if (!args.strict) next.push('--no-strict');
-  if (args.json) next.push('--json');
-  return next;
-}
-
-function quote(value) {
-  const text = String(value);
-  return /^[A-Za-z0-9_./:@=-]+$/.test(text) ? text : `'${text.replace(/'/g, `'"'"'`)}'`;
+function forwardedFlags(args) {
+  return [
+    ...(args.tools ? ['--tools', args.tools] : []),
+    ...(args.acceptConflicts ? ['--accept-conflicts'] : []),
+    ...(args.refreshSkills ? ['--refresh-skills'] : []),
+    ...(args.acceptPaths ? ['--accept-path', args.acceptPaths] : []),
+    ...(!args.strict ? ['--no-strict'] : []),
+    ...(args.json ? ['--json'] : []),
+    ...(args.verbose ? ['--verbose'] : []),
+  ];
 }
 
 /**
  * Project-local nextCommand (never bare PATH `ark`) so paste-from-preview cannot re-hit global 2.x.
- * Uses package-manager-aware runner (`npx` / `pnpm exec` / `yarn`) + `arkgate` bin name.
+ * Uses the package-manager runner (`npx` / `pnpm exec` / `yarn`) + `arkgate` bin name, or the path of
+ * the installed CLI when the user is not in the project directory.
  * @param {{ root: string, install?: boolean, tools?: string, acceptConflicts?: boolean, strict?: boolean, json?: boolean }} args
  * @param {string|null|undefined} planDigest
  */
 export function buildUpgradeNextCommand(args, planDigest) {
-  const flagParts = ['upgrade', '--apply', '--root', args.root];
-  if (!args.install) flagParts.push('--no-install');
-  if (!args.install && planDigest) flagParts.push('--plan-digest', planDigest);
-  if (args.tools) flagParts.push('--tools', args.tools);
-  if (args.acceptConflicts) flagParts.push('--accept-conflicts');
-  if (args.refreshSkills) flagParts.push('--refresh-skills');
-  if (!args.strict) flagParts.push('--no-strict');
-  if (args.json) flagParts.push('--json');
-  const argsStr = flagParts.map(quote).join(' ');
-  return arkCommand(args.root, 'arkgate', argsStr);
+  const flags = ['upgrade', '--apply', '--root', args.root];
+  if (!args.install) flags.push('--no-install');
+  if (!args.install && planDigest) flags.push('--plan-digest', planDigest);
+  return projectArkCommand(args.root, [...flags, ...forwardedFlags(args)].map(shellQuote).join(' '));
 }
 
-function stampBlockedNextCommands(plan, args) {
-  if ((plan?.summary?.blocked ?? 0) === 0) return plan;
-  const command = buildUpgradeNextCommand({ ...args, acceptConflicts: true }, plan.planDigest);
-  for (const asset of plan.assets ?? []) {
-    if (asset.blocked) asset.nextCommand = command;
+/**
+ * Command that applies this plan: with the package step, or exactly these bytes with --no-install.
+ * A host that only this session names becomes explicit.
+ */
+function applyPlanCommand(plan, args) {
+  return buildUpgradeNextCommand({ ...args, tools: args.tools ?? plan.sessionHost ?? undefined }, plan.planDigest);
+}
+
+/** Preview command for the files that wait for consent. */
+function consentCommand(plan, args) {
+  const waiting = plan.assets.filter((asset) => asset.blocked).map((asset) => asset.path);
+  return acceptPathCommand(args.root, waiting, { tools: args.tools });
+}
+
+/**
+ * Set by the CLI that ran the package step, for the installed CLI that it starts. The user asked
+ * for the complete upgrade there, so files are written when nothing needs a decision.
+ */
+const PACKAGE_STEP = 'ARK_UPGRADE_PACKAGE_STEP';
+
+/** @returns {{ from: string|null, to: string|null, installed: boolean } | null} */
+function takePackageStep() {
+  const text = process.env[PACKAGE_STEP];
+  delete process.env[PACKAGE_STEP];
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
   }
-  return plan;
 }
 
-function runProjectLocalCli({ root, script, argv }) {
+function packageStepLine({ from, to, installed }) {
+  if (!installed || from === to) return `Package: arkgate@${to} was installed already.`;
+  return from ? `Package: arkgate ${from} -> ${to}.` : `Package: arkgate@${to} installed.`;
+}
+
+function installedVersion(root) {
+  try {
+    return JSON.parse(fs.readFileSync(resolveProjectArkgatePackageJson(root), 'utf8')).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Start the project's hook launchers only when the package that they need is there. */
+function hookLaunchers(root) {
+  return resolveProjectArkgatePackageJson(root) ? checkHookLaunchers(root) : [];
+}
+
+function runProjectLocalCli({ script, argv }) {
+  // In the directory of the caller: a relative --root names the same project there.
   const result = spawnSync(process.execPath, [script, ...argv], {
-    cwd: root,
     stdio: 'inherit',
     env: { ...process.env, ARK_PROJECT_LOCAL_HANDOFF: '1' },
   });
@@ -321,6 +342,7 @@ function runProjectLocalCli({ root, script, argv }) {
 
 export function runUpgradeCommand(args, dependencies) {
   const root = args.root;
+  const packageStep = takePackageStep();
   // Fail closed before install/plan when PATH resolves a global/stale CLI older
   // than the project's installed arkgate (field footgun: Homebrew 2.x next to 3.8+/4.0).
   const staleGuard =
@@ -419,6 +441,7 @@ export function runUpgradeCommand(args, dependencies) {
       cliVersion: decisionRaw.cliVersion ?? dependencies.cliVersion ?? null,
       registryLatest: decisionRaw.registryLatest ?? null,
     };
+    const versionBefore = installedVersion(root);
     const installArgv =
       typeof dependencies.packageInstallArgv === 'function'
         ? dependencies.packageInstallArgv
@@ -469,12 +492,14 @@ export function runUpgradeCommand(args, dependencies) {
       }
       const install = spawnSync(command, commandArgs, {
         cwd: root,
-        stdio: args.json ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+        stdio: args.json ? ['ignore', 'ignore', 'pipe'] : 'inherit',
         encoding: 'utf8',
+        maxBuffer: PACKAGE_MANAGER_MAX_BUFFER,
       });
       const exitCode = install.status ?? 1;
       if (exitCode !== 0) {
         if (args.json && install.stderr) console.error(install.stderr.trim());
+        if (install.error) console.error(`${command} did not complete: ${install.error.message}`);
         if (args.json) {
           console.log(
             JSON.stringify(
@@ -496,7 +521,7 @@ export function runUpgradeCommand(args, dependencies) {
             'upgrade',
             '--no-install',
             '--root',
-            quote(root),
+            shellQuote(root),
             ...(args.tools ? ['--tools', args.tools] : []),
             ...(!args.strict ? ['--no-strict'] : []),
             ...(args.json ? ['--json'] : []),
@@ -520,105 +545,137 @@ export function runUpgradeCommand(args, dependencies) {
       );
       return 1;
     }
-    return spawnSync(process.execPath, [cli, ...previewArgs(args)], {
-      cwd: root,
-      stdio: 'inherit',
-      encoding: 'utf8',
-    }).status ?? 1;
+    const to = installedVersion(root);
+    // A release older than this CLI does not know the package step: ask it for a preview.
+    const knowsStep = compareSemverCore(to, dependencies.cliVersion) >= 0;
+    const step = { from: versionBefore, to, installed: !decision.skip };
+    return spawnSync(
+      process.execPath,
+      [cli, 'upgrade', '--root', root, '--no-install', ...(knowsStep ? ['--apply'] : []), ...forwardedFlags(args)],
+      { stdio: 'inherit', env: { ...process.env, ...(knowsStep ? { [PACKAGE_STEP]: JSON.stringify(step) } : {}) } }
+    ).status ?? 1;
   }
 
-  const plan = stampBlockedNextCommands(
-    planManagedUpgrade(root, {
-      tools: args.tools,
-      acceptConflicts: args.acceptConflicts,
-      refreshSkills: args.refreshSkills === true,
-    }),
-    args
-  );
-  if (!args.apply) {
-    const wouldWrite = plan.summary?.wouldWrite ?? 0;
-    const blocked = plan.summary?.blocked ?? 0;
-    const needsApply = wouldWrite > 0 || blocked > 0;
-    const command = buildUpgradeNextCommand(args, plan.planDigest);
-    const skillDrift = buildSkillDriftSummary(plan);
-    const hostHonesty = buildHostSelectionHonesty(plan);
+  const plan = planManagedUpgrade(root, {
+    tools: args.tools,
+    acceptConflicts: args.acceptConflicts,
+    refreshSkills: args.refreshSkills === true,
+    acceptPaths: args.acceptPaths,
+  });
+  const dualTruth = describePackageVersionDualTruth(root);
+  const pinNote = ['PACKAGE_PIN_BEHIND_CLI', 'PACKAGE_PIN_ABSENT'].includes(dualTruth.code) ? dualTruth.note : null;
+  const view = {
+    tools: args.tools,
+    verbose: args.verbose === true,
+    ...(packageStep?.from ? { previousVersion: packageStep.from } : {}),
+    skillDrift: buildSkillDriftSummary(plan),
+    hostSelection: buildHostSelectionHonesty(plan),
+  };
+  const { wouldWrite, blocked, manifestChanged } = plan.summary;
+  const needsApply = wouldWrite > 0 || (blocked > 0 && manifestChanged);
+  const applyCommand = applyPlanCommand(plan, args);
+  const next = needsApply ? applyCommand : blocked > 0 ? consentCommand(plan, args) : null;
+
+  // The package step wrote no project file yet, and a plan with a conflict needs a preview first. A
+  // deleted file does not: it stays deleted, and the others are written.
+  const conflicted = plan.assets.some((asset) => asset.blocked && asset.state !== 'missing');
+  const filesPending = packageStep !== null && args.apply && !args.planDigest && conflicted && needsApply;
+  if (!args.apply || filesPending) {
+    const launchers = filesPending ? hookLaunchers(root) : [];
     if (args.json) {
       // Always expose nextCommand for digest-bound content/manifest apply;
       // nothingToApply flags when content writes are zero so UIs do not urge apply.
       // FX03 skillDrift + FX07 hostSelection + FX08 whatsNew always on preview.
       console.log(
         managedUpgradeJson(plan, {
-          nextCommand: command,
-          skillDrift,
-          hostSelection: hostHonesty,
-          ...(needsApply ? {} : { nothingToApply: true }),
-          // Surface dual-truth when managed assets refresh without a package pin bump.
-          ...(args.install === false
+          nextCommand: applyCommand,
+          skillDrift: view.skillDrift,
+          hostSelection: view.hostSelection,
+          ...(needsApply || blocked > 0 ? {} : { nothingToApply: true }),
+          ...(filesPending
             ? {
-                packageInstallSkipped: true,
-                note: 'Managed assets use this CLI; package.json arkgate pin is unchanged under --no-install. Bump the pin or re-run without --no-install so CI resolves the same version.',
+                outcome: 'files-pending',
+                blocked: true,
+                reasonCode: 'managed-consent-required',
+                packageStep,
+                hookLaunchers: launchers,
               }
-            : {}),
+            : args.install === false
+              ? { packageInstallSkipped: true, packageVersionTruth: dualTruth, ...(pinNote ? { note: pinNote } : {}) }
+              : {}),
         })
       );
     } else {
       renderManagedUpgrade(plan, {
-        next:
-          blocked > 0
-            ? undefined
-            : needsApply
-              ? args.install
-                ? `Update the package and recompute this preview with: ${command}`
-                : `Apply the exact preview with: ${command}`
-              : undefined,
-        skillDrift,
-        hostSelection: hostHonesty,
+        ...view,
+        ...(filesPending ? { heading: 'Ark managed upgrade: the package step is done; the project files wait for you.' } : {}),
       });
-      if (args.install === false) {
+      if (pinNote && args.install === false) console.log(`Note: ${pinNote}`);
+      if (packageStep) console.log(packageStepLine(packageStep));
+      for (const line of formatHookLaunchers(launchers)) console.log(line);
+      console.log(managedUpgradeResult(plan));
+      if (filesPending) console.log('No project file is written yet: a file with your edits has a new template. The next command keeps your file and writes the others.');
+      if (next === applyCommand) {
         console.log(
-          'Note: --no-install left package.json arkgate pin unchanged. Managed assets match this CLI; bump the pin (or re-run without --no-install) so CI resolves the same version.'
+          `${args.install ? 'Next: update the package and the files' : 'Next: Apply the exact preview'} with: ${applyCommand}`
         );
-      }
+      } else if (next) console.log(`Next: ${next}`);
     }
-    return 0;
+    return exitCodeFor(upgradeOutcome({ filesPending, nothingToApply: true }));
   }
 
   let applied;
   try {
-    applied = applyManagedUpgrade(root, plan, args.planDigest);
+    const ownDigest = packageStep && needsApply ? plan.planDigest : undefined;
+    applied = applyManagedUpgrade(root, plan, args.planDigest ?? ownDigest);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const flags = ['upgrade', '--root', root, '--no-install', ...forwardedFlags(args)];
+    const nextCommand = projectArkCommand(root, flags.map(shellQuote).join(' '));
+    // A rollback keeps a file that another process changed in the meantime, and names it.
+    const unchanged = !message.includes('rollback preserved');
+    if (args.json) {
+      console.log(JSON.stringify({ outcome: 'error', applied: false, error: message, nextCommand }, null, 2));
+    }
     console.error(message);
+    if (unchanged) console.error('No project file was changed.');
+    console.error(`Next: ${nextCommand}`);
     return exitCodeFor(upgradeOutcome({ error }));
   }
+  const launchers = hookLaunchers(root);
+  const launcherAction = hookLauncherAction(launchers);
   if (applied.blocked) {
-    stampBlockedNextCommands(applied, args);
-    const command = buildUpgradeNextCommand(
-      { ...args, acceptConflicts: true },
-      applied.planDigest
-    );
-    const refusal = formatBlockedAssets(applied, { refused: true }).join('\n');
-    console.error(refusal);
+    for (const line of formatHookLaunchers(launchers)) console.error(line);
+    console.error(formatRefusedAssets(applied, next).join('\n'));
     if (args.json) {
       console.log(
         managedUpgradeJson(applied, {
           blocked: true,
           outcome: 'blocked',
           reasonCode: applied.reasonCode ?? 'managed-consent-required',
-          nextCommand: command,
+          nextCommand: next,
+          hookLaunchers: launchers,
         })
       );
-    } else {
-      renderManagedUpgrade(applied, { refused: true });
     }
     return exitCodeFor(upgradeOutcome({ blocked: true }));
   }
   if (applied.nothingToApply && !applied.applied) {
-    const idle = upgradeOutcome({ nothingToApply: true, applied: false });
-    if (args.json) console.log(JSON.stringify({ ...applied, outcome: idle.kind }, null, 2));
-    else {
-      renderManagedUpgrade(applied);
-      console.log('No managed content writes pending.');
+    const idle = upgradeOutcome({ nothingToApply: true, applied: false, launcherFailed: launcherAction !== null });
+    if (args.json) {
+      console.log(
+        JSON.stringify(
+          { ...applied, outcome: idle.kind, ...(packageStep ? { packageStep } : {}), hookLaunchers: launchers },
+          null,
+          2
+        )
+      );
+    } else {
+      renderManagedUpgrade(applied, { ...view, heading: 'Ark managed upgrade: the project files are up to date.' });
+      if (packageStep) console.log(packageStepLine(packageStep));
+      for (const line of formatHookLaunchers(launchers)) console.log(line);
+      console.log(managedUpgradeResult(applied));
+      if (launcherAction) console.log(`Next: ${launcherAction}`);
     }
     return exitCodeFor(idle);
   }
@@ -631,15 +688,19 @@ export function runUpgradeCommand(args, dependencies) {
       ? { checkResult: dependencies.spawnArchitectureCheck(root) }
       : {}),
   });
-  const outcome = upgradeOutcome({ applied: true, postUpgrade });
+  const waiting = applied.assets.filter((asset) => asset.blocked && !asset.kept);
+  const outcome = upgradeOutcome({
+    applied: true,
+    waiting: waiting.length > 0,
+    launcherFailed: launcherAction !== null,
+    postUpgrade,
+  });
   const verification = {
     mode: postUpgrade.mode,
     exitCode: postUpgrade.exitCode,
+    ...(postUpgrade.error ? { error: postUpgrade.error } : {}),
     ...(postUpgrade.stderr ? { stderr: postUpgrade.stderr } : {}),
   };
-  const dualTruth = describePackageVersionDualTruth(root);
-  const skillDrift = buildSkillDriftSummary(applied);
-  const hostHonesty = buildHostSelectionHonesty(applied);
   // FX05: post-upgrade verification block (advisory, notAScore).
   const postUpgradeChecks = buildPostUpgradeChecks(root, {
     cliVersion: dependencies.cliVersion,
@@ -654,7 +715,9 @@ export function runUpgradeCommand(args, dependencies) {
     verdict: postUpgrade.verdict,
     failing: postUpgrade.failing,
     behaviorChanges: postUpgrade.behaviorChanges,
+    ...(postUpgrade.error ? { error: postUpgrade.error } : {}),
   };
+  const waitingCommand = waiting.length > 0 ? consentCommand({ assets: waiting }, args) : null;
   if (args.json) {
     console.log(
       JSON.stringify(
@@ -663,22 +726,17 @@ export function runUpgradeCommand(args, dependencies) {
           outcome: outcome.kind,
           verification,
           postUpgrade: postUpgradePayload,
-          skillDrift,
-          hostSelection: hostHonesty,
+          skillDrift: view.skillDrift,
+          hostSelection: view.hostSelection,
           postUpgradeChecks,
-          ...(args.install === false || dualTruth.dualTruth
+          hookLaunchers: launchers,
+          ...(waitingCommand ? { nextCommand: waitingCommand } : {}),
+          ...(packageStep ? { packageStep } : {}),
+          ...(!packageStep || dualTruth.dualTruth
             ? {
-                packageInstallSkipped: args.install === false,
+                packageInstallSkipped: !packageStep,
                 packageVersionTruth: dualTruth,
-                ...(dualTruth.dualTruth
-                  ? {
-                      note: dualTruth.note,
-                    }
-                  : args.install === false
-                    ? {
-                        note: 'Managed assets use this CLI; package.json arkgate pin is unchanged under --no-install. Bump the pin or re-run without --no-install so CI resolves the same version.',
-                      }
-                    : {}),
+                ...(pinNote ? { note: pinNote } : {}),
               }
             : {}),
         },
@@ -686,25 +744,33 @@ export function runUpgradeCommand(args, dependencies) {
         2
       )
     );
-  } else {
-    renderManagedUpgrade(applied, { skillDrift, hostSelection: hostHonesty });
-    for (const line of formatPostUpgradeHuman(postUpgrade)) console.log(line);
-    if (!args.strict) console.log('Architecture verification skipped (--no-strict).');
-    if (args.install === false || dualTruth.dualTruth) {
-      console.log(
-        dualTruth.dualTruth
-          ? dualTruth.note
-          : 'Note: --no-install left package.json arkgate pin unchanged. Managed assets match this CLI; bump the pin (or re-run without --no-install) so CI resolves the same version.'
-      );
-    }
+    return exitCodeFor(outcome);
+  }
+  renderManagedUpgrade(applied, view);
+  const checks = postUpgradeChecks.checks.filter((check) => args.verbose || check.ok === false);
+  if (checks.length > 0) {
     console.log('Post-upgrade checks (advisory — not a score; never flips the gate):');
-    for (const check of postUpgradeChecks.checks ?? []) {
+    for (const check of checks) {
       const mark = check.ok === true ? 'ok' : check.ok === false ? 'attention' : 'note';
       console.log(`  [${mark}] ${check.id}: ${check.detail}`);
     }
-    if (postUpgradeChecks.mcpNote) {
-      console.log(`  [note] mcp: ${postUpgradeChecks.mcpNote}`);
-    }
+    if (args.verbose) console.log(`  [note] mcp: ${postUpgradeChecks.mcpNote}`);
   }
+  if (applied.assets.some((asset) => asset.path === '.codex/hooks.json' && asset.willApply)) {
+    console.log('Codex: open /hooks and trust each new or changed Ark hook.');
+  }
+  if (packageStep) console.log(packageStepLine(packageStep));
+  if (pinNote) console.log(`Note: ${pinNote}`);
+  console.log(managedUpgradeResult(applied));
+  if (args.strict) for (const line of formatPostUpgradeHuman(postUpgrade)) console.log(line);
+  else console.log('Architecture verification skipped (--no-strict).');
+  for (const line of formatHookLaunchers(launchers)) console.log(line);
+  console.log(`Next: ${launcherAction ?? nextAction(postUpgrade, waitingCommand)}`);
   return exitCodeFor(outcome);
+}
+
+function nextAction(postUpgrade, waitingCommand) {
+  if (postUpgrade.verdict === 'red') return 'fix the failing rules above.';
+  if (postUpgrade.verdict === 'error') return 'run arkgate-check --strict-merge to get the verdict.';
+  return waitingCommand ?? 'review and commit the changed files.';
 }

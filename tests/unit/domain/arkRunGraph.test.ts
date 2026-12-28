@@ -540,4 +540,46 @@ describe('Phase 3.1 ArkRun unified graph, 0-1 BFS, and Mermaid safety', () => {
     // Multiline label sanitized onto one line
     expect(graph.mermaid).not.toContain('Line 1\n');
   });
+
+  it('matches globs in linear time and with anchored ends', () => {
+    const ids = ['App.Order.Create', 'App.Order', 'Order.App'];
+    const match = (pattern: string) =>
+      requestArkRunGraph(
+        { kernelInstanceId: 'k', components: ids.map((id) => ({ id })) },
+        { include: { ids: [pattern] } }
+      ).nodes.map((node) => node.id);
+    expect(match('App.*')).toEqual(['App.Order', 'App.Order.Create']);
+    expect(match('*Order')).toEqual(['App.Order']);
+    expect(match('App*Order*Create')).toEqual(['App.Order.Create']);
+    expect(match('App.Order*Order')).toEqual([]);
+    expect(match('App.O*rder')).toEqual(['App.Order']);
+    expect(match('App?Order')).toEqual([]);
+
+    const hostile = requestArkRunGraph(
+      { kernelInstanceId: 'k', components: [{ id: 'a'.repeat(400) }] },
+      { include: `${'a*'.repeat(30)}b` }
+    );
+    expect(hostile.nodes).toEqual([]);
+  });
+
+  it('numbers colliding Mermaid ids in order and keeps group members together', () => {
+    const mermaid = formatArkRunGraphMermaid({
+      slice: 'process',
+      nodes: ['a.b', 'a-b', 'a_b_2', 'a b'].map((id, index) => ({
+        id,
+        kind: 'component' as const,
+        ...(index % 2 === 0 ? { group: 'g' } : {}),
+      })),
+      edges: [],
+    });
+    expect(mermaid.split('\n')).toEqual([
+      'flowchart LR',
+      '  subgraph group_g["g"]',
+      '    a_b["a.b"]',
+      '    a_b_2_2["a_b_2"]',
+      '  end',
+      '  a_b_2["a-b"]',
+      '  a_b_3["a b"]',
+    ]);
+  });
 });

@@ -33,7 +33,7 @@ afterEach(() => {
   }
 });
 
-/** Amarilla-shaped overlap: explicit Domain file + Application `src/lib/**`. */
+/** Field-shaped overlap: explicit Domain file + Application `src/lib/**`. */
 function overlappingLayers(applicationFirst: boolean) {
   const domain = {
     name: 'DomainModel',
@@ -56,7 +56,7 @@ function overlappingLayers(applicationFirst: boolean) {
     : [domain, persistence, application];
 }
 
-function writeAmarillaFixture(applicationFirst = true): string {
+function writeOverlapFixture(applicationFirst = true): string {
   const root = mk();
   fs.mkdirSync(path.join(root, 'src/lib/finance'), { recursive: true });
   fs.mkdirSync(path.join(root, 'src/lib/repositories'), { recursive: true });
@@ -137,7 +137,7 @@ describe('hook + ark-check layer specificity (#237)', () => {
   });
 
   it('resolver classifies @/lib/finance/money as DomainModel, not Application', () => {
-    const root = writeAmarillaFixture(true);
+    const root = writeOverlapFixture(true);
     const resolve = createImportTargetResolver(ts, root, {
       layers: overlappingLayers(true),
     })!;
@@ -152,7 +152,7 @@ describe('hook + ark-check layer specificity (#237)', () => {
   });
 
   it('hook allows Persistence → money.ts when ark-check allows it', () => {
-    const root = writeAmarillaFixture(true);
+    const root = writeOverlapFixture(true);
     const source = [
       'import { parseStoredMoneyToCents } from "@/lib/finance/money"',
       'export function probe(v: string): bigint {',
@@ -174,7 +174,7 @@ describe('hook + ark-check layer specificity (#237)', () => {
   });
 
   it('hook still denies Persistence → a real Application file', () => {
-    const root = writeAmarillaFixture(true);
+    const root = writeOverlapFixture(true);
     const source =
       'import { orchestrate } from "@/lib/app-service"\nexport const x = orchestrate()\n';
     const hook = runHookWrite(root, 'src/lib/repositories/bad.ts', source);
@@ -186,7 +186,7 @@ describe('hook + ark-check layer specificity (#237)', () => {
   });
 
   it('Domain file importing an explicit Domain file is not Application', () => {
-    const root = writeAmarillaFixture(false);
+    const root = writeOverlapFixture(false);
     const source =
       'import { nature } from "@/lib/features/projects/budget/budget-change-nature"\nexport const n = nature\n';
     const hook = runHookWrite(

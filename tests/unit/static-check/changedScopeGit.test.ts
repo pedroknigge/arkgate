@@ -146,6 +146,61 @@ describe('diff-scoped checks: monorepo sub-package paths', () => {
     ]);
   });
 
+  it('--changed accepts an edit that makes a frozen loop smaller, and refuses one that grows it', () => {
+    const root = mk();
+    writePackage(root);
+    const link = (from: string, to: string, more = '') =>
+      fs.writeFileSync(
+        path.join(root, `src/domain/${from}.ts`),
+        `import { ${to} } from './${to}';\n${more}export const ${from} = () => ${to};\n`
+      );
+    for (const [from, to] of [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'a']]) link(from!, to!);
+    initRepo(root);
+    expect(check(root, ['--update-baseline', '--contract-session', '--force']).code).toBe(0);
+    git(root, ['add', '-A']);
+    git(root, ['commit', '-qm', 'freeze']);
+    const changed = () => check(root, ['--baseline', '--changed', '--base', 'HEAD']);
+    link('c', 'a');
+    expect(changed().out).not.toContain('Circular dependency');
+    expect(changed().code).toBe(0);
+    link('c', 'e');
+    link('e', 'd');
+    expect(changed()).toMatchObject({ code: 1, out: expect.stringContaining('Circular dependency among 5 files') });
+  });
+
+  it.each([2, 12])('--changed reports a loop of %i files that the edit of its last file closes', (count) => {
+    const root = mk();
+    writePackage(root);
+    const file = (index: number) => path.join(root, `src/domain/c${String(index).padStart(2, '0')}.ts`);
+    const link = (index: number) => `export { v } from './${path.basename(file(index), '.ts')}';\n`;
+    for (let index = 0; index < count; index += 1) {
+      fs.writeFileSync(file(index), index === count - 1 ? 'export const v = 1;\n' : link(index + 1));
+    }
+    initRepo(root);
+    fs.writeFileSync(file(count - 1), link(0));
+    const run = (...extra: string[]) => {
+      const result = spawnSync(
+        process.execPath,
+        [arkCheck, '--root', root, '--config', 'ark.config.json', '--strict-config', '--json', ...extra],
+        { encoding: 'utf8' }
+      );
+      return { status: result.status, violations: JSON.parse(result.stdout).violations };
+    };
+    const full = run();
+    const changed = run('--changed', '--base', 'HEAD');
+    expect(changed.status).toBe(1);
+    expect(changed.violations).toHaveLength(1);
+    // The same finding, so the same baseline key.
+    expect(changed.violations[0].target).toBe(full.violations[0].target);
+    expect(changed.violations[0].file).toBe(full.violations[0].file);
+
+    // A change beside an old loop does not own it.
+    git(root, ['add', '-A']);
+    git(root, ['commit', '-qm', 'old loop']);
+    fs.appendFileSync(path.join(root, 'src/domain/clean.ts'), 'export const more = 1;\n');
+    expect(run('--changed', '--base', 'HEAD').status).toBe(0);
+  });
+
   it('reads the base baseline and config from the sub-package, not the repo top level', () => {
     const top = mk();
     const app = path.join(top, 'packages/app');
@@ -323,6 +378,217 @@ describe('diff-scoped checks: missing base ref', () => {
     git(root, ['add', '-A']);
     expect(check(root, ['--changed']).code).toBe(1);
     expect(check(root, ['--persona', 'agent']).code).toBe(1);
+  });
+});
+
+describe('a change of module resolution', () => {
+  const alias = (directory: string) => JSON.stringify({ compilerOptions: { paths: { '@d/*': [`./src/${directory}/*`] } } });
+  /** `k.ts` stays the same; the change only moves where its import goes. */
+  function repo(files: Record<string, string>, change: Record<string, string>, at = '.') {
+    const top = mk();
+    const root = path.join(top, at);
+    writePackage(root);
+    const put = (all: Record<string, string>) => {
+      for (const [file, text] of Object.entries(all)) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), text);
+      }
+    };
+    put({ 'src/domain/order.ts': 'export const db = 1;\n', 'src/infra/order.ts': 'export const db = 1;\n', ...files });
+    initRepo(top);
+    git(top, ['checkout', '-qb', 'feat']);
+    if (Object.keys(files).some((file) => file.startsWith('tooling/'))) {
+      fs.mkdirSync(path.join(root, 'node_modules/@x'), { recursive: true });
+      fs.symlinkSync(path.join(root, 'tooling'), path.join(root, 'node_modules/@x/tooling'), 'dir');
+      fs.writeFileSync(path.join(top, '.git/info/exclude'), 'node_modules\n');
+    }
+    put(change);
+    git(top, ['add', '-A']);
+    git(top, ['commit', '-qm', 'change', '--allow-empty']);
+    return root;
+  }
+  const importing = (name: string) => `import { db } from '${name}';\nexport const x = db;\n`;
+  const pkg = (directory: string, more = {}) =>
+    JSON.stringify({ name: 'app', private: true, imports: { '#d': `./src/${directory}/order.ts` }, ...more });
+
+  it.each([
+    ['tsconfig paths', { 'tsconfig.json': alias('domain'), 'src/domain/k.ts': importing('@d/order') }, { 'tsconfig.json': alias('infra') }, '.', 'tsconfig.json'],
+    ['package.json imports', { 'package.json': pkg('domain'), 'src/domain/k.ts': importing('#d') }, { 'package.json': pkg('infra') }, '.', 'package.json'],
+    [
+      'a base config with another name, in an extends chain',
+      {
+        'tsconfig.json': '{ "extends": ["./config/app"] }',
+        'config/app.json': '{ "extends": "./typescript/base.json" }',
+        'config/typescript/base.json': alias('domain').replace('./src', '../../src'),
+        'src/domain/k.ts': importing('@d/order'),
+      },
+      { 'config/typescript/base.json': alias('infra').replace('./src', '../../src') },
+      '.',
+      'config/typescript/base.json',
+    ],
+    [
+      'a base config that a package of the workspace gives',
+      {
+        'tsconfig.json': '{ "extends": "@x/tooling/strict.json" }',
+        'tooling/strict.json': alias('domain').replace('./src', '../../../src'),
+        'src/domain/k.ts': importing('@d/order'),
+      },
+      { 'tooling/strict.json': alias('infra').replace('./src', '../../../src') },
+      '.',
+      'tooling/strict.json',
+    ],
+    [
+      'a base config after a comment, in a list',
+      {
+        'tsconfig.json': '{ "extends": [\n"./config/a.json", // the ] of "a"\n/* and */ "./config/b.json"\n] }',
+        'config/a.json': '{}',
+        'config/b.json': alias('domain').replace('./src', '../src'),
+        'src/domain/k.ts': importing('@d/order'),
+      },
+      { 'config/b.json': alias('infra').replace('./src', '../src') },
+      '.',
+      'config/b.json',
+    ],
+    [
+      'a tsconfig in a folder beside the package',
+      {
+        'tsconfig.json': '{ "extends": "../../tools/tsconfig.base.json" }',
+        '../../tools/tsconfig.base.json': alias('domain').replace('./src', '../packages/app/src'),
+        'src/domain/k.ts': importing('@d/order'),
+      },
+      { '../../tools/tsconfig.base.json': alias('infra').replace('./src', '../packages/app/src') },
+      'packages/app',
+      'tools/tsconfig.base.json',
+    ],
+    [
+      'a tsconfig above the package',
+      {
+        'tsconfig.json': '{ "extends": "../../tsconfig.base.json" }',
+        '../../tsconfig.base.json': alias('domain').replace('./src', './packages/app/src'),
+        'src/domain/k.ts': importing('@d/order'),
+      },
+      { '../../tsconfig.base.json': alias('infra').replace('./src', './packages/app/src') },
+      'packages/app',
+      'tsconfig.base.json',
+    ],
+  ])('--changed checks the whole tree after a change of %s', (_name, files, change, at, named) => {
+    const root = repo(files as Record<string, string>, change as Record<string, string>, at);
+    expect(check(root, []).code).toBe(1);
+    for (const flags of [['--changed'], ['--local'], ['--persona', 'agent']]) {
+      const scoped = check(root, [...flags, '--base', 'main']);
+      expect(scoped.code, `${flags} ${scoped.out}`).toBe(1);
+      expect(scoped.out).toContain(`Note: ${named} changed`);
+      expect(scoped.out).toContain('src/domain/k.ts');
+    }
+  });
+
+  it('keeps the changed scope for a JSON file that only has the name of a base config', () => {
+    const files = {
+      'tsconfig.json': '{ "extends": ["./config/base.json", "@x/tooling/strict.json"] }',
+      'config/base.json': alias('domain').replace('./src', '../src'),
+      'data/x.json': '{ "extends": "./other" }',
+      'src/domain/old.ts': FORBIDDEN,
+    };
+    const root = repo(files, { 'locales/base.json': '{}', 'data/other.json': '{}', 'src/strict.json': '{}' });
+    const scoped = check(root, ['--changed', '--base', 'main']);
+    expect(scoped.code, scoped.out).toBe(0);
+    expect(scoped.out).not.toContain('Checking the whole tree');
+  });
+
+  it.each([
+    ['the exports of its package', '{"name":"@x/tooling","exports":{"./strict":"./configs/strict.json"}}', '@x/tooling/strict'],
+    ['the tsconfig field of its package', '{"name":"@x/tooling","tsconfig":"./configs/strict.json"}', '@x/tooling'],
+  ])('--changed follows a base config that %s names', (_name, manifest, target) => {
+    const files = {
+      'tsconfig.json': JSON.stringify({ extends: target }),
+      'tooling/package.json': manifest,
+      'tooling/readme.json': '{}',
+      'tooling/configs/strict.json': '{}',
+    };
+    const root = repo(files, { 'tooling/configs/strict.json': '{ "files": [] }' });
+    expect(check(root, ['--changed', '--base', 'main']).out).toContain('Note: tooling/configs/strict.json changed');
+  });
+
+  it('keeps the changed scope for a dependency of the package that gives the base config', () => {
+    const files = {
+      'tsconfig.json': '{ "extends": "@x/tooling/strict.json" }',
+      'tooling/strict.json': '{}',
+      'tooling/package.json': '{ "name": "@x/tooling" }',
+      'tooling/eslint.json': '{}',
+      'src/domain/old.ts': FORBIDDEN,
+    };
+    const change = { 'tooling/package.json': '{ "name": "@x/tooling", "version": "2.0.0" }', 'tooling/eslint.json': '{ "a": 1 }' };
+    const scoped = check(repo(files, change), ['--changed', '--base', 'main']);
+    expect(scoped.code, scoped.out).toBe(0);
+  });
+
+  it('checks the whole tree in a partial clone that cannot read the old package.json', () => {
+    const root = repo({ 'package.json': pkg('domain'), 'src/domain/old.ts': FORBIDDEN }, { 'package.json': pkg('domain', { version: '2.0.0' }) });
+    git(root, ['config', 'uploadpack.allowFilter', 'true']);
+    const clone = path.join(mk(), 'clone');
+    git(root, ['clone', '-q', '--filter=blob:none', '-b', 'feat', `file://${root}`, clone]);
+    git(clone, ['remote', 'set-url', 'origin', 'file:///nonexistent']);
+    const scoped = check(clone, ['--changed', '--base', 'origin/main']);
+    expect(scoped.code, scoped.out).toBe(1);
+    expect(scoped.out).toContain('Note: package.json changed');
+  });
+
+  it('keeps the changed scope when a complete package goes', () => {
+    const files = { 'src/domain/old.ts': FORBIDDEN, 'old/package.json': pkg('domain'), 'old/tsconfig.json': '{}' };
+    const root = repo(files, {});
+    git(root, ['rm', '-rq', 'old']);
+    git(root, ['commit', '-qm', 'remove']);
+    const scoped = check(root, ['--changed', '--base', 'main']);
+    expect(scoped.code, scoped.out).toBe(0);
+  });
+
+  it('keeps the changed scope for the package of a new folder, also when the root is a link', () => {
+    const added = { 'examples/a/package.json': pkg('infra'), 'examples/a/tsconfig.json': '{ "extends": "../../tsconfig.json" }' };
+    const root = repo({ 'src/domain/old.ts': FORBIDDEN }, added, 'packages/app');
+    const link = path.join(mk(), 'link');
+    fs.symlinkSync(root, link, 'dir');
+    for (const start of [root, link]) {
+      const scoped = check(start, ['--changed', '--base', 'main']);
+      expect(scoped.code, scoped.out).toBe(0);
+    }
+  });
+
+  it('--changed follows the config that --tsconfig names', () => {
+    const files = {
+      'config/app.json': '{ "extends": "./base.json" }',
+      'config/base.json': alias('domain').replace('./src', '../src'),
+      'src/domain/k.ts': importing('@d/order'),
+    };
+    const root = repo(files, { 'config/base.json': alias('infra').replace('./src', '../src') });
+    for (const named of ['config/app.json', path.join(root, 'config/app.json')]) {
+      const scoped = check(root, ['--changed', '--base', 'main', '--tsconfig', named]);
+      expect(scoped.code, scoped.out).toBe(1);
+      expect(scoped.out).toContain('Note: config/base.json changed');
+    }
+  });
+
+  it('keeps the changed scope for a base config that only another project extends', () => {
+    const files = {
+      'tsconfig.json': alias('domain'),
+      '../other/tsconfig.json': '{ "extends": "./base.json" }',
+      '../other/base.json': '{}',
+      'src/domain/old.ts': FORBIDDEN,
+    };
+    const root = repo(files, { '../other/base.json': '{ "files": [] }' }, 'app');
+    const scoped = check(root, ['--changed', '--base', 'main']);
+    expect(scoped.code, scoped.out).toBe(0);
+  });
+
+  it('keeps the changed scope for a script or a dependency, also when the base moved on', () => {
+    const files = { 'package.json': pkg('domain'), 'src/domain/old.ts': FORBIDDEN };
+    const root = repo(files, { 'package.json': pkg('domain', { scripts: { a: 'b' }, dependencies: { c: '1' } }) });
+    git(root, ['checkout', '-q', 'main']);
+    fs.writeFileSync(path.join(root, 'package.json'), pkg('infra'));
+    git(root, ['commit', '-qam', 'base moves']);
+    git(root, ['checkout', '-q', 'feat']);
+    const scoped = check(root, ['--changed', '--base', 'main']);
+    expect(scoped.code, scoped.out).toBe(0);
+    expect(scoped.out).not.toContain('Checking the whole tree');
   });
 });
 

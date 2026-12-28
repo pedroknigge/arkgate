@@ -6,14 +6,14 @@ import {
   preflightTrustedResolvedChange,
 } from './analysis-engine.mjs';
 import { createAdapterResult } from './adapter-contract.mjs';
-import { isGovernableSourceFile } from './scan-files.mjs';
+import { isGovernableSourceFile, isGovernedLocation } from './scan-files.mjs';
 import {
   canonicalizeCandidateChanges,
   createResolverIngestCache,
+  openCandidateTree,
   resolveCandidateFacts,
 } from './resolved-candidate-facts.mjs';
 import { effectiveAnalysisConfig } from './analysis-policy.mjs';
-import { isScanExcludedRelative } from '../ark-shared.mjs';
 import { classifyChangeSet, evaluateTeamGate } from './team-parliament.mjs';
 import { arkRulesLoadFailed, loadEffectiveArkRulesFromDisk } from './effective-contract-load.mjs';
 import {
@@ -27,7 +27,12 @@ import {
   declaredInvariantTestsPathPresent,
   scanDemandsInvariantTestsPath,
 } from './invariant-tests-path.mjs';
-import { loadArkRuleFileHints } from './arkrule-file-hints.mjs';
+import { loadArkRuleFileHints, needsArkRuleFileHints } from './arkrule-file-hints.mjs';
+import { scanCachePath, unsafeCacheDirectoryReason } from './scan-cache.mjs';
+import { SOURCE_EVIDENCE_FILENAME, openSourceEvidence } from './source-evidence.mjs';
+
+/** A resident process keeps parse results between calls only below this many files. */
+const MAX_RESIDENT_RECORDS = 5000;
 
 function candidatePath(value) {
   if (typeof value !== 'string' || value.trim() === '') {
@@ -44,19 +49,8 @@ function candidatePath(value) {
   return normalized;
 }
 
-function isIncluded(relativePath, include) {
-  return (include ?? []).some((entry) => {
-    const root = String(entry).replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
-    return root === '.' || relativePath === root || relativePath.startsWith(`${root}/`);
-  });
-}
-
 export function isCandidateSourceInScope(config, relativePath) {
-  return (
-    isGovernableSourceFile(path.basename(relativePath)) &&
-    isIncluded(relativePath, config.include) &&
-    !isScanExcludedRelative(relativePath, config)
-  );
+  return isGovernedLocation(relativePath, config);
 }
 
 function assertGovernedSource(config, relativePath) {
@@ -116,7 +110,15 @@ function overlayContents(contents, overlay) {
  * invariant coverage contents and structural file hints, loaded exactly the way
  * architecture-scan loads them for ark-check. Undefined when ArkRules is off.
  */
-function arkRulesAnalysisInputs({ root, config, arkRules, baseFacts, candidateFacts, overlay }) {
+function arkRulesAnalysisInputs({
+  root,
+  config,
+  arkRules,
+  baseFacts,
+  candidateFacts,
+  overlay,
+  noCache,
+}) {
   const structure = arkRules?.structure ?? [];
   const invariants = arkRules?.invariants ?? [];
   if (structure.length === 0 && invariants.length === 0) return {};
@@ -131,13 +133,25 @@ function arkRulesAnalysisInputs({ root, config, arkRules, baseFacts, candidateFa
       ? { coverageRootsPresent: false }
       : {}),
   };
-  const baseCoverage =
+  const invariantIds = invariantIdsFromCatalog(arkRules);
+  const evidence =
     invariants.length > 0
-      ? loadInvariantCoverageInputs(root, baseFacts, {
-          invariantIds: invariantIdsFromCatalog(arkRules),
-          ...coverageOptionsFromConfig(config),
+      ? openSourceEvidence({
+          root,
+          arkRules,
+          invariantIds,
+          withHints: needsArkRuleFileHints(arkRules),
+          cachePath: scanCachePath(SOURCE_EVIDENCE_FILENAME, root, { noCache }),
         })
       : undefined;
+  const baseCoverage = evidence
+    ? loadInvariantCoverageInputs(root, baseFacts, {
+        invariantIds,
+        ...coverageOptionsFromConfig(config),
+        evidence,
+      })
+    : undefined;
+  evidence?.save();
   const candidateCoverage = baseCoverage
     ? {
         ...baseCoverage,
@@ -147,13 +161,17 @@ function arkRulesAnalysisInputs({ root, config, arkRules, baseFacts, candidateFa
         ),
       }
     : undefined;
-  const baseHints = loadArkRuleFileHints(root, baseFacts, arkRules, baseCoverage?.fileContents);
+  const baseHints = loadArkRuleFileHints(root, baseFacts, arkRules, baseCoverage?.fileContents, {
+    hintFor: evidence?.hint,
+  });
   // Candidate hints must read the overlay, never the stale on-disk text of a changed file.
+  const overlaid = new Set(overlay.map((change) => change.path));
   const candidateHints = loadArkRuleFileHints(
     root,
     candidateFacts,
     arkRules,
-    overlayContents(candidateCoverage?.fileContents ?? {}, overlay)
+    overlayContents(candidateCoverage?.fileContents ?? {}, overlay),
+    { hintFor: (rel) => (overlaid.has(rel) ? undefined : evidence?.hint(rel)) }
   );
   return {
     baseAnalysisInputs: {
@@ -180,6 +198,7 @@ export function prepareChangeFromRoot({
   tsconfig,
   manifest,
   overlayChanges,
+  resolutionInputs,
   ingestCache,
   contractSession,
 }) {
@@ -214,38 +233,50 @@ export function prepareChangeFromRoot({
     changeMap === undefined
       ? undefined
       : loadArchitectureChangeMap(changeMap, contract.config, changeMapSource);
+  const tree = openCandidateTree({ root, config: contract.config });
   const canonicalChanges = canonicalizeCandidateChanges({
     root,
+    tree,
     config: contract.config,
     changes: normalizedChanges,
   });
   for (const change of canonicalChanges) assertGovernedSource(effectiveConfig, change.path);
+  // Same trust rule as ark-check: a commit must not supply the facts of this verdict.
+  const noCache = unsafeCacheDirectoryReason(root) !== null;
   // Files the overlay does not touch are parsed once for both trees (and reused across warm calls).
   const sharedIngestCache = ingestCache ?? createResolverIngestCache(contract.config);
   const baseFacts = resolveCandidateFacts({
     root,
     config: contract.config,
     ts,
+    tree,
     ingestCache: sharedIngestCache,
+    noCache,
     ...(tsconfig ? { tsconfig } : {}),
   });
   const candidateFacts = resolveCandidateFacts({
     root,
     config: contract.config,
     ts,
+    tree,
     ingestCache: sharedIngestCache,
     changes: normalizedOverlayChanges,
+    ...(resolutionInputs ? { resolutionInputs } : {}),
     ...(tsconfig ? { tsconfig } : {}),
   });
-  if (!ingestCache) sharedIngestCache.records.clear();
+  if (!ingestCache || ingestCache.records.size > MAX_RESIDENT_RECORDS) {
+    sharedIngestCache.records.clear();
+  }
   const { baseAnalysisInputs, candidateAnalysisInputs } = arkRulesAnalysisInputs({
     root,
     config: effectiveConfig,
     arkRules: arkRulesLoad.arkRules,
     baseFacts,
     candidateFacts,
+    noCache,
     overlay: canonicalizeCandidateChanges({
       root,
+      tree,
       config: contract.config,
       changes: normalizedOverlayChanges,
     }),
@@ -276,11 +307,20 @@ export function prepareChangeFromRoot({
   return { ...result, diagnostics };
 }
 
+/** For a change that passes: what the tree, with or without this change, keeps from being judged. */
+export function remainingGap({ candidateCompletenessReasons: [first, ...others] }) {
+  if (!first) return null;
+  const more = others.length > 0 ? ` (+${others.length} more)` : '';
+  return `not judged in full, before this change too: ${first.message}${more}`;
+}
+
 export function renderChangePreflight(result) {
   const convergence = result.convergence;
   if (result.valid) {
     console.log(`✔ Atomic preflight passed for ${result.changes.length} change(s).`);
     console.log(`  candidate ${result.candidateTreeHash} · policy ${result.policyHash}`);
+    const gap = remainingGap(result);
+    if (gap) console.log(`  ${gap}`);
   } else {
     const structuralFindings = convergence
       ? convergence.summary.missing + convergence.summary.contradictory + convergence.summary.unplanned

@@ -224,6 +224,8 @@ export type EdgeCheckOptions = {
   toPath?: string;
   /** Layer configs — used to infer sliceFolders when the rule omits them. */
   layers?: LayerConfig[];
+  /** Answers shared by the edges of one graph pass. Never reuse it with other rules or layers. */
+  places?: SlicePlaces;
 };
 
 const regexpCache = new Map<string, RegExp>();
@@ -319,6 +321,28 @@ export function globToRegExp(pattern: string): RegExp {
   return re;
 }
 
+/** A glob ready for many tests: its literal start refuses most paths before the expression runs. */
+type GlobMatcher = { prefix: string; expression: RegExp };
+const globMatchers = new Map<string, GlobMatcher>();
+
+function globMatcher(pattern: string): GlobMatcher {
+  let matcher = globMatchers.get(pattern);
+  if (!matcher) {
+    const glob = normalizeGlobSeparators(pattern);
+    const firstMeta = glob.search(/[*?{\\]/);
+    matcher = {
+      prefix: firstMeta === -1 ? glob : glob.slice(0, firstMeta),
+      expression: globToRegExp(pattern),
+    };
+    globMatchers.set(pattern, matcher);
+  }
+  return matcher;
+}
+
+function globMatches({ prefix, expression }: GlobMatcher, path: string): boolean {
+  return path.startsWith(prefix) && expression.test(path);
+}
+
 /**
  * Concrete (non-wildcard) path segments in a glob, left-to-right.
  * Used for path-anchored ranking so a domain folder glob can beat a broad
@@ -340,6 +364,21 @@ function concreteGlobSegments(pattern: string): string[] {
     );
 }
 
+const globWeights = new Map<string, { concrete: string[]; literalLength: number }>();
+
+function globWeight(pattern: string): { concrete: string[]; literalLength: number } {
+  let weight = globWeights.get(pattern);
+  if (!weight) {
+    const glob = normalizeGlobSeparators(pattern);
+    weight = {
+      concrete: concreteGlobSegments(glob),
+      literalLength: glob.replace(/\*/g, '').length,
+    };
+    globWeights.set(pattern, weight);
+  }
+  return weight;
+}
+
 /**
  * Rank competing layer globs.
  *
@@ -349,9 +388,7 @@ function concreteGlobSegments(pattern: string): string[] {
  * (DL-DOMAIN-SPECIFICITY / NEW-APP-VACUUM-LIB).
  */
 export function patternSpecificity(pattern: string, relPath?: string): number {
-  const glob = normalizeGlobSeparators(String(pattern));
-  const concrete = concreteGlobSegments(glob);
-  const literalLength = glob.replace(/\*/g, '').length;
+  const { concrete, literalLength } = globWeight(String(pattern));
   const base = concrete.length * 10000 + literalLength;
   if (relPath === undefined || relPath === null || relPath === '') return base;
 
@@ -389,6 +426,88 @@ export type LayerMatchHit = {
   score: number;
 };
 
+type CompiledLayer = {
+  name: string;
+  source: Pick<LayerConfig, 'exclude' | 'patterns'>;
+  exclude: GlobMatcher[];
+  patterns: (GlobMatcher & { pattern: string })[];
+};
+
+type CompiledLayers = {
+  layers: CompiledLayer[];
+  hits: Map<string, readonly LayerPatternHit[]>;
+  classified: Map<string, ClassifiedPath>;
+};
+
+/** One pattern that matches a path. `at` is the index of its layer. */
+export type LayerPatternHit = LayerMatchHit & { at: number };
+
+/** Paths kept per contract. More than that is another tree, so the table starts again. */
+const PATHS_PER_CONTRACT = 100_000;
+const compiledLayers = new WeakMap<readonly LayerConfig[], CompiledLayers>();
+
+/** `init` and `recommend` edit a contract in place between two questions. */
+function isCurrent(compiled: CompiledLayer, layer: LayerConfig): boolean {
+  return (
+    compiled.name === layer.name &&
+    compiled.source.patterns === layer.patterns &&
+    compiled.source.exclude === layer.exclude &&
+    compiled.patterns.length === (layer.patterns?.length ?? 0) &&
+    compiled.exclude.length === (layer.exclude?.length ?? 0)
+  );
+}
+
+/** Expressions and per-path answers of one contract: every consumer asks for the same paths. */
+function compileLayers(layers: readonly LayerConfig[]): CompiledLayers {
+  let compiled = compiledLayers.get(layers);
+  if (
+    compiled?.layers.length !== layers.length ||
+    !compiled.layers.every((layer, at) => isCurrent(layer, layers[at]))
+  ) {
+    compiled = {
+      layers: layers.map((layer) => ({
+        name: layer.name,
+        source: { exclude: layer.exclude, patterns: layer.patterns },
+        exclude: [...(layer.exclude ?? [])].map(globMatcher),
+        patterns: [...(layer.patterns ?? [])].map((pattern) => ({
+          pattern,
+          ...globMatcher(pattern),
+        })),
+      })),
+      hits: new Map(),
+      classified: new Map(),
+    };
+    compiledLayers.set(layers, compiled);
+  }
+  return compiled;
+}
+
+function rememberPath<T>(table: Map<string, T>, path: string, value: T): T {
+  if (table.size >= PATHS_PER_CONTRACT) table.clear();
+  table.set(path, value);
+  return value;
+}
+
+/** Every layer pattern that matches the path, in declaration order. `exclude` is not applied. */
+export function layerPatternHits(
+  relPath: string,
+  layers: readonly LayerConfig[]
+): readonly LayerPatternHit[] {
+  const compiled = compileLayers(layers);
+  const known = compiled.hits.get(relPath);
+  if (known) return known;
+  const hits: LayerPatternHit[] = [];
+  for (let at = 0; at < compiled.layers.length; at += 1) {
+    const { name, patterns } = compiled.layers[at];
+    for (const matcher of patterns) {
+      if (!globMatches(matcher, relPath)) continue;
+      const { pattern } = matcher;
+      hits.push({ at, layer: name, pattern, score: patternSpecificity(pattern, relPath) });
+    }
+  }
+  return rememberPath(compiled.hits, relPath, hits);
+}
+
 /**
  * All layers whose patterns match the path (excludes applied), with best score per layer.
  * Used for dual-membership coverage signals (P0A-DUAL-MATCH).
@@ -398,19 +517,19 @@ export function matchingLayersForRelativePath(
   layers: LayerConfig[] | undefined
 ): LayerMatchHit[] {
   const rel = String(relPath).split(/[/\\]/).join('/');
+  const contract = layers ?? NO_LAYERS;
+  const compiled = compileLayers(contract).layers;
   const byLayer = new Map<string, LayerMatchHit>();
-  for (const layer of layers ?? []) {
-    if ((layer.exclude ?? []).some((pattern) => globToRegExp(pattern).test(rel))) {
-      continue;
+  let excludedAt = -1;
+  let checkedAt = -1;
+  for (const { at, layer, pattern, score } of layerPatternHits(rel, contract)) {
+    if (at !== checkedAt) {
+      checkedAt = at;
+      if (compiled[at].exclude.some((matcher) => globMatches(matcher, rel))) excludedAt = at;
     }
-    for (const pattern of layer.patterns ?? []) {
-      if (!globToRegExp(pattern).test(rel)) continue;
-      const score = patternSpecificity(pattern, rel);
-      const prev = byLayer.get(layer.name);
-      if (!prev || score > prev.score) {
-        byLayer.set(layer.name, { layer: layer.name, pattern, score });
-      }
-    }
+    if (at === excludedAt) continue;
+    const prev = byLayer.get(layer);
+    if (!prev || score > prev.score) byLayer.set(layer, { layer, pattern, score });
   }
   return [...byLayer.values()].sort(
     (a, b) => b.score - a.score || a.layer.localeCompare(b.layer)
@@ -547,33 +666,6 @@ function layerPatternMatches(rel: string, layer: LayerConfig | undefined, patter
   return globToRegExp(pattern).test(rel);
 }
 
-function bestLayerName(
-  rel: string,
-  layers: readonly LayerConfig[]
-): { layer: string; pattern: string } | undefined {
-  let bestName: string | undefined;
-  let bestPattern = '';
-  let bestScore = -1;
-  for (const layer of layers) {
-    if ((layer.exclude ?? []).some((pattern) => globToRegExp(pattern).test(rel))) continue;
-    for (const pattern of layer.patterns ?? []) {
-      if (!globToRegExp(pattern).test(rel)) continue;
-      const score = patternSpecificity(pattern, rel);
-      // Same tie-break as matchingLayersForRelativePath (score, then name):
-      // reporting and enforcement must never disagree on the owner.
-      if (
-        score > bestScore ||
-        (score === bestScore && (bestName === undefined || layer.name.localeCompare(bestName) < 0))
-      ) {
-        bestScore = score;
-        bestName = layer.name;
-        bestPattern = pattern;
-      }
-    }
-  }
-  return bestName ? { layer: bestName, pattern: bestPattern } : undefined;
-}
-
 export type ClassifiedPath =
   | {
       readonly kind: 'source';
@@ -615,6 +707,11 @@ export type ResolveLayerClassificationInput = {
 };
 
 function classifyRelativePath(relPath: string, layers: readonly LayerConfig[]): ClassifiedPath {
+  const { classified } = compileLayers(layers);
+  return classified.get(relPath) ?? rememberPath(classified, relPath, classifyPath(relPath, layers));
+}
+
+function classifyPath(relPath: string, layers: readonly LayerConfig[]): ClassifiedPath {
   const rel = normalizeRelPath(relPath);
   if (isToolingConfigPath(rel)) return { kind: 'tooling', path: rel };
   for (const pair of catchAllOverlaps(layers)) {
@@ -632,12 +729,15 @@ function classifyRelativePath(relPath: string, layers: readonly LayerConfig[]): 
       };
     }
   }
-  const best = bestLayerName(rel, layers);
-  if (!best) return { kind: 'unclassified', path: rel };
-  const alsoMatched = matchingLayersForRelativePath(rel, layers as LayerConfig[])
-    .map((hit) => hit.layer)
-    .filter((name) => name !== best.layer);
-  return { kind: 'source', path: rel, layer: best.layer, pattern: best.pattern, alsoMatched };
+  const [best, ...others] = matchingLayersForRelativePath(rel, layers as LayerConfig[]);
+  if (!best?.layer) return { kind: 'unclassified', path: rel };
+  return {
+    kind: 'source',
+    path: rel,
+    layer: best.layer,
+    pattern: best.pattern,
+    alsoMatched: others.map((hit) => hit.layer),
+  };
 }
 
 function exclusionFor(
@@ -823,20 +923,18 @@ function sliceIdWithBinding(
   identity: SliceBinding
 ): string | undefined {
   if (!sliceFolders?.length) return undefined;
-  const parts = String(relPath)
-    .split(/[/\\]/)
-    .filter(Boolean);
+  const parts = lowerCaseSegments(relPath);
   if (parts.length === 0) return undefined;
-  const bare = new Set<string>();
+  const bare: string[] = [];
   for (const raw of sliceFolders) {
     if (typeof raw !== 'string' || raw.length === 0) continue;
     const entry = parsedSliceFolder(raw);
     if (entry.anchored) {
       const anchored = anchoredSliceIdFromPattern(parts, entry.anchored, identity);
       if (anchored) return anchored;
-      continue;
+    } else if (entry.bare !== undefined) {
+      bare.push(entry.bare);
     }
-    if (entry.bare !== undefined) bare.add(entry.bare);
   }
   return bareSliceId(parts, bare);
 }
@@ -880,8 +978,22 @@ function anchoredSlicePattern(raw: string): string[] {
     .map((part) => part.toLowerCase());
 }
 
+let lastSegments: { path: string; parts: readonly string[] } = { path: '', parts: [] };
+
+/**
+ * Non-empty lower-case segments of a path (slice ids are lower case). One rule resolves the
+ * same path for its universe wall, its child wall, and its legacy ids in a row.
+ */
+function lowerCaseSegments(relPath: string): readonly string[] {
+  const path = String(relPath);
+  if (path !== lastSegments.path) {
+    lastSegments = { path, parts: path.toLowerCase().split(/[/\\]/).filter(Boolean) };
+  }
+  return lastSegments.parts;
+}
+
 function anchoredSliceIdFromPattern(
-  parts: string[],
+  parts: readonly string[],
   pattern: readonly string[],
   identity: SliceBinding
 ): string | undefined {
@@ -909,46 +1021,39 @@ function anchoredSliceIdFromPattern(
  * modules would share.
  */
 function bindAnchoredSlice(
-  parts: string[],
+  parts: readonly string[],
   pattern: readonly string[],
   offset: number,
-  identity: SliceBinding = 'path'
+  identity: SliceBinding
 ): string | undefined {
-  const bound: string[] = [];
-  const fromStar: boolean[] = [];
+  // Each literal and each star binds exactly one segment, so what is bound is `parts` from `offset`.
+  let bound = 0;
   let lastLiteralAt = -1;
-  let index = offset;
-  for (let pi = 0; pi < pattern.length; pi += 1) {
-    const segment = pattern[pi];
+  while (bound < pattern.length) {
+    const segment = pattern[bound];
+    const at = offset + bound;
     if (segment === '*') {
-      if (index >= parts.length - 1) {
-        for (let rest = pi; rest < pattern.length; rest += 1) {
+      if (at >= parts.length - 1) {
+        for (let rest = bound; rest < pattern.length; rest += 1) {
           if (pattern[rest] !== '*') return undefined;
         }
         break;
       }
-      bound.push(parts[index].toLowerCase());
-      fromStar.push(true);
-      index += 1;
-      continue;
+    } else {
+      if (segment === '**' || at >= parts.length || parts[at] !== segment) return undefined;
+      lastLiteralAt = bound;
     }
-    if (segment === '**' || index >= parts.length) return undefined;
-    if (parts[index].toLowerCase() !== segment) return undefined;
-    bound.push(parts[index].toLowerCase());
-    fromStar.push(false);
-    lastLiteralAt = bound.length - 1;
-    index += 1;
+    bound += 1;
   }
-  if (bound.length === 0) return undefined;
-  if (identity === LEGACY_STARS) {
-    if (lastLiteralAt < 0) return undefined;
-    return bound.slice(lastLiteralAt).join('/');
-  }
-  if (identity === 'stars') {
-    if (lastLiteralAt < 0) return undefined;
-    return bound.filter((_, at) => at >= lastLiteralAt || fromStar[at]).join('/');
-  }
-  return bound.join('/');
+  if (bound === 0) return undefined;
+  const end = offset + bound;
+  if (identity === 'path') return parts.slice(offset, end).join('/');
+  if (lastLiteralAt < 0) return undefined;
+  if (identity === LEGACY_STARS) return parts.slice(offset + lastLiteralAt, end).join('/');
+  return parts
+    .slice(offset, end)
+    .filter((_, at) => at >= lastLiteralAt || pattern[at] === '*')
+    .join('/');
 }
 
 /**
@@ -1049,14 +1154,11 @@ function formatSliceIdentityCollision(
 }
 
 /** Bare names: leftmost folder, plus the next directory. Never the filename. */
-function bareSliceId(parts: string[], names: Set<string>): string | undefined {
-  if (names.size === 0) return undefined;
-  for (let i = 0; i < parts.length - 1; i += 1) {
-    if (!names.has(parts[i].toLowerCase())) continue;
-    if (i + 1 >= parts.length - 1) continue;
-    return `${parts[i].toLowerCase()}/${parts[i + 1].toLowerCase()}`;
-  }
-  return undefined;
+function bareSliceId(parts: readonly string[], names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  // The last segment is the filename, so the child must come before it.
+  const at = parts.findIndex((part, i) => i < parts.length - 2 && names.includes(part));
+  return at === -1 ? undefined : `${parts[at]}/${parts[at + 1]}`;
 }
 
 /**
@@ -1117,16 +1219,19 @@ function trimTrailingSlashes(value: string): string {
 
 /** Source folders a declared shared root may sit under without being named. */
 const SHARED_ROOT_SOURCE_PREFIXES = ['src', 'app'];
+const ROOT_OFFSET: readonly number[] = [0];
+const OPTIONAL_PREFIX_OFFSETS: readonly number[] = [0, 1];
 
 /**
  * Anchor at segment 0, or also at segment 1 when the path opens with `src/` or
  * `app/` and the declaration does not itself start with that folder.
- * Shared roots and starred slice prefixes share this offset.
+ * Both arguments are lower case. Shared roots and starred slice prefixes share this offset.
  */
-function anchorOffsets(parts: readonly string[], rootHead: string): number[] {
-  const head = (parts[0] ?? '').toLowerCase();
-  const root = rootHead.toLowerCase();
-  return SHARED_ROOT_SOURCE_PREFIXES.includes(head) && root !== head ? [0, 1] : [0];
+function anchorOffsets(parts: readonly string[], rootHead: string): readonly number[] {
+  const head = parts[0] ?? '';
+  return SHARED_ROOT_SOURCE_PREFIXES.includes(head) && rootHead !== head
+    ? OPTIONAL_PREFIX_OFFSETS
+    : ROOT_OFFSET;
 }
 
 /** A root that would disable the wall wholesale is not a root. */
@@ -1552,6 +1657,44 @@ function placeForPair(relPath: string | undefined, rule: EdgeRule, folders: read
   return place;
 }
 
+type PathPlace = { place: PairPlace; shared: boolean };
+
+/**
+ * Where each file sits under each rule, for one graph pass. A file is the end of many
+ * edges, and its place depends only on the rule, the layers, and the path.
+ */
+export class SlicePlaces {
+  private readonly folders = new Map<EdgeRule, string[]>();
+  private readonly places = new Map<EdgeRule, Map<string, PathPlace>>();
+
+  foldersOf(rule: EdgeRule, layerName: string, layers: LayerConfig[] | undefined): string[] {
+    let folders = this.folders.get(rule);
+    if (!folders) {
+      folders = resolveSliceFolders(rule, layerName, layers);
+      this.folders.set(rule, folders);
+      this.places.set(rule, new Map());
+    }
+    return folders;
+  }
+
+  /** `folders` must be what `foldersOf` returned for this rule. */
+  placeOf(relPath: string, rule: EdgeRule, folders: readonly string[]): PathPlace {
+    const known = this.places.get(rule);
+    let found = known?.get(relPath);
+    if (!found) {
+      const place = placeForPair(relPath, rule, folders);
+      found = {
+        place,
+        shared: !place.universeId && pathUnderSharedRoot(relPath, rule.sharedRoots),
+      };
+      known?.set(relPath, found);
+    }
+    return found;
+  }
+}
+
+const NOWHERE: PathPlace = { place: {}, shared: false };
+
 /**
  * Both endpoints of one edge under a peerIsolation rule, with the one-release 4.8.23
  * `stars` compatibility: a `sliceAliases` target written as a 4.8.23 stars id joins
@@ -1565,8 +1708,14 @@ export function resolveGovernedSlicePair(
   fromPath: string | undefined,
   toPath: string | undefined
 ): { from: GovernedSlice; to: GovernedSlice; crossSliceAllowed: boolean; legacyChildAllowed: boolean } {
-  const from = placeForPair(fromPath, rule, folders);
-  const to = placeForPair(toPath, rule, folders);
+  return pairFromPlaces(rule, placeForPair(fromPath, rule, folders), placeForPair(toPath, rule, folders));
+}
+
+function pairFromPlaces(
+  rule: EdgeRule,
+  from: PairPlace,
+  to: PairPlace
+): { from: GovernedSlice; to: GovernedSlice; crossSliceAllowed: boolean; legacyChildAllowed: boolean } {
   const legacyFrom = from.legacyUniverse;
   const legacyTo = to.legacyUniverse;
   const adopt = (alias: PairPlace, other: PairPlace): PairPlace => {
@@ -2420,15 +2569,21 @@ function observedIdsByLegacy(
   return byLegacy;
 }
 
+/** Only a legacy id needs the whole-tree scan, and most rules have none. */
+function lazy<T>(compute: () => T): () => T {
+  let cached: { value: T } | undefined;
+  return () => (cached ??= { value: compute() }).value;
+}
+
 function newIdHint(
   legacyId: string,
   shapes: readonly string[],
-  observed: Map<string, Set<string>>,
+  observed: () => Map<string, Set<string>>,
   childSegment?: string
 ): string {
   const suffix = childSegment ? `/${childSegment}` : '';
   const shape = `${shapes[0] ?? legacyId}${suffix}`;
-  const seen = [...(observed.get(legacyId.toLowerCase()) ?? [])].sort().map((id) => `${id}${suffix}`);
+  const seen = [...(observed().get(legacyId.toLowerCase()) ?? [])].sort().map((id) => `${id}${suffix}`);
   if (seen.length === 1) return `${seen[0]}`;
   if (seen.length > 1) return `${shape} (one entry per module: ${seen.join(', ')})`;
   return shape;
@@ -2452,7 +2607,7 @@ function legacyStarsIdFindings(rule: EdgeRule, files: readonly string[]): ChildS
     });
   const child = rule.childSlices;
   if (rule.sliceIdentity === 'stars') {
-    const observed = observedIdsByLegacy(rule.sliceFolders, files);
+    const observed = lazy(() => observedIdsByLegacy(rule.sliceFolders, files));
     for (const alias of child?.sliceAliases ?? []) {
       if (!alias || typeof alias.to !== 'string') continue;
       const target = splitAliasTarget(alias.to);
@@ -2479,7 +2634,7 @@ function legacyStarsIdFindings(rule: EdgeRule, files: readonly string[]): ChildS
     }
   }
   if (child?.sliceIdentity === 'stars') {
-    const observed = observedIdsByLegacy(child.sliceFolders, files);
+    const observed = lazy(() => observedIdsByLegacy(child.sliceFolders, files));
     for (const edge of child.allowedCrossSlice ?? []) {
       if (!edge || typeof edge.from !== 'string' || typeof edge.to !== 'string') continue;
       const legacySides = [edge.from, edge.to].filter(
@@ -2695,6 +2850,7 @@ export function findDeniedEdgeDecision(
   to: string,
   options?: EdgeCheckOptions
 ): DeniedEdgeDecision | undefined {
+  const places = options?.places ?? new SlicePlaces();
   for (const rule of rules ?? []) {
     if (rule.from !== from || rule.to !== to) continue;
     if (rule.allowed !== false) continue;
@@ -2702,8 +2858,10 @@ export function findDeniedEdgeDecision(
     if (rule.peerIsolation) {
       const fromPath = options?.fromPath;
       const toPath = options?.toPath;
-      const folders = resolveSliceFolders(rule, from, options?.layers);
-      const pair = resolveGovernedSlicePair(rule, folders, fromPath, toPath);
+      const folders = places.foldersOf(rule, from, options?.layers);
+      const fromHere = fromPath ? places.placeOf(fromPath, rule, folders) : NOWHERE;
+      const toHere = toPath ? places.placeOf(toPath, rule, folders) : NOWHERE;
+      const pair = pairFromPlaces(rule, fromHere.place, toHere.place);
       const fromPlace = pair.from;
       const toPlace = pair.to;
       const fromSlice = fromPlace.universeId;
@@ -2717,8 +2875,8 @@ export function findDeniedEdgeDecision(
         toSlice,
         fromChild: fromPlace.childId,
         toChild: toPlace.childId,
-        fromShared: !fromSlice && pathUnderSharedRoot(fromPath, rule.sharedRoots),
-        toShared: !toSlice && pathUnderSharedRoot(toPath, rule.sharedRoots),
+        fromShared: fromHere.shared,
+        toShared: toHere.shared,
         crossSliceAllowed: pair.crossSliceAllowed,
         legacyChildAllowed: pair.legacyChildAllowed,
       });
@@ -2789,15 +2947,15 @@ export function findSharedImportsSliceBridge(
   const fromPath = options?.fromPath;
   const toPath = options?.toPath;
   if (!fromPath || !toPath) return undefined;
+  const places = options?.places ?? new SlicePlaces();
   for (const rule of rules ?? []) {
     if (rule.from !== from || rule.to !== to) continue;
     if (rule.allowed !== false || !rule.peerIsolation) continue;
     if (sharedImportsSliceMode(rule.sharedImportsSlice) === 'deny') continue;
-    const folders = resolveSliceFolders(rule, from, options?.layers);
-    const fromSlice = resolveGovernedSlice(fromPath, rule, folders).universeId;
-    const toSlice = resolveGovernedSlice(toPath, rule, folders).universeId;
-    if (fromSlice || !toSlice) continue;
-    if (!pathUnderSharedRoot(fromPath, rule.sharedRoots)) continue;
+    const folders = places.foldersOf(rule, from, options?.layers);
+    if (!places.placeOf(fromPath, rule, folders).shared) continue;
+    const toSlice = places.placeOf(toPath, rule, folders).place.universeId;
+    if (!toSlice) continue;
     return { fromPath, toPath, toSlice };
   }
   return undefined;
@@ -2839,7 +2997,7 @@ export function isScanExcludedRelative(
   config?: ScanExcludeConfig | null
 ): boolean {
   const rel = String(relPath).split(/[/\\]/).join('/');
-  return scanExcludePatterns(config).some((pattern) => globToRegExp(pattern).test(rel));
+  return scanExcludePatterns(config).some((pattern) => globMatches(globMatcher(pattern), rel));
 }
 
 /** Slice folders the universe wall uses: the rule's list, or the from-layer patterns. */

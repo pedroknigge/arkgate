@@ -3,18 +3,21 @@
  *
  * Same forms as ark-check: dotted access (`Date.now`), static bracket access
  * (`Date['now']`, `globalThis['fetch']`), destructuring from a global
- * (`const { now } = Date`), bare references, and the module import form of a global.
+ * (`const { now } = Date`, also as a default value), any of them through a TypeScript
+ * wrapper (`(Date as any).now()`), bare references, and the module import form of a global.
+ * A read with a dynamic key (`process.env[name]`) is a use of the path before the key.
+ * Aliases (`const Clock = Date`) are followed by ark-check only.
  */
-import path from 'node:path';
 import { forbiddenGlobalForModuleSpecifier } from '../domain/capabilities';
 import {
   isLocallyBound,
   isValueIdentifierReference,
+  memberAccessContinues,
   memberExpressionPath,
   moduleSourceListeners,
   staticKeyName,
 } from './astHelpers';
-import { configForRule, findConfigPath, lintedFileInScope } from './contractLoad';
+import { lintTarget } from './contractLoad';
 import {
   lintedFilename,
   reportAdapterDiagnostic,
@@ -63,25 +66,17 @@ export const noForbiddenGlobals: ArkRule = {
     ],
   },
   create(context) {
-    const filename = lintedFilename(context);
     const option = context.options?.[0] as { globals?: string[] } | undefined;
-    const configPath = findConfigPath(filename);
-    const config = configForRule(configPath);
-    const root = configPath ? path.dirname(configPath) : null;
+    const { hasContract, file } = lintTarget(context);
 
     let globals: Set<string> | null = null;
     let layerName = 'this layer';
 
-    if (config && root && filename) {
-      const located = lintedFileInScope(config, root, filename);
-      if (!located) return {} as RuleListener;
-      const { layer } = located;
-      if (layer?.forbiddenGlobals?.length) {
-        globals = new Set(layer.forbiddenGlobals);
-        layerName = layer.name;
-      } else {
-        // Layer has no purity list — do not invent defaults (matches CI).
-        globals = null;
+    if (hasContract) {
+      // Outside the scope, or a layer without a purity list: do not invent defaults (matches CI).
+      if (file?.layer?.forbiddenGlobals?.length) {
+        globals = new Set(file.layer.forbiddenGlobals);
+        layerName = file.layer.name;
       }
     } else if (option?.globals) {
       // Standalone linting only. A rule-local option must never replace a
@@ -95,14 +90,13 @@ export const noForbiddenGlobals: ArkRule = {
     const forbidden = globals;
 
     const scopeAware = typeof sourceCodeFor(context)?.getScope === 'function';
-    const absFile = path.isAbsolute(filename) ? filename : path.resolve(filename);
-    const reportFile = root ? path.relative(root, absFile).split(path.sep).join('/') : filename;
+    const reportFile = file?.relFile ?? lintedFilename(context);
 
     const report = (node: AstNode, name: string) => {
       reportAdapterDiagnostic(
         context,
         node,
-        config ? 'forbiddenGlobal' : 'forbiddenGlobalDefault',
+        hasContract ? 'forbiddenGlobal' : 'forbiddenGlobalDefault',
         {
           ruleId: 'FORBIDDEN_GLOBAL',
           file: reportFile,
@@ -161,7 +155,8 @@ export const noForbiddenGlobals: ArkRule = {
     const checkDestructure = (pattern: AstNode | undefined, init: AstNode | undefined) => {
       if (pattern?.type !== 'ObjectPattern') return;
       const initPath = memberExpressionPath(init);
-      if (!initPath || isLocallyBound(context, initPath.root, initPath.segments[0]!)) return;
+      if (!initPath || initPath.dynamic) return;
+      if (isLocallyBound(context, initPath.root, initPath.segments[0]!)) return;
       const base =
         initPath.segments[0] === 'globalThis' ? initPath.segments.slice(1) : initPath.segments;
       checkPattern(pattern, base);
@@ -171,23 +166,26 @@ export const noForbiddenGlobals: ArkRule = {
 
     return {
       MemberExpression(node) {
-        if (node.parent?.type === 'MemberExpression' && node.parent.object === node) return;
+        if (memberAccessContinues(node)) return;
         const memberPath = memberExpressionPath(node);
-        if (!memberPath || isLocallyBound(context, memberPath.root, memberPath.segments[0]!)) {
-          return;
-        }
+        if (!memberPath) return;
         const explicitGlobalThis = memberPath.segments[0] === 'globalThis';
         const normalized = explicitGlobalThis ? memberPath.segments.slice(1) : memberPath.segments;
         const match = longestForbidden(forbidden, normalized, explicitGlobalThis ? 1 : 2);
-        if (match) report(node, match);
-        else if (!scopeAware && forbidden.has(memberPath.segments[0]!)) {
-          report(node, memberPath.segments[0]!);
-        }
+        const name = match ?? (scopeAware ? undefined : memberPath.segments[0]);
+        // The scope lookup scans references: run it only for a name the layer forbids.
+        if (!name || !forbidden.has(name)) return;
+        if (isLocallyBound(context, memberPath.root, memberPath.segments[0]!)) return;
+        report(node, name);
       },
       VariableDeclarator(node) {
         checkDestructure(node.id, node.init);
       },
       AssignmentExpression(node) {
+        checkDestructure(node.left, (node as AstNode & { right?: AstNode }).right);
+      },
+      /** `({ now } = Date) => now()`: a default value of a parameter or a nested pattern. */
+      AssignmentPattern(node) {
         checkDestructure(node.left, (node as AstNode & { right?: AstNode }).right);
       },
       CallExpression(node) {

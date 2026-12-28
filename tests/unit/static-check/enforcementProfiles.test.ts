@@ -93,7 +93,7 @@ describe('enforcement profile policy', () => {
       ).toEqual({
         ok: false,
         error:
-          'opencode supports advisory-write plus the shared CI check, not a hard local write hook. ' +
+          'opencode has no hard local write hook. Its gate is the CLI check while you work plus the shared CI check. ' +
           'Omit --require-write-hook, keep --strict-merge in CI, and require that status to block merges.',
       });
       expect(

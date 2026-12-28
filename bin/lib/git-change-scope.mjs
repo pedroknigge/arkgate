@@ -12,20 +12,10 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-/** Kill hung git instead of stalling CI. */
-export const SPAWN_TIMEOUT_MS = 8000;
+/** Kill hung git. No answer fails the gate, so a loaded machine gets time to answer. */
+export const SPAWN_TIMEOUT_MS = 30_000;
 /** Same ceiling as design-delta: a large untracked tree must not overflow the default 1 MiB. */
 export const GIT_MAX_BUFFER = 64 * 1024 * 1024;
-
-/** Refs tried, in order, when no `--base` / `--against` is given. */
-export const TEAM_BASE_CANDIDATES = Object.freeze([
-  'origin/dev',
-  'origin/main',
-  'origin/master',
-  'dev',
-  'main',
-  'master',
-]);
 
 export function runGit(cwd, args) {
   return spawnSync('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], {
@@ -42,15 +32,6 @@ export function safeGitRef(value) {
     /^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$/.test(value) &&
     !value.includes('..')
   );
-}
-
-export function discoverTeamBaseRef(root, preferred) {
-  if (safeGitRef(preferred)) return preferred;
-  for (const candidate of TEAM_BASE_CANDIDATES) {
-    const exists = runGit(root, ['rev-parse', '--verify', `${candidate}^{commit}`]);
-    if (exists.status === 0) return candidate;
-  }
-  return null;
 }
 
 function gitFailure(label, result) {
@@ -106,4 +87,52 @@ export function gitShowText(root, baseRef, relPath) {
   const shown = runGit(root, ['show', `${baseRef}:./${rel}`]);
   if (shown.error || shown.status !== 0) return null;
   return shown.stdout;
+}
+
+/**
+ * True when `baseRef` has no contract for `root`: none in it, none in a directory above it, and
+ * none of `lawPaths`. A git failure is not proof, so it gives false.
+ */
+export function baseHasNoLaw(root, baseRef, lawPaths) {
+  if (!safeGitRef(baseRef)) return false;
+  const prefix = runGit(root, ['rev-parse', '--show-prefix']);
+  if (prefix.error || prefix.status !== 0) return false;
+  const dir = prefix.stdout.replace(/\n$/, '');
+  const above = dir.split('/').filter(Boolean).map((_, depth, parts) => parts.slice(0, depth).join('/'));
+  const inRoot = ['ark.config.json', '.ark-baseline.json', 'arkrules', ...lawPaths]
+    .map((file) => rootRelativeGitPath(root, file))
+    .filter(Boolean);
+  const files = [
+    ...above.map((parent) => (parent ? `${parent}/ark.config.json` : 'ark.config.json')),
+    ...inRoot.map((file) => `${dir}${file}`),
+  ];
+  const listed = runGit(root, ['ls-tree', '--full-tree', '--name-only', baseRef, '--', ...files]);
+  return !listed.error && listed.status === 0 && listed.stdout === '';
+}
+
+/** Text of each path at `commit`, null when that commit does not have it. Throws when git does not answer. */
+export function readFilesAt(top, commit, paths) {
+  const texts = new Map(paths.map((file) => [file, null]));
+  // The batch protocol is line based, so a name with a newline cannot be asked for.
+  const asked = [...texts.keys()].filter((file) => !file.includes('\n'));
+  if (asked.length === 0) return texts;
+  const shown = spawnSync('git', ['-C', top, 'cat-file', '--batch'], {
+    input: asked.map((file) => `${commit}:${file}\n`).join(''),
+    timeout: SPAWN_TIMEOUT_MS,
+    maxBuffer: GIT_MAX_BUFFER,
+  });
+  if (shown.error || shown.status !== 0) throw new Error('git cat-file failed');
+  let offset = 0;
+  for (const file of asked) {
+    const end = shown.stdout.indexOf(0x0a, offset);
+    if (end < 0) throw new Error('git cat-file returned a short answer');
+    const header = shown.stdout.toString('utf8', offset, end);
+    offset = end + 1;
+    const found = header.match(/^[0-9a-f]+ (\w+) (\d+)$/);
+    if (!found) continue;
+    const size = Number(found[2]);
+    if (found[1] === 'blob') texts.set(file, shown.stdout.toString('utf8', offset, offset + size));
+    offset += size + 1;
+  }
+  return texts;
 }

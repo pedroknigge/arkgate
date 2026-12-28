@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { layerForRelativePath } from '../../src/domain/layerMatch';
 import { runFuzz } from '../helpers/fuzz';
 
 describe('path normalization properties', () => {
-  it('classifies equivalent POSIX and Windows paths identically', () => {
-    runFuzz(
+  it('classifies equivalent POSIX and Windows paths identically', async () => {
+    await runFuzz(
       'path-normalization',
       fc.property(
         fc.array(fc.stringMatching(/^[a-z]{1,12}$/), { minLength: 0, maxLength: 5 }),

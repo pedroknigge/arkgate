@@ -17,7 +17,8 @@ const trustedResolvedFacts = new WeakSet<ResolvedCandidateFacts>();
 
 function deepFreeze<T>(value: T): T {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
-  for (const nested of Object.values(value as Record<string, unknown>)) deepFreeze(nested);
+  // `for…in`: most values are flat fact records, and `Object.values` allocates for each one.
+  for (const key in value) deepFreeze(value[key]);
   return Object.freeze(value);
 }
 

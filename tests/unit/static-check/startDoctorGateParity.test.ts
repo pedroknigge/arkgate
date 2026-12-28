@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 describe('start --apply / doctor gate parity (#210)', () => {
-  it('merges project-owned AGENTS.md and .mcp.json so doctor does not list them missing', async () => {
+  it('merges project-owned AGENTS.md, leaves .mcp.json alone, and doctor lists neither missing', async () => {
     const root = tmpRoot();
     write(
       root,
@@ -87,16 +87,10 @@ describe('start --apply / doctor gate parity (#210)', () => {
     expect(agents).toMatch(/#\s*Ark(?:Gate)?\s+Enforcement/);
     expect(agents).toMatch(/ark\.config\.json/i);
 
-    const mcp = JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8')) as {
-      mcpServers?: { docs?: { args?: string[] }; ark?: { args?: string[] } };
-    };
-    expect(mcp.mcpServers?.docs?.args).toEqual(['docs-mcp']);
-    expect(mcp.mcpServers?.ark?.args).toEqual(
-      expect.arrayContaining(['--root', '.', '--config', 'ark.config.json'])
-    );
-
-    expect(missingGates(root)).not.toContain('AGENTS.md');
-    expect(missingGates(root)).not.toContain('.mcp.json');
+    expect(JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8'))).toEqual({
+      mcpServers: { docs: { command: 'npx', args: ['docs-mcp'] } },
+    });
+    expect(missingGates(root)).toEqual([]);
 
     const doctor = await execFileAsync(
       process.execPath,
@@ -105,7 +99,6 @@ describe('start --apply / doctor gate parity (#210)', () => {
     );
     const payload = JSON.parse(doctor.stdout) as { doctor?: { gatesMissing?: string[] } };
     const missing = payload.doctor?.gatesMissing ?? [];
-    expect(missing).not.toContain('AGENTS.md');
-    expect(missing).not.toContain('.mcp.json');
+    expect(missing).toEqual([]);
   }, 120_000);
 });

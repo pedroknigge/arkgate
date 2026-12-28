@@ -64,6 +64,12 @@ change ξ, and it accepts only the current version or the next one
 the ξ / σ hashes and refuse a freeze time after the plane clock; the hashes are
 a consistency check, not a signature.
 
+Amendment (post-4.10.2): `release()` is the first freeze only. Each later
+`release()` fails with `ARKORDER_UNVALVED_RELEASE`, also when ξ is the same. This
+replaces "same-ξ `release()` is not this deny" above: for the same ξ, use
+`refreshSigma()`. `release()` and `refreshSigma()` also refuse a `σ.releasedAt`
+after the plane clock, the same rule that `restore()` and `ReleaseStore.load()` have.
+
 ### D2 — ξ identity and σ identity are not the same hash
 
 Additive fields on `Release`:

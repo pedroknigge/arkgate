@@ -3,16 +3,41 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { codexPatchTargets } from './codex-patch.mjs';
+import { canonicalPathLoose, isInOtherProject, nearestConfigRoot, relativeToHookRoot } from './hook-paths.mjs';
 
 /**
- * Map Google Antigravity write tools (PascalCase args) onto Claude Write/Edit/MultiEdit.
+ * Map Google Antigravity write tools (PascalCase args) onto Claude Write/Edit/MultiEdit:
+ * `write_file` / `edit_file`, and the retired names of the same tools.
  * @returns {{ toolName: string, toolInput: object }|null}
  */
 export function mapAntigravityToolCall(toolCall) {
   if (!toolCall || typeof toolCall !== 'object') return null;
   const name = toolCall.name ?? '';
   const args = toolCall.args && typeof toolCall.args === 'object' ? toolCall.args : {};
-  const filePath = args.TargetFile ?? args.targetFile ?? args.file_path ?? args.path;
+  const filePath = args.Path ?? args.TargetFile ?? args.targetFile ?? args.file_path ?? args.path;
+  if (name === 'write_file') {
+    return {
+      toolName: 'Write',
+      toolInput: {
+        file_path: filePath,
+        content: args.Content ?? args.content ?? '',
+        append: args.Append === true || args.append === true,
+      },
+      operation: 'write_file',
+    };
+  }
+  if (name === 'edit_file') {
+    return {
+      toolName: 'Edit',
+      toolInput: {
+        file_path: filePath,
+        old_string: args.Target ?? args.target ?? args.old_string ?? '',
+        new_string: args.Replacement ?? args.replacement ?? args.new_string ?? '',
+      },
+      operation: 'edit_file',
+    };
+  }
   if (name === 'write_to_file') {
     return {
       toolName: 'Write',
@@ -62,6 +87,11 @@ export function mapAntigravityToolCall(toolCall) {
   };
 }
 
+/** The Cursor host marks every hook process it starts with one of these variables. */
+export function isCursorHost(env = process.env) {
+  return Boolean(env.CURSOR_PROJECT_DIR) || Boolean(env.CURSOR_VERSION);
+}
+
 /**
  * Normalize agent PreToolUse payloads.
  * Claude Code: { tool_name, tool_input: { file_path, content | old_string/new_string } }
@@ -72,7 +102,11 @@ export function mapAntigravityToolCall(toolCall) {
  *              Write uses `contents`; StrReplace maps to Edit (path/old_string/new_string).
  * Codex:       { tool_name: "apply_patch", tool_input: { command: "*** Begin Patch..." } }
  */
-export function normalizeHookPayload(payload, grokHookEvent = Boolean(process.env.GROK_HOOK_EVENT)) {
+export function normalizeHookPayload(
+  payload,
+  grokHookEvent = Boolean(process.env.GROK_HOOK_EVENT),
+  cursorHost = isCursorHost()
+) {
   const antigravityStyle =
     payload != null && typeof payload === 'object' && 'toolCall' in payload;
   if (antigravityStyle) {
@@ -95,7 +129,10 @@ export function normalizeHookPayload(payload, grokHookEvent = Boolean(process.en
   const rawName = payload?.tool_name ?? payload?.toolName ?? '';
   const toolInputRaw = payload?.tool_input ?? payload?.toolInput ?? {};
   const toolInput =
-    toolInputRaw && typeof toolInputRaw === 'object' ? { ...toolInputRaw } : {};
+    toolInputRaw && typeof toolInputRaw === 'object'
+      ? { ...toolInputRaw }
+      : // Cursor ApplyPatch: the patch itself is the tool input.
+        { ...(typeof toolInputRaw === 'string' ? { patch: toolInputRaw } : {}) };
   // Cursor Write uses `contents`; Claude/Grok use `content`.
   if (toolInput.content == null && typeof toolInput.contents === 'string') {
     toolInput.content = toolInput.contents;
@@ -117,8 +154,7 @@ export function normalizeHookPayload(payload, grokHookEvent = Boolean(process.en
   const filePath =
     toolInput.file_path ?? toolInput.filePath ?? toolInput.path ?? toolInput.target_file;
   const cursorStyle =
-    Boolean(process.env.CURSOR_PROJECT_DIR) ||
-    Boolean(process.env.CURSOR_VERSION) ||
+    cursorHost ||
     (payload != null &&
       typeof payload === 'object' &&
       (payload.hook_event_name === 'preToolUse' ||
@@ -138,247 +174,10 @@ export function normalizeHookPayload(payload, grokHookEvent = Boolean(process.en
   };
 }
 
-/** Realpath of the nearest existing ancestor plus the missing tail (never throws). */
-export function canonicalPathLoose(candidate) {
-  const absolute = path.resolve(candidate);
-  let existing = absolute;
-  const missing = [];
-  while (!fs.existsSync(existing)) {
-    const parent = path.dirname(existing);
-    if (parent === existing) return absolute;
-    missing.unshift(path.basename(existing));
-    existing = parent;
-  }
-  try {
-    return path.join(fs.realpathSync(existing), ...missing);
-  } catch {
-    return absolute;
-  }
-}
-
-function relativeInside(root, candidate) {
-  const relative = path.relative(root, candidate);
-  if (relative === '' || relative === '..' || relative.startsWith(`..${path.sep}`)) return null;
-  if (path.isAbsolute(relative)) return null;
-  return relative;
-}
-
-/**
- * Project-relative path when `filePath` is inside `root` under the caller's spelling
- * or, failing that, the canonical (realpath) spelling — /tmp vs /private/tmp, a
- * symlinked checkout. Null only when the path is truly outside the root.
- */
-export function relativeToHookRoot(root, filePath) {
-  const absolute = path.resolve(root, filePath);
-  const direct = relativeInside(path.resolve(root), absolute);
-  if (direct !== null) return direct;
-  return relativeInside(canonicalPathLoose(root), canonicalPathLoose(absolute));
-}
-
-const CODEX_FILE_DIRECTIVE = /^\*\*\* (Add|Update|Delete) File: (.+)$/;
-const CODEX_MOVE_DIRECTIVE = /^\*\*\* Move to: (.+)$/;
-const CODEX_END_OF_FILE = '*** End of File';
-
-/** Codex-style sequence seek: exact, then trailing-whitespace, then trimmed match. */
-function seekSequence(source, pattern, start, eof) {
-  if (pattern.length === 0) return start;
-  if (pattern.length > source.length) return -1;
-  const normalizers = [(line) => line, (line) => line.trimEnd(), (line) => line.trim()];
-  const lastStart = source.length - pattern.length;
-  for (const normalize of normalizers) {
-    const matchesAt = (at) =>
-      pattern.every((line, index) => normalize(source[at + index]) === normalize(line));
-    if (eof && lastStart >= start && matchesAt(lastStart)) return lastStart;
-    for (let at = start; at <= lastStart; at += 1) {
-      if (matchesAt(at)) return at;
-    }
-  }
-  return -1;
-}
-
-/**
- * Parse one Update File body into chunks. The first chunk may omit its `@@` header;
- * `*** End of File` may close a chunk; a bare empty line is an empty context line.
- * Returns null for any line outside the Codex apply_patch grammar.
- */
-function parseCodexUpdateChunks(lines) {
-  const body = [...lines];
-  while (body.length > 0 && body[body.length - 1] === '') body.pop();
-  const chunks = [];
-  let chunk = null;
-  for (let index = 0; index < body.length; index += 1) {
-    const line = body[index];
-    if (line.startsWith('@@')) {
-      if (chunk) chunks.push(chunk);
-      chunk = { anchor: line.slice(2).trim(), entries: [], eof: false };
-      continue;
-    }
-    if (line === CODEX_END_OF_FILE) {
-      const next = body[index + 1];
-      if (!chunk || chunk.entries.length === 0 || (next !== undefined && !next.startsWith('@@'))) {
-        return null;
-      }
-      chunk.eof = true;
-      continue;
-    }
-    if (line === '' || /^[ +\-]/.test(line)) {
-      if (!chunk) {
-        // Only the FIRST chunk may omit `@@` (implicit, anchorless).
-        if (chunks.length > 0) return null;
-        chunk = { anchor: '', entries: [], eof: false };
-      }
-      if (chunk.eof) return null;
-      chunk.entries.push(line === '' ? ' ' : line);
-      continue;
-    }
-    return null;
-  }
-  if (chunk) chunks.push(chunk);
-  if (chunks.length === 0 || chunks.some((entry) => entry.entries.length === 0)) return null;
-  return chunks;
-}
-
-export function applyCodexUpdatePatch(current, lines) {
-  const chunks = parseCodexUpdateChunks(lines);
-  if (!chunks) return null;
-  const source = current.split('\n');
-  // Codex matches against the file's lines without the final newline's empty tail.
-  if (source.length > 0 && source[source.length - 1] === '') source.pop();
-  let cursor = 0;
-  for (const { anchor, entries, eof } of chunks) {
-    if (anchor) {
-      const anchorAt = seekSequence(source, [anchor], cursor, false);
-      if (anchorAt < 0) return null;
-      cursor = anchorAt + 1;
-    }
-    const oldLines = entries.filter((line) => !line.startsWith('+')).map((line) => line.slice(1));
-    const newLines = entries.filter((line) => !line.startsWith('-')).map((line) => line.slice(1));
-    let found;
-    if (oldLines.length === 0) {
-      // Pure insertion lands at the end of the file (Codex semantics).
-      found = source.length;
-    } else {
-      found = seekSequence(source, oldLines, cursor, eof);
-      if (found < 0) return null;
-    }
-    source.splice(found, oldLines.length, ...newLines);
-    cursor = found + newLines.length;
-  }
-  return `${source.join('\n')}\n`;
-}
-
-function codexPatchTarget(root, rawPath) {
-  const relative = relativeToHookRoot(root, rawPath.trim());
-  if (relative === null) return null;
-  return {
-    filePath: path.resolve(root, relative),
-    path: relative.split(path.sep).join('/'),
-  };
-}
-
-export function codexPatchWrites(patch, root) {
-  if (typeof patch !== 'string') {
-    return { writes: [], complete: false };
-  }
-  const lines = patch.replace(/\r\n/g, '\n').split('\n');
-  const begin = lines.findIndex((line) => line.trim() === '*** Begin Patch');
-  const end = lines.findIndex((line, index) => index > begin && line.trim() === '*** End Patch');
-  if (begin < 0 || end <= begin) return { writes: [], complete: false };
-  const writes = [];
-  const seenPaths = new Set();
-  let complete = [
-    ...lines.slice(0, begin),
-    ...lines.slice(end + 1),
-  ].every((line) => line.trim() === '');
-  let sawFileDirective = false;
-  for (let index = begin + 1; index < end; index += 1) {
-    const match = lines[index].match(CODEX_FILE_DIRECTIVE);
-    if (!match) {
-      if (lines[index].trim() !== '') complete = false;
-      continue;
-    }
-    sawFileDirective = true;
-    const [, action, relativePath] = match;
-    let moveTo = null;
-    if (action === 'Update') {
-      const move = (lines[index + 1] ?? '').match(CODEX_MOVE_DIRECTIVE);
-      if (move) {
-        moveTo = move[1];
-        index += 1;
-      }
-    }
-    const body = [];
-    // Hunk bodies end only at the next file directive or End Patch — never at
-    // `*** End of File`, which belongs to the hunk grammar.
-    for (index += 1; index < end && !CODEX_FILE_DIRECTIVE.test(lines[index]); index += 1) {
-      body.push(lines[index]);
-    }
-    index -= 1;
-    const target = codexPatchTarget(root, relativePath);
-    if (!target || seenPaths.has(target.filePath)) {
-      complete = false;
-      continue;
-    }
-    seenPaths.add(target.filePath);
-    const { filePath, path: canonicalRelativePath } = target;
-    if (action === 'Delete') {
-      if (body.some((line) => line.trim() !== '') || !fs.existsSync(filePath)) {
-        complete = false;
-        continue;
-      }
-      writes.push({ path: canonicalRelativePath, filePath, delete: true });
-      continue;
-    }
-    if (action === 'Add') {
-      const addBody = [...body];
-      while (addBody.length > 0 && addBody[addBody.length - 1] === '') addBody.pop();
-      if (
-        addBody.length === 0 ||
-        fs.existsSync(filePath) ||
-        addBody.some((line) => !line.startsWith('+'))
-      ) {
-        complete = false;
-        continue;
-      }
-      const content = `${addBody.map((line) => line.slice(1)).join('\n')}\n`;
-      writes.push({ path: canonicalRelativePath, filePath, content });
-      continue;
-    }
-    let current;
-    try {
-      current = fs.readFileSync(filePath, 'utf8');
-    } catch {
-      complete = false;
-      continue;
-    }
-    const content = applyCodexUpdatePatch(current, body);
-    if (content === null) {
-      complete = false;
-      continue;
-    }
-    if (moveTo === null) {
-      writes.push({ path: canonicalRelativePath, filePath, content });
-      continue;
-    }
-    // `*** Move to:` — judge the patched content at its destination, delete the source.
-    const destination = codexPatchTarget(root, moveTo);
-    if (!destination) {
-      complete = false;
-      continue;
-    }
-    if (destination.filePath === filePath) {
-      writes.push({ path: canonicalRelativePath, filePath, content });
-      continue;
-    }
-    if (seenPaths.has(destination.filePath) || fs.existsSync(destination.filePath)) {
-      complete = false;
-      continue;
-    }
-    seenPaths.add(destination.filePath);
-    writes.push({ path: destination.path, filePath: destination.filePath, content });
-    writes.push({ path: canonicalRelativePath, filePath, delete: true });
-  }
-  return { writes, complete: complete && sawFileDirective };
+/** Directory the host resolves relative targets against, or null when the payload has none. */
+export function hookPayloadCwd(payload) {
+  const cwd = payload?.cwd;
+  return typeof cwd === 'string' && cwd.trim() ? path.resolve(cwd.trim()) : null;
 }
 
 /**
@@ -386,9 +185,13 @@ export function codexPatchWrites(patch, root) {
  * to the CURRENT on-disk file so the gate judges the real post-edit state, not the edit
  * snippet out of context. Replacement uses a function argument so `$&`-style sequences in
  * generated code are inserted literally, never interpreted as replacement patterns.
+ * Hosts send LF text for a CRLF file, so the match ignores that difference.
+ * `onUnapplied` runs once when some `old_string` is not in the file. A Write with `append` keeps
+ * the current text.
  */
-export function proposedSource(toolName, toolInput) {
-  if (toolName === 'Write') return toolInput.content ?? toolInput.contents;
+export function proposedSource(toolName, toolInput, onUnapplied) {
+  const written = toolInput.content ?? toolInput.contents;
+  if (toolName === 'Write' && toolInput.append !== true) return written;
 
   let text = '';
   try {
@@ -396,19 +199,40 @@ export function proposedSource(toolName, toolInput) {
   } catch {
     // New file created via Edit: fall through with an empty base.
   }
+  if (toolName === 'Write') return typeof written === 'string' ? text + written : written;
+  const toLf = (value) => String(value).replace(/\r\n/g, '\n');
+  const crlf = text.includes('\r\n');
+  text = toLf(text);
+  let unapplied = false;
   const edits = toolName === 'MultiEdit' ? toolInput.edits ?? [] : [toolInput];
   for (const edit of edits) {
-    const from = edit.old_string ?? '';
-    const to = edit.new_string ?? '';
+    const from = toLf(edit.old_string ?? '');
+    const to = toLf(edit.new_string ?? '');
     if (from === '') {
       text = to;
+    } else if (!text.includes(from)) {
+      unapplied = true;
     } else if (edit.replace_all) {
       text = text.split(from).join(to);
     } else {
       text = text.replace(from, () => to);
     }
   }
-  return text;
+  if (unapplied) onUnapplied?.();
+  return crlf ? text.replace(/\n/g, '\r\n') : text;
+}
+
+/** The answer of one hook evaluation, kept instead of printed. */
+export function captureHookOutput() {
+  const answer = { status: 0, stdout: '', stderr: '' };
+  return {
+    answer,
+    output: {
+      stdout: (value) => { answer.stdout += value; },
+      stderr: (value) => { answer.stderr += value; },
+      status: (value) => { answer.status = value; },
+    },
+  };
 }
 
 /** Antigravity PreToolUse requires stdout `decision` on every response (allow included). */
@@ -428,7 +252,26 @@ export function emitHostAllow(output, { antigravityStyle, cursorStyle }) {
   emitCursorAllow(output, cursorStyle);
 }
 
-/** Host-native deny envelopes. Exit 2 is still set by the caller. */
+/**
+ * The answer as the host reads it. Antigravity ignores the decision of a hook that exits non-zero
+ * and lets the tool run, so a deny for it is JSON with exit 0, and only with the two documented
+ * fields: the repair goes in the reason. The other hosts block on exit 2.
+ */
+export function hostAnswer(answer, hookInput) {
+  if (answer.status !== 2) return answer;
+  let payload;
+  try {
+    payload = JSON.parse(hookInput);
+  } catch {
+    return answer;
+  }
+  if (!normalizeHookPayload(payload).antigravityStyle) return answer;
+  const { reason = answer.stderr.trim(), autoPatch } = answer.stdout.trim() ? JSON.parse(answer.stdout) : {};
+  const repair = autoPatch ? `\nARK_AUTOPATCH_JSON:${JSON.stringify(autoPatch)}` : '';
+  return { ...answer, stdout: `${JSON.stringify({ decision: 'deny', reason: reason + repair })}\n`, status: 0 };
+}
+
+/** Host-native deny envelopes. Exit 2 is still set by the caller; see `hostAnswer`. */
 export function emitHostDeny(output, { antigravityStyle, cursorStyle, grokStyle, message, file }) {
   const text = String(message || '').endsWith('\n') ? String(message) : `${message}\n`;
   output.stderr(text);
@@ -492,9 +335,11 @@ export function formatWriteGateDeny({ file, reason, ruleId, nextAction, extraLin
   const target = file || 'this write';
   const why = String(reason || 'a bad import — the write doesn’t land').replace(/\s+/g, ' ').trim();
   // Import-plane denies keep the short "move / place" line unless the rule's own action
-  // already says that. Extra planes (ArkRules, ArkRun, ArkOrder, invariants, gate
-  // availability) are not import problems: their catalog action is the only right one.
-  const extraPlane = /^(ARKRULE_|ARKRUN_|ARKORDER_|INVARIANT_|WRITE_GATE_)/.test(String(ruleId ?? ''));
+  // already says that. Extra planes (ArkRules, ArkRun, ArkOrder, invariants, policy, gate
+  // availability) and missing evidence are not import problems: their own action is the only
+  // right one.
+  const extraPlane =
+    /^(ARKRULE_|ARKRUN_|ARKORDER_|INVARIANT_|WRITE_GATE_|POLICY_|PARSE_|TSCONFIG_|RESOLVER_|MODULE_|EVIDENCE_)/.test(String(ruleId ?? ''));
   const next =
     nextAction && (extraPlane || /place|move|import|port/i.test(nextAction))
       ? nextAction
@@ -525,8 +370,6 @@ export function formatWriteGateDeny({ file, reason, ruleId, nextAction, extraLin
  * those are the broken part.
  */
 const FAIL_CLOSED_SOURCE_FILE = /\.[cm]?[jt]sx?$/;
-const PATCH_FILE_DIRECTIVE = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/;
-const PATCH_MOVE_DIRECTIVE = /^\*\*\* Move to: (.+)$/;
 
 /** Same root resolution as the runtime: --root, then the first non-empty --root-env var. */
 export function hookRootFromArgv(argv, env = process.env, cwd = process.cwd()) {
@@ -563,26 +406,79 @@ function hookArgvConfig(argv) {
   return { config, explicit };
 }
 
-function walkUpForConfig(start, config) {
-  let dir = path.resolve(start);
-  for (;;) {
-    if (fs.existsSync(path.join(dir, config))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
+async function contractReaches(root, config, file) {
+  // Loaded only for a nested contract: the resident hook path must stay light.
+  const [{ readArkConfig }, { isGovernedLocation }] = await Promise.all([
+    import('./mcp-contract.mjs'),
+    import('./scan-files.mjs'),
+  ]);
+  let contract;
+  try {
+    contract = readArkConfig(path.join(root, config), { required: true });
+  } catch {
+    // The run for this root reports the broken contract and fails closed.
+    return true;
   }
+  return isGovernedLocation(relativeToHookRoot(root, file), contract);
 }
 
 /**
- * Hook project root. A set `--root-env` variable or a root that already holds the
- * config wins (the runtime's own resolution). Otherwise — the host ran the hook from a
- * subdirectory, or the env var is unset — walk up from the payload (each written file,
- * then `cwd`, then `workspace_roots`, then the argv root) to the nearest config, the
- * way `ark-check` walks up.
- * `configFound: false` means the write is not inside any Ark project.
- * @returns {{ root: string, configFound: boolean, configExplicit: boolean, source: string }}
+ * Directories that a payload names for the session itself: `cwd`, then the workspaces (Cursor
+ * `workspace_roots`, Antigravity `workspacePaths`, Grok `workspaceRoot`).
  */
-export function discoverHookRoot({
+function sessionDirectories(payload) {
+  const cwd = hookPayloadCwd(payload);
+  const workspaces = [payload.workspace_roots, payload.workspacePaths, payload.workspaceRoot].flat();
+  return [
+    ...(cwd ? [cwd] : []),
+    ...workspaces.filter((item) => typeof item === 'string' && item.trim()).map((item) => path.resolve(item)),
+  ];
+}
+
+/** Every directory of the session, the `--root-env` project included, and the contract above each. */
+export function discoverSessionRoots(argv, payload, env = process.env, cwd = process.cwd()) {
+  const base = hookRootFromArgv(argv, env, cwd);
+  const { config } = hookArgvConfig(argv);
+  const directories = [...new Set([...sessionDirectories(payload), base])].filter((item) => fs.existsSync(item));
+  const roots = path.isAbsolute(config)
+    ? fs.existsSync(config) ? [base] : []
+    : directories.map((directory) => nearestConfigRoot(directory, config)).filter(Boolean);
+  return { config, directories, roots: [...new Set(roots)] };
+}
+
+/**
+ * Roots of the contracts that judge a write to `file`. The nearest config is the authority (#397:
+ * a sibling worktree answers to its own contract). The contract of the session judges too, and
+ * comes first, when its `include` reaches the file: a second config below it does not take the
+ * file out of it.
+ */
+async function contractRootsOf(file, base, config) {
+  const nearest = nearestConfigRoot(path.dirname(file), config);
+  if (!nearest) return [];
+  const session = nearestConfigRoot(base, config);
+  if (
+    !session ||
+    canonicalPathLoose(session) === canonicalPathLoose(nearest) ||
+    relativeToHookRoot(session, file) === null ||
+    isInOtherProject(session, file, config) ||
+    !(await contractReaches(session, config, file))
+  ) {
+    return [nearest];
+  }
+  return [session, nearest];
+}
+
+/**
+ * Hook project roots, from the written files. Without a file in an Ark project: the first config
+ * at or above `cwd`, `workspace_roots`, then the argv / `--root-env` root, the way `ark-check`
+ * walks up. A patch can name files of several projects: `roots` has each of them, and each
+ * contract must allow the write. `root` is the first.
+ * `configFound: false` means the write is not inside any Ark project. `directory` is where the
+ * relative paths of the payload start: its `cwd`, or the directory of the hook if that is in the
+ * argv root, or that root.
+ * @returns {Promise<{ root: string, roots: string[], directory: string, configFound: boolean, configExplicit: boolean }>}
+ */
+export async function discoverHookRoot({
   argv,
   hookInput,
   env = process.env,
@@ -591,50 +487,53 @@ export function discoverHookRoot({
 }) {
   const base = hookRootFromArgv(argv, env, cwd);
   const { config, explicit } = hookArgvConfig(argv);
-  const result = (root, configFound, source) => ({
-    root,
-    configFound,
-    configExplicit: explicit,
-    source,
-  });
-  if (path.isAbsolute(config)) return result(base, fs.existsSync(config), 'argv');
-
-  // #397: the written file's tree is the authority for which contract judges the write.
-  // Walk the payload targets FIRST. Only fall back to the env-derived root when the walk
-  // lands on that same tree; a sibling worktree with its own config must be judged by its
-  // own config, not by the env root's (the old short-circuit hid this walk entirely).
   let payload;
   try {
     payload = JSON.parse(hookInput ?? '');
   } catch {
     payload = undefined;
   }
-  const payloadCwd =
-    payload && typeof payload.cwd === 'string' && payload.cwd.trim() ? payload.cwd.trim() : null;
-  const starts = [];
+  const directory =
+    hookPayloadCwd(payload) ?? (relativeToHookRoot(base, cwd) === null ? base : cwd);
+  const result = (roots, configFound) => ({
+    root: roots[0],
+    roots,
+    directory,
+    configFound,
+    configExplicit: explicit,
+  });
+  if (path.isAbsolute(config)) return result([base], fs.existsSync(config));
+
+  const directories = [];
   if (payload && typeof payload === 'object') {
-    const targets = hookPayloadTargets(normalizeHookPayload(payload, grokHookEvent)) ?? [];
-    for (const target of targets) {
+    const roots = new Map();
+    for (const target of hookPayloadTargets(normalizeHookPayload(payload, grokHookEvent)) ?? []) {
       if (typeof target !== 'string' || !target) continue;
-      starts.push(path.dirname(path.resolve(payloadCwd ?? base, target)));
+      const file = path.resolve(directory, target);
+      for (const root of await contractRootsOf(file, base, config)) {
+        const identity = canonicalPathLoose(root);
+        if (!roots.has(identity)) roots.set(identity, root);
+      }
     }
-    if (payloadCwd) starts.push(path.resolve(payloadCwd));
-    for (const workspace of Array.isArray(payload.workspace_roots) ? payload.workspace_roots : []) {
-      if (typeof workspace === 'string' && workspace.trim()) starts.push(path.resolve(workspace));
-    }
+    if (roots.size > 0) return result([...roots.values()], true);
+    directories.push(...sessionDirectories(payload));
   }
-  starts.push(base);
-  const baseHasConfig = fs.existsSync(path.join(base, config));
-  for (const start of starts) {
-    const found = walkUpForConfig(start, config);
-    if (found) {
-      // Nearest config to the written file wins — same rule ark-check uses for tsconfig
-      // resolution. In-project writes land on the same config the env root held anyway;
-      // sibling worktrees now get judged by their own tree.
-      return result(found, true, 'payload');
-    }
+  for (const directory of [...directories, base]) {
+    const [root] = await contractRootsOf(path.join(directory, 'source.ts'), base, config);
+    if (root) return result([root], true);
   }
-  return result(base, baseHasConfig, baseHasConfig ? 'argv' : 'none');
+  return result([base], false);
+}
+
+/** The payload with its `directory` as `cwd`, so that each later step reads one path in one way. */
+export function withHookCwd(hookInput, directory) {
+  try {
+    const payload = JSON.parse(hookInput);
+    if (hookPayloadCwd(payload)) return hookInput;
+    return JSON.stringify({ ...payload, cwd: directory });
+  } catch {
+    return hookInput;
+  }
 }
 
 /**
@@ -643,41 +542,33 @@ export function discoverHookRoot({
  * @returns {{ status: number, stdout: string, stderr: string }}
  */
 export function hookOutsideArkProjectResponse({ hookInput, config = 'ark.config.json', grokHookEvent }) {
-  let stdout = '';
+  const { answer, output } = captureHookOutput();
   let payload;
   try {
     payload = JSON.parse(hookInput ?? '');
   } catch {
-    return { status: 0, stdout, stderr: '' };
+    return answer;
   }
-  emitHostAllow(
-    { stdout: (value) => { stdout += value; }, stderr: () => {} },
-    normalizeHookPayload(payload, grokHookEvent)
-  );
+  emitHostAllow(output, normalizeHookPayload(payload, grokHookEvent));
   return {
-    status: 0,
-    stdout,
+    ...answer,
     stderr: `[ark-mcp] no ${config} found for this write; ArkGate does not govern it.\n`,
   };
 }
 
-function patchTargets(patch) {
-  if (typeof patch !== 'string') return [];
-  const targets = [];
-  for (const line of patch.split('\n')) {
-    const match = line.match(PATCH_FILE_DIRECTIVE) ?? line.match(PATCH_MOVE_DIRECTIVE);
-    if (match) targets.push(match[1].trim());
-  }
-  return targets;
+/** Text of a patch payload: `command` in current Codex, the other fields in older hosts. */
+export function patchText(toolInput) {
+  const patch = toolInput.command ?? toolInput.patch ?? toolInput.input ?? toolInput.content;
+  return Array.isArray(patch)
+    ? patch.find((part) => typeof part === 'string' && part.includes('*** Begin Patch'))
+    : patch;
 }
 
 /** File paths the hook payload would write, or null for non-file tools. */
 function hookPayloadTargets(normalized) {
   const { toolName, toolInput } = normalized;
   if (toolName === 'ApplyPatch') {
-    return patchTargets(
-      toolInput.command ?? toolInput.patch ?? toolInput.input ?? toolInput.content
-    );
+    return codexPatchTargets(patchText(toolInput));
   }
   if (!['Write', 'Edit', 'MultiEdit'].includes(toolName)) return null;
   return typeof toolInput.file_path === 'string' ? [toolInput.file_path] : [];
@@ -695,29 +586,21 @@ function isGovernedCandidate(root, target) {
  * @returns {{ status: number, stdout: string, stderr: string }}
  */
 export function hookFailClosedResponse({ hookInput, error, root, grokHookEvent }) {
-  let stdout = '';
-  let stderr = '';
-  const output = {
-    stdout: (value) => {
-      stdout += value;
-    },
-    stderr: (value) => {
-      stderr += value;
-    },
-  };
+  const { answer, output } = captureHookOutput();
   let payload;
   try {
     payload = JSON.parse(hookInput ?? '');
   } catch {
     // Same as the healthy hook: no stdin / malformed payload never blocks.
-    return { status: 0, stdout, stderr };
+    return answer;
   }
   const normalized = normalizeHookPayload(payload, grokHookEvent);
-  const targets = hookPayloadTargets(normalized);
-  const governed = (targets ?? []).filter((target) => isGovernedCandidate(root, target));
+  const base = hookPayloadCwd(payload) ?? root;
+  const targets = (hookPayloadTargets(normalized) ?? []).map((target) => path.resolve(base, target));
+  const governed = targets.filter((target) => isGovernedCandidate(root, target));
   if (governed.length === 0) {
     emitHostAllow(output, normalized);
-    return { status: 0, stdout, stderr };
+    return answer;
   }
   const reason = error instanceof Error ? error.message : String(error);
   const relative = relativeToHookRoot(root, governed[0]) ?? governed[0];
@@ -730,5 +613,5 @@ export function hookFailClosedResponse({ hookInput, error, root, grokHookEvent }
       'Fix ark.config.json (or the ArkRules file it references), or run npm run build / reinstall arkgate from npm, then retry this write. No checker, no write — do not remove the hook to get past it.',
   });
   emitHostDeny(output, { ...normalized, message, file });
-  return { status: 2, stdout, stderr };
+  return { ...answer, status: 2 };
 }

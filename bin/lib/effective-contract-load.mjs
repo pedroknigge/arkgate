@@ -295,12 +295,6 @@ export function arkRulesDriftWarnings(warnings) {
   }));
 }
 
-/**
- * @param {string} root
- * @param {Record<string, unknown>} config loaded ark.config.json object
- * @param {{ observeInput?: (abs: string, kind: string) => void }} [opts]
- * @returns {{ arkRules: ReturnType<typeof emptyEffectiveArkRules>, warnings: Array<{path:string,message:string,severity:string}>, errors: Array<{path:string,message:string}> }}
- */
 function governedRelativeFiles(canonicalRoot, config) {
   const include = Array.isArray(config?.include) && config.include.length > 0 ? config.include : ['src'];
   return collectGovernedFiles(canonicalRoot, { ...config, include })
@@ -366,14 +360,43 @@ export function arkRulesLoadFailed(source, errors) {
   return error;
 }
 
+/** True when some child-slice wall names its rule files by pattern: finding them takes the governed tree. */
+export function declaresSliceRuleFiles(config) {
+  return (config?.rules ?? []).some((rule) => typeof rule?.childSlices?.arkRulesFile === 'string');
+}
+
+/**
+ * Drift warnings are advice about the whole tree, and most callers never read them:
+ * `warnings` walks the governed files on first read only.
+ *
+ * @param {string} root
+ * @param {Record<string, unknown>} config loaded ark.config.json object
+ * @param {{ observeInput?: (abs: string, kind: string) => void, files?: string[] }} [opts] files: governed
+ *   files relative to root, when the caller already collected them
+ * @returns {{ arkRules: ReturnType<typeof emptyEffectiveArkRules>, warnings: Array<{path:string,message:string,severity:string}>, errors: Array<{path:string,message:string}>, referenced: Set<string> }}
+ */
 export function loadEffectiveArkRulesFromDisk(root, config, opts = {}) {
   const canonicalRoot = fs.realpathSync(root);
-  const files = Array.isArray(opts.files) ? opts.files : governedRelativeFiles(canonicalRoot, config);
-  const loaded = loadEffectiveArkRules(config, directoryArkRulesReader(canonicalRoot, opts), { ...opts, files });
-  // Drift runs with or without a map: an arkrules/ directory nobody references is visible.
-  const warnings = [
-    ...unreferencedArkRulesWarnings(canonicalRoot, loaded.referenced),
-    ...unreferencedSliceRuleWarnings(canonicalRoot, loaded.referenced, files, sliceRuleBasenames(config)),
-  ].sort((left, right) => left.path.localeCompare(right.path));
-  return { arkRules: loaded.arkRules, warnings, errors: loaded.errors };
+  let governed = Array.isArray(opts.files) ? opts.files : undefined;
+  const governedFiles = () => (governed ??= governedRelativeFiles(canonicalRoot, config));
+  const loaded = loadEffectiveArkRules(config, directoryArkRulesReader(canonicalRoot, opts), {
+    ...opts,
+    files: declaresSliceRuleFiles(config) ? governedFiles() : [],
+  });
+  let warnings;
+  return {
+    ...loaded,
+    // Drift runs with or without a map: an arkrules/ directory nobody references is visible.
+    get warnings() {
+      return (warnings ??= [
+        ...unreferencedArkRulesWarnings(canonicalRoot, loaded.referenced),
+        ...unreferencedSliceRuleWarnings(
+          canonicalRoot,
+          loaded.referenced,
+          governedFiles(),
+          sliceRuleBasenames(config)
+        ),
+      ].sort((left, right) => left.path.localeCompare(right.path)));
+    },
+  };
 }

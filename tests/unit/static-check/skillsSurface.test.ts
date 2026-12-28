@@ -183,7 +183,7 @@ describe('skill dual-engine + completion contract', () => {
   it('every skill binds MCP to the exact workspace before consuming Ark analysis', () => {
     for (const name of EXPECTED_SKILLS) {
       const body = fs.readFileSync(path.join(SKILLS_DIR, `${name}.md`), 'utf8');
-      expect(body, name).toContain('## MCP workspace binding (mandatory)');
+      expect(body, name).toContain('## MCP workspace binding (only when the optional Ark MCP is registered)');
       expect(body, name).toContain('binding.status === "matched"');
       expect(body, name).toContain('authoritative === true');
       expect(body, name).toContain('expectedRoot');
@@ -193,14 +193,16 @@ describe('skill dual-engine + completion contract', () => {
       const steps = body.indexOf('## Steps');
       if (doors.has(name) && steps >= 0) {
         // First-run When + Steps stay above Dual plane / MCP / compass essays.
-        expect(body.indexOf('## MCP workspace binding (mandatory)'), name).toBeGreaterThan(steps);
+        expect(body.indexOf('## MCP workspace binding (only when the optional Ark MCP is registered)'), name).toBeGreaterThan(steps);
       }
     }
 
     const place = fs.readFileSync(path.join(SKILLS_DIR, 'ark-place.md'), 'utf8');
     const autopilot = fs.readFileSync(path.join(SKILLS_DIR, 'ark-autopilot.md'), 'utf8');
-    expect(place).toMatch(/ark_identity[\s\S]*ark_recommend/i);
-    expect(place).toMatch(/ark_identity[\s\S]*ark_place/i);
+    // The MCP server is optional: the contract file comes first, then the bound tool.
+    expect(place).toMatch(/Load `ark\.config\.json`[\s\S]*Only if the optional Ark MCP server is\s+registered[\s\S]*ark_identity[\s\S]*ark_place/);
+    expect(place).toContain('`ark-check --recommend` picks phase-1 dirs');
+    expect(place).not.toContain('ark_recommend');
     expect(autopilot).toMatch(/ark_prepare_change[\s\S]*matched/i);
   });
 

@@ -1179,9 +1179,9 @@ describe('C01 config contract', () => {
     const loaded = loadArkConfigContract({
       ...VALID_MINIMAL_CONFIG,
       schemaVersion: '1.1',
-      stewards: ['pedroknigge', 'Amarilla-David'],
+      stewards: ['pedroknigge', 'Second-Steward'],
     });
-    expect(loaded.config.stewards).toEqual(['pedroknigge', 'Amarilla-David']);
+    expect(loaded.config.stewards).toEqual(['pedroknigge', 'Second-Steward']);
     expect(() =>
       loadArkConfigContract({
         ...VALID_MINIMAL_CONFIG,

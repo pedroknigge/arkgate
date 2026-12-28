@@ -3,14 +3,14 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1645284,
-      "maxUnpackedBytes": 5769725,
-      "maxFiles": 327,
+      "maxPackedBytes": 1822828,
+      "maxUnpackedBytes": 6291781,
+      "maxFiles": 365,
       "measuredCandidate": {
-        "version": "4.10.2",
-        "packedBytes": 1566937,
-        "unpackedBytes": 5494976,
-        "files": 311
+        "version": "4.10.3",
+        "packedBytes": 1736026,
+        "unpackedBytes": 5992172,
+        "files": 347
       },
       "approvals": [
         {
@@ -52,6 +52,62 @@
           "packedBytes": 1566937,
           "unpackedBytes": 5494976,
           "files": 311
+        },
+        {
+          "version": "4.10.3",
+          "reason": "4.10.3: per-host session, shell and turn-end hooks, lazy-loaded runtime modules, and the shared resolver",
+          "owner": "maintainer",
+          "packedBytes": 1730971,
+          "unpackedBytes": 5979593,
+          "files": 347
+        },
+        {
+          "version": "4.10.3",
+          "reason": "4.10.3: judge a workspace import by its source, and the last review fixes",
+          "owner": "maintainer",
+          "packedBytes": 1732591,
+          "unpackedBytes": 5983664,
+          "files": 347
+        },
+        {
+          "version": "4.10.3",
+          "reason": "The reviewed resolution and scope fixes of 4.10.3",
+          "owner": "maintainer",
+          "packedBytes": 1733345,
+          "unpackedBytes": 5986644,
+          "files": 347
+        },
+        {
+          "version": "4.10.3",
+          "reason": "The reviewed resolution and scope fixes of 4.10.3",
+          "owner": "maintainer",
+          "packedBytes": 1735142,
+          "unpackedBytes": 5989689,
+          "files": 347
+        },
+        {
+          "version": "4.10.3",
+          "reason": "The reviewed resolution and scope fixes of 4.10.3",
+          "owner": "maintainer",
+          "packedBytes": 1735565,
+          "unpackedBytes": 5990846,
+          "files": 347
+        },
+        {
+          "version": "4.10.3",
+          "reason": "The reviewed resolution and scope fixes of 4.10.3",
+          "owner": "maintainer",
+          "packedBytes": 1735940,
+          "unpackedBytes": 5991938,
+          "files": 347
+        },
+        {
+          "version": "4.10.3",
+          "reason": "The reviewed resolution and scope fixes of 4.10.3",
+          "owner": "maintainer",
+          "packedBytes": 1736026,
+          "unpackedBytes": 5992172,
+          "files": 347
         }
       ]
     }

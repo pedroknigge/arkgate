@@ -16,13 +16,13 @@ import type { AdapterViolationInput } from '../domain/adapterContract';
 import type { ArkConfig } from '../domain/configTypes';
 import { layerForRelativePath } from '../domain/layerMatch';
 import type { ResolvedDependencyKind } from '../domain/resolvedCandidateFactsTypes';
+import { moduleSourceListeners } from './astHelpers';
+import type { LintTarget } from './contractLoad';
+import { projectTypeScript } from './typescriptHost';
 import { editorSourceText, type AstNode, type RuleContext, type RuleListener } from './ruleSupport';
 
 type ArkOrderEslintHelpers = {
-  findConfigPath: (startFile: string) => string | null;
-  loadArkConfig: (configPath: string) => ArkConfig | null;
-  lintedFilename: (context: RuleContext) => string;
-  sourceIsInAnalysisScope: (config: ArkConfig, relativePath: string) => boolean;
+  lintTarget: (context: RuleContext) => LintTarget;
   isLocallyBound: (context: RuleContext, node: AstNode, name: string) => boolean;
   reportAdapterDiagnostic: (
     context: RuleContext,
@@ -31,10 +31,14 @@ type ArkOrderEslintHelpers = {
     violation: AdapterViolationInput,
     data?: Record<string, unknown>
   ) => unknown;
-  toProjectRelative: (configPath: string, filename: string) => string;
 };
 
-type OrderFile = { config: ArkConfig; relative: string; fromLayer: string | null };
+type OrderFile = {
+  config: ArkConfig;
+  configPath: string;
+  relative: string;
+  fromLayer: string | null;
+};
 
 function violationFor(finding: ArkOrderSensorFinding): AdapterViolationInput {
   return {
@@ -62,26 +66,16 @@ function lineNode(source: string, line: number): AstNode {
   };
 }
 
-function isTypeOnlyDeclaration(node: AstNode): boolean {
-  if (node.importKind === 'type' || node.exportKind === 'type') return true;
-  const specifiers = node.specifiers ?? [];
-  return (
-    specifiers.length > 0 &&
-    specifiers.every(
-      (specifier) => specifier.importKind === 'type' || specifier.exportKind === 'type'
-    )
-  );
-}
-
 export function createArkOrderEslintRules(helpers: ArkOrderEslintHelpers) {
   function loadOrderFile(context: RuleContext): OrderFile | null {
-    const filename = helpers.lintedFilename(context);
-    const configPath = helpers.findConfigPath(filename);
-    const config = configPath ? helpers.loadArkConfig(configPath) : null;
-    if (!config?.arkOrder || !configPath) return null;
-    const relative = helpers.toProjectRelative(configPath, filename);
-    if (!helpers.sourceIsInAnalysisScope(config, relative)) return null;
-    return { config, relative, fromLayer: layerForRelativePath(relative, config.layers) ?? null };
+    const { file } = helpers.lintTarget(context);
+    if (!file?.config.arkOrder) return null;
+    return {
+      config: file.config,
+      configPath: file.configPath,
+      relative: file.relFile,
+      fromLayer: file.layer?.name ?? null,
+    };
   }
 
   const kernelInDomain = {
@@ -120,31 +114,7 @@ export function createArkOrderEslintRules(helpers: ArkOrderEslintHelpers) {
           });
         }
       };
-      return {
-        ImportDeclaration(node) {
-          check(node, node.source?.value, isTypeOnlyDeclaration(node), 'import');
-        },
-        ExportNamedDeclaration(node) {
-          if (node.source) check(node, node.source.value, isTypeOnlyDeclaration(node), 'export');
-        },
-        ExportAllDeclaration(node) {
-          check(node, node.source?.value, node.exportKind === 'type', 'export');
-        },
-        ImportExpression(node) {
-          if (node.source?.type === 'Literal') check(node, node.source.value, false, 'dynamic-import');
-        },
-        CallExpression(node) {
-          const first = node.arguments?.[0];
-          if (
-            node.callee?.type === 'Identifier' &&
-            node.callee.name === 'require' &&
-            first?.type === 'Literal' &&
-            !helpers.isLocallyBound(context, node, 'require')
-          ) {
-            check(node, first.value, false, 'require');
-          }
-        },
-      };
+      return moduleSourceListeners(context, check, helpers.isLocallyBound);
     },
   };
 
@@ -169,6 +139,7 @@ export function createArkOrderEslintRules(helpers: ArkOrderEslintHelpers) {
             file: file.relative,
             source,
             fromLayer: file.fromLayer,
+            ts: projectTypeScript(file.configPath),
           }).filter((item) => item.ruleId !== 'ARKORDER_KERNEL_IN_DOMAIN');
           for (const finding of findings) {
             helpers.reportAdapterDiagnostic(

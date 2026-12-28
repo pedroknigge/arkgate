@@ -5,7 +5,7 @@
  * Hash: stableHash.ts. Plan-B god-module pilot cluster (pattern-b:god-module).
  */
 import type { ArkConfig } from './configTypes';
-import { deterministicHash, stableHash, stableSerialize } from './stableHash';
+import { deterministicHash, stableHash, stableRecordsHash, stableSerialize } from './stableHash';
 import {
   RESOLVED_CANDIDATE_FACTS_SCHEMA_VERSION,
   RESOLVED_CAPABILITY_IDS,
@@ -39,7 +39,21 @@ function sortCanonical<T>(values: T[]): T[] {
   return keyed.map(({ index }) => values[index]);
 }
 
+/**
+ * `sortCanonical` for the records `parseResolvedFactsInput` builds. It writes their keys
+ * in alphabetical order, so `JSON.stringify` is their canonical serialization.
+ */
+function sortRecords<T extends object>(values: readonly T[]): T[] {
+  const texts = values.map((value) => JSON.stringify(value));
+  const order = texts.map((_, index) => index);
+  order.sort((left, right) =>
+    texts[left] < texts[right] ? -1 : texts[left] > texts[right] ? 1 : left - right
+  );
+  return order.map((index) => values[index]);
+}
+
 function sortedUnique(values: readonly string[]): string[] {
+  if (values.length < 2) return [...values];
   return [...new Set(values)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 }
 
@@ -79,152 +93,55 @@ export function resolvedFactsEvidenceRequirementsHash(config: ArkConfig): string
   return deterministicHash(stableSerialize(requirements));
 }
 
+const byPath = (left: ResolvedFileFact, right: ResolvedFileFact): number =>
+  left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
+
+/** `input` comes from `parseResolvedFactsInput`: its records are new objects, owned by this call. */
 function canonicalResolvedFactsInput(
   input: ResolvedCandidateFactsInput
 ): Omit<ResolvedCandidateFacts, 'factsHash'> {
-  const completenessReasons = sortCanonical(
-    input.completenessReasons
-      .map((reason) => ({
-        code: reason.code,
-        message: reason.message,
-        ...(reason.file ? { file: reason.file } : {}),
-      }))
-  );
-  const files = input.files
-    .map((file) => ({
-      ...file,
-      typeOnlyExportNames: sortedUnique(file.typeOnlyExportNames),
-    }))
-    .sort((left, right) =>
-      left.path < right.path ? -1 : left.path > right.path ? 1 : 0
-    );
-  const dependencies = sortCanonical(
-    input.dependencies
-      .map((dependency) => ({
-        ...dependency,
-        ...(dependency.namedBindings
-          ? { namedBindings: sortedUnique(dependency.namedBindings) }
-          : {}),
-      }))
-  );
-  const capabilityUses = sortCanonical(
-    input.capabilityUses
-      .map((fact) => ({ ...fact }))
-  );
-  const ambientUses = sortCanonical(
-    input.ambientUses
-      .map((fact) => ({ ...fact }))
-  );
-  const publishCalls = sortCanonical(
-    input.publishCalls
-      .map((fact) => ({ ...fact }))
-  );
-  const intentReferences = sortCanonical(
-    input.intentReferences
-      .map((fact) => ({ ...fact }))
-  );
-  const safetyUses = sortCanonical(
-    input.safetyUses
-      .map((fact) => ({ ...fact }))
-  );
-  const classShapes = sortCanonical(
-    (input.classShapes ?? [])
-      .map((fact) => ({
-        ...fact,
-        mutatingMethods: [...(fact.mutatingMethods ?? [])].map((method) => ({ ...method })),
-      }))
-  );
-  const arkRunKernelCalls = sortCanonical(
-    (input.arkRunKernelCalls ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkRunManagedNews = sortCanonical(
-    (input.arkRunManagedNews ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkRunCompositionRootHits = sortCanonical(
-    (input.arkRunCompositionRootHits ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkRunDeclarations = sortCanonical(
-    (input.arkRunDeclarations ?? [])
-      .map((fact) => ({
-        ...fact,
-        uses: sortedUnique(fact.uses),
-        reactsTo: sortedUnique(fact.reactsTo),
-        raises: sortedUnique(fact.raises),
-        sends: sortedUnique(fact.sends),
-      }))
-  );
-  const arkOrderPlaneCalls = sortCanonical(
-    (input.arkOrderPlaneCalls ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkOrderGenericUpdates = sortCanonical(
-    (input.arkOrderGenericUpdates ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkOrderRootHits = sortCanonical(
-    (input.arkOrderRootHits ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkOrderXiFieldWrites = sortCanonical(
-    (input.arkOrderXiFieldWrites ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkOrderIngestWritesXi = sortCanonical(
-    (input.arkOrderIngestWritesXi ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkOrderReleaseKeyCounts = sortCanonical(
-    (input.arkOrderReleaseKeyCounts ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkOrderXiTtlKeys = sortCanonical(
-    (input.arkOrderXiTtlKeys ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const arkOrderBudgetLeaks = sortCanonical(
-    (input.arkOrderBudgetLeaks ?? [])
-      .map((fact) => ({ ...fact }))
-  );
-  const candidateTree = input.files
-    .map(({ path, contentHash }) => ({ path, contentHash }))
-    .sort((left, right) =>
-      left.path < right.path ? -1 : left.path > right.path ? 1 : 0
-    );
-  const candidateTreeHash = stableHash(candidateTree);
+  const files = [...input.files].sort(byPath);
+  for (const file of files) file.typeOnlyExportNames = sortedUnique(file.typeOnlyExportNames);
+  for (const dependency of input.dependencies) {
+    if (dependency.namedBindings) dependency.namedBindings = sortedUnique(dependency.namedBindings);
+  }
+  for (const declaration of input.arkRunDeclarations ?? []) {
+    declaration.uses = sortedUnique(declaration.uses);
+    declaration.reactsTo = sortedUnique(declaration.reactsTo);
+    declaration.raises = sortedUnique(declaration.raises);
+    declaration.sends = sortedUnique(declaration.sends);
+  }
   return {
     schemaVersion: RESOLVED_CANDIDATE_FACTS_SCHEMA_VERSION,
     completeness: input.completeness,
-    completenessReasons,
+    completenessReasons: sortRecords(input.completenessReasons),
     resolverIdentity: input.resolverIdentity,
     compilerIdentity: input.compilerIdentity,
     compilerOptionsHash: input.compilerOptionsHash,
     tsconfigHash: input.tsconfigHash,
-    candidateTreeHash,
+    candidateTreeHash: stableHash(files.map(({ path, contentHash }) => ({ path, contentHash }))),
     evidenceRequirementsHash: input.evidenceRequirementsHash,
     ...(input.projectPackageName ? { projectPackageName: input.projectPackageName } : {}),
     files,
-    dependencies,
-    capabilityUses,
-    ambientUses,
-    publishCalls,
-    intentReferences,
-    safetyUses,
-    classShapes,
-    arkRunKernelCalls,
-    arkRunManagedNews,
-    arkRunCompositionRootHits,
-    arkRunDeclarations,
-    arkOrderPlaneCalls,
-    arkOrderGenericUpdates,
-    arkOrderRootHits,
-    arkOrderXiFieldWrites,
-    arkOrderIngestWritesXi,
-    arkOrderReleaseKeyCounts,
-    arkOrderXiTtlKeys,
-    arkOrderBudgetLeaks,
+    dependencies: sortRecords(input.dependencies),
+    capabilityUses: sortRecords(input.capabilityUses),
+    ambientUses: sortRecords(input.ambientUses),
+    publishCalls: sortRecords(input.publishCalls),
+    intentReferences: sortRecords(input.intentReferences),
+    safetyUses: sortRecords(input.safetyUses),
+    classShapes: sortRecords(input.classShapes ?? []),
+    arkRunKernelCalls: sortRecords(input.arkRunKernelCalls ?? []),
+    arkRunManagedNews: sortRecords(input.arkRunManagedNews ?? []),
+    arkRunCompositionRootHits: sortRecords(input.arkRunCompositionRootHits ?? []),
+    arkRunDeclarations: sortRecords(input.arkRunDeclarations ?? []),
+    arkOrderPlaneCalls: sortRecords(input.arkOrderPlaneCalls ?? []),
+    arkOrderGenericUpdates: sortRecords(input.arkOrderGenericUpdates ?? []),
+    arkOrderRootHits: sortRecords(input.arkOrderRootHits ?? []),
+    arkOrderXiFieldWrites: sortRecords(input.arkOrderXiFieldWrites ?? []),
+    arkOrderIngestWritesXi: sortRecords(input.arkOrderIngestWritesXi ?? []),
+    arkOrderReleaseKeyCounts: sortRecords(input.arkOrderReleaseKeyCounts ?? []),
+    arkOrderXiTtlKeys: sortRecords(input.arkOrderXiTtlKeys ?? []),
+    arkOrderBudgetLeaks: sortRecords(input.arkOrderBudgetLeaks ?? []),
   };
 }
 
@@ -234,7 +151,7 @@ function createCanonicalResolvedCandidateFacts(
   const canonical = canonicalResolvedFactsInput(input);
   return {
     ...canonical,
-    factsHash: stableHash(canonical),
+    factsHash: stableRecordsHash(canonical),
   };
 }
 
@@ -275,34 +192,16 @@ function optionalText(record: Record<string, unknown>, key: string, at: string):
   return requiredText(record, key, at);
 }
 
+/** `/`-separated segments that are not empty, `.` or `..`; no drive letter, `\\` or control character. */
+const CANONICAL_PROJECT_PATH =
+  /^(?![A-Za-z]:\/)(?!\.\.?(?:\/|$))[^/\\\u0000-\u001f\u007f]+(?:\/(?!\.\.?(?:\/|$))[^/\\\u0000-\u001f\u007f]+)*$/;
+
 function requiredProjectPath(record: Record<string, unknown>, key: string, at: string): string {
   const value = requiredText(record, key, at);
-  const portable = value.replace(/\\/g, '/');
-  if (
-    !portable ||
-    portable.startsWith('/') ||
-    /^[A-Za-z]:\//.test(portable) ||
-    /[\u0000-\u001f\u007f]/.test(portable)
-  ) {
+  if (!CANONICAL_PROJECT_PATH.test(value)) {
     throw new Error(`${at}.${key} must be a canonical project-relative path.`);
   }
-  const segments: string[] = [];
-  for (const segment of portable.split('/')) {
-    if (!segment || segment === '.') continue;
-    if (segment === '..') {
-      if (segments.length === 0) {
-        throw new Error(`${at}.${key} must be a canonical project-relative path.`);
-      }
-      segments.pop();
-    } else {
-      segments.push(segment);
-    }
-  }
-  const normalized = segments.join('/');
-  if (!normalized || normalized !== value) {
-    throw new Error(`${at}.${key} must be a canonical project-relative path.`);
-  }
-  return normalized;
+  return value;
 }
 
 function requiredBoolean(record: Record<string, unknown>, key: string, at: string): boolean {
@@ -359,6 +258,7 @@ function assertUnique<T>(values: readonly T[], identity: (value: T) => string, a
   }
 }
 
+/** Every record is new and has its keys in alphabetical order: `sortRecords` depends on both. */
 function parseResolvedFactsInput(
   record: Record<string, unknown>,
   withDerivedIdentities: boolean
@@ -416,8 +316,8 @@ function parseResolvedFactsInput(
         reason.file === undefined ? undefined : requiredProjectPath(reason, 'file', at);
       return {
         code: requiredText(reason, 'code', at),
-        message: requiredText(reason, 'message', at),
         ...(file ? { file } : {}),
+        message: requiredText(reason, 'message', at),
       };
     }
   );
@@ -444,13 +344,13 @@ function parseResolvedFactsInput(
       at
     );
     return {
-      path: requiredProjectPath(file, 'path', at),
       contentHash: requiredText(file, 'contentHash', at),
-      parseStatus: enumValue(file, 'parseStatus', ['parsed', 'invalid'] as const, at),
-      parseDiagnosticCount: requiredInteger(file, 'parseDiagnosticCount', at),
       exportsOnlyTypes: requiredBoolean(file, 'exportsOnlyTypes', at),
-      typeOnlyExportNames: parseStringArray(file.typeOnlyExportNames, `${at}.typeOnlyExportNames`),
       hasTopLevelSideEffects: requiredBoolean(file, 'hasTopLevelSideEffects', at),
+      parseDiagnosticCount: requiredInteger(file, 'parseDiagnosticCount', at),
+      parseStatus: enumValue(file, 'parseStatus', ['parsed', 'invalid'] as const, at),
+      path: requiredProjectPath(file, 'path', at),
+      typeOnlyExportNames: parseStringArray(file.typeOnlyExportNames, `${at}.typeOnlyExportNames`),
     };
   });
   const dependencies = requiredArray(record, 'dependencies', '$').map(
@@ -492,55 +392,37 @@ function parseResolvedFactsInput(
       if (resolution !== 'dynamic' && !specifier) {
         throw new Error(`${at}.specifier is required unless resolution is dynamic.`);
       }
-      return {
+      const flag = (key: keyof ResolvedDependencyFact): boolean | undefined =>
+        dependency[key] === undefined ? undefined : requiredBoolean(dependency, key, at);
+      const namedBindings =
+        dependency.namedBindings === undefined
+          ? undefined
+          : parseStringArray(dependency.namedBindings, `${at}.namedBindings`);
+      const namedBindingsTypeOnly = flag('namedBindingsTypeOnly');
+      const portProofEligible = flag('portProofEligible');
+      const sourcePureTypeModule = flag('sourcePureTypeModule');
+      const targetTypeOnlyExports = flag('targetTypeOnlyExports');
+      // Assignments, not conditional spreads: this runs for every import of the project.
+      const fact = {
         from: requiredProjectPath(dependency, 'from', at),
-        ...(specifier ? { specifier } : {}),
         kind: enumValue(
           dependency,
           'kind',
           ['import', 'export', 'dynamic-import', 'require'] as const,
           at
         ),
-        typeOnly: requiredBoolean(dependency, 'typeOnly', at),
         line: requiredPositiveInteger(dependency, 'line', at),
-        resolution,
-        ...(target ? { target: requiredProjectPath(dependency, 'target', at) } : {}),
-        ...(dependency.namedBindings !== undefined
-          ? { namedBindings: parseStringArray(dependency.namedBindings, `${at}.namedBindings`) }
-          : {}),
-        ...(dependency.targetTypeOnlyExports !== undefined
-          ? {
-              targetTypeOnlyExports: requiredBoolean(
-                dependency,
-                'targetTypeOnlyExports',
-                at
-              ),
-            }
-          : {}),
-        ...(dependency.sourcePureTypeModule !== undefined
-          ? {
-              sourcePureTypeModule: requiredBoolean(
-                dependency,
-                'sourcePureTypeModule',
-                at
-              ),
-            }
-          : {}),
-        ...(dependency.namedBindingsTypeOnly !== undefined
-          ? {
-              namedBindingsTypeOnly: requiredBoolean(
-                dependency,
-                'namedBindingsTypeOnly',
-                at
-              ),
-            }
-          : {}),
-        ...(dependency.portProofEligible !== undefined
-          ? {
-              portProofEligible: requiredBoolean(dependency, 'portProofEligible', at),
-            }
-          : {}),
-      };
+      } as ResolvedDependencyFact;
+      if (namedBindings) fact.namedBindings = namedBindings;
+      if (namedBindingsTypeOnly !== undefined) fact.namedBindingsTypeOnly = namedBindingsTypeOnly;
+      if (portProofEligible !== undefined) fact.portProofEligible = portProofEligible;
+      fact.resolution = resolution;
+      if (sourcePureTypeModule !== undefined) fact.sourcePureTypeModule = sourcePureTypeModule;
+      if (specifier) fact.specifier = specifier;
+      if (target) fact.target = requiredProjectPath(dependency, 'target', at);
+      if (targetTypeOnlyExports !== undefined) fact.targetTypeOnlyExports = targetTypeOnlyExports;
+      fact.typeOnly = requiredBoolean(dependency, 'typeOnly', at);
+      return fact;
     }
   );
   const capabilityUses = requiredArray(record, 'capabilityUses', '$').map(
@@ -549,11 +431,11 @@ function parseResolvedFactsInput(
       const fact = asRecord(value, at);
       assertOnlyKeys(fact, ['file', 'line', 'symbol', 'capability', 'source'], at);
       return {
+        capability: enumValue(fact, 'capability', RESOLVED_CAPABILITY_IDS, at),
         file: requiredProjectPath(fact, 'file', at),
         line: requiredPositiveInteger(fact, 'line', at),
-        symbol: requiredText(fact, 'symbol', at),
-        capability: enumValue(fact, 'capability', RESOLVED_CAPABILITY_IDS, at),
         source: enumValue(fact, 'source', ['ambient-global', 'import-based'] as const, at),
+        symbol: requiredText(fact, 'symbol', at),
       };
     }
   );
@@ -589,12 +471,12 @@ function parseResolvedFactsInput(
       const rawIntentName = optionalText(fact, 'rawIntentName', at);
       const sourceIntent = optionalText(fact, 'sourceIntent', at);
       return {
-        file: requiredProjectPath(fact, 'file', at),
-        line: requiredPositiveInteger(fact, 'line', at),
-        ...(rawIntentName ? { rawIntentName } : {}),
-        objectHasIntent: requiredBoolean(fact, 'objectHasIntent', at),
         arkPublishCandidate: requiredBoolean(fact, 'arkPublishCandidate', at),
+        file: requiredProjectPath(fact, 'file', at),
         hasSource: requiredBoolean(fact, 'hasSource', at),
+        line: requiredPositiveInteger(fact, 'line', at),
+        objectHasIntent: requiredBoolean(fact, 'objectHasIntent', at),
+        ...(rawIntentName ? { rawIntentName } : {}),
         ...(sourceIntent ? { sourceIntent } : {}),
       };
     }
@@ -606,8 +488,8 @@ function parseResolvedFactsInput(
       assertOnlyKeys(fact, ['file', 'line', 'intent'], at);
       return {
         file: requiredProjectPath(fact, 'file', at),
-        line: requiredPositiveInteger(fact, 'line', at),
         intent: requiredText(fact, 'intent', at),
+        line: requiredPositiveInteger(fact, 'line', at),
       };
     }
   );
@@ -637,8 +519,8 @@ function parseResolvedFactsInput(
       }
       return {
         file: requiredProjectPath(fact, 'file', at),
-        line: requiredPositiveInteger(fact, 'line', at),
         kind,
+        line: requiredPositiveInteger(fact, 'line', at),
         ...(symbol ? { symbol } : {}),
       };
     }
@@ -680,8 +562,8 @@ function parseResolvedFactsInput(
       const receiver = optionalText(entry, 'receiver', at);
       const nameLiteral = optionalText(entry, 'nameLiteral', at);
       return {
+        callee: requiredText(entry, 'callee', at),
         file: requiredProjectPath(entry, 'file', at),
-        line: requiredPositiveInteger(entry, 'line', at),
         kind: enumValue(
           entry,
           'kind',
@@ -698,10 +580,10 @@ function parseResolvedFactsInput(
           ] as const,
           at
         ),
-        callee: requiredText(entry, 'callee', at),
-        viaImport: requiredBoolean(entry, 'viaImport', at),
-        ...(receiver ? { receiver } : {}),
+        line: requiredPositiveInteger(entry, 'line', at),
         ...(nameLiteral ? { nameLiteral } : {}),
+        ...(receiver ? { receiver } : {}),
+        viaImport: requiredBoolean(entry, 'viaImport', at),
       };
     }
   );
@@ -715,9 +597,9 @@ function parseResolvedFactsInput(
       const importedFrom = optionalText(entry, 'importedFrom', at);
       return {
         file: requiredProjectPath(entry, 'file', at),
+        ...(importedFrom ? { importedFrom } : {}),
         line: requiredPositiveInteger(entry, 'line', at),
         typeName: requiredText(entry, 'typeName', at),
-        ...(importedFrom ? { importedFrom } : {}),
       };
     }
   );
@@ -732,8 +614,8 @@ function parseResolvedFactsInput(
       assertOnlyKeys(entry, ['file', 'matchedRoot', 'hasKernelFactory'], at);
       return {
         file: requiredProjectPath(entry, 'file', at),
-        matchedRoot: requiredText(entry, 'matchedRoot', at),
         hasKernelFactory: requiredBoolean(entry, 'hasKernelFactory', at),
+        matchedRoot: requiredText(entry, 'matchedRoot', at),
       };
     });
   const arkRunDeclarationsRaw =
@@ -745,9 +627,9 @@ function parseResolvedFactsInput(
     const entry = asRecord(value, at);
     assertOnlyKeys(entry, ['file', 'line', 'callee'], at);
     return {
+      callee: requiredText(entry, 'callee', at),
       file: requiredProjectPath(entry, 'file', at),
       line: requiredPositiveInteger(entry, 'line', at),
-      callee: requiredText(entry, 'callee', at),
     };
   });
   const arkOrderGenericUpdatesRaw =
@@ -772,8 +654,8 @@ function parseResolvedFactsInput(
     assertOnlyKeys(entry, ['file', 'matchedRoot', 'hasPlaneFactory'], at);
     return {
       file: requiredProjectPath(entry, 'file', at),
-      matchedRoot: requiredText(entry, 'matchedRoot', at),
       hasPlaneFactory: requiredBoolean(entry, 'hasPlaneFactory', at),
+      matchedRoot: requiredText(entry, 'matchedRoot', at),
     };
   });
   const arkOrderXiFieldWritesRaw =
@@ -786,8 +668,8 @@ function parseResolvedFactsInput(
     assertOnlyKeys(entry, ['file', 'line', 'key'], at);
     return {
       file: requiredProjectPath(entry, 'file', at),
-      line: requiredPositiveInteger(entry, 'line', at),
       key: requiredText(entry, 'key', at),
+      line: requiredPositiveInteger(entry, 'line', at),
     };
   });
   const arkOrderIngestWritesXiRaw =
@@ -813,8 +695,8 @@ function parseResolvedFactsInput(
     assertOnlyKeys(entry, ['file', 'line', 'keyCount'], at);
     return {
       file: requiredProjectPath(entry, 'file', at),
-      line: requiredPositiveInteger(entry, 'line', at),
       keyCount: requiredPositiveInteger(entry, 'keyCount', at),
+      line: requiredPositiveInteger(entry, 'line', at),
     };
   });
   const arkOrderXiTtlKeysRaw =
@@ -825,8 +707,8 @@ function parseResolvedFactsInput(
     assertOnlyKeys(entry, ['file', 'line', 'key'], at);
     return {
       file: requiredProjectPath(entry, 'file', at),
-      line: requiredPositiveInteger(entry, 'line', at),
       key: requiredText(entry, 'key', at),
+      line: requiredPositiveInteger(entry, 'line', at),
     };
   });
   const arkOrderBudgetLeaksRaw =
@@ -839,8 +721,8 @@ function parseResolvedFactsInput(
     assertOnlyKeys(entry, ['file', 'line', 'kind'], at);
     return {
       file: requiredProjectPath(entry, 'file', at),
-      line: requiredPositiveInteger(entry, 'line', at),
       kind: requiredText(entry, 'kind', at),
+      line: requiredPositiveInteger(entry, 'line', at),
     };
   });
   const arkRunDeclarations: ResolvedArkRunDeclarationFact[] = arkRunDeclarationsRaw.map(
@@ -851,10 +733,10 @@ function parseResolvedFactsInput(
       return {
         file: requiredProjectPath(entry, 'file', at),
         line: requiredPositiveInteger(entry, 'line', at),
-        uses: parseStringArray(entry.uses, `${at}.uses`),
-        reactsTo: parseStringArray(entry.reactsTo, `${at}.reactsTo`),
         raises: parseStringArray(entry.raises, `${at}.raises`),
+        reactsTo: parseStringArray(entry.reactsTo, `${at}.reactsTo`),
         sends: parseStringArray(entry.sends, `${at}.sends`),
+        uses: parseStringArray(entry.uses, `${at}.uses`),
       };
     }
   );
@@ -914,15 +796,15 @@ function parseResolvedFactsInput(
       };
     });
     return {
-      file: requiredProjectPath(entry, 'file', at),
       className: requiredText(entry, 'className', at),
+      ...(entry.dataOnly === undefined ? {} : { dataOnly: requiredBoolean(entry, 'dataOnly', at) }),
       exported: requiredBoolean(entry, 'exported', at),
+      file: requiredProjectPath(entry, 'file', at),
+      hasPublicConstructor: requiredBoolean(entry, 'hasPublicConstructor', at),
       hasPublicMutableFields: requiredBoolean(entry, 'hasPublicMutableFields', at),
       hasPublicSetters: requiredBoolean(entry, 'hasPublicSetters', at),
-      hasPublicConstructor: requiredBoolean(entry, 'hasPublicConstructor', at),
       hasStaticFactory: requiredBoolean(entry, 'hasStaticFactory', at),
       mutatingMethods,
-      ...(entry.dataOnly === undefined ? {} : { dataOnly: requiredBoolean(entry, 'dataOnly', at) }),
       ...(entry.truncatedUntil === undefined
         ? {}
         : { truncatedUntil: requiredInteger(entry, 'truncatedUntil', at) }),

@@ -24,7 +24,7 @@ git clone https://github.com/pedroknigge/arkgate
 cd arkgate
 npm ci
 npm run build                 # bin/ark-mcp.mjs loads dist/
-npm run typecheck
+npm run typecheck             # TypeScript 7 (`@typescript/native`); `typescript` 6 is the JS API
 npm run test:confidence       # coverage + critical-module mutation gates
 npx arkgate-check --root . --config ark.config.json --strict
 npm run check:architecture    # dogfood
@@ -48,7 +48,8 @@ npm run generate:agent-skills
 # analysis-engine / packaged-tooling: see package.json scripts
 ```
 
-Node ≥ 18 for library/CLIs. Confidence/release gates use Node ≥ 20 (Stryker). Runtime deps stay
+Node ≥ 18 for library/CLIs. Building, testing and the release gates need Node 24 (or ≥ 22.18):
+tsup, vitest, Stryker and fast-check do not support older versions. Runtime deps stay
 minimal (`typescript-ark-host` exact). Do not add production deps without discussion.
 
 ---
@@ -186,8 +187,10 @@ Then:
 git tag -a vX.Y.Z -m "arkgate vX.Y.Z"
 git push origin vX.Y.Z
 gh release create vX.Y.Z --title "arkgate vX.Y.Z" --notes "See CHANGELOG.md"
-gh workflow run publish-npm.yml -f tag=vX.Y.Z -f dry_run=false
 ```
+
+The published GitHub Release starts `publish-npm.yml`. If that run did not start, dispatch it:
+`gh workflow run publish-npm.yml -f tag=vX.Y.Z -f dry_run=false`.
 
 That is the whole bar: slim CI green + version bump + CHANGELOG + annotated tag +
 GitHub Release + `publish-npm` provenance.

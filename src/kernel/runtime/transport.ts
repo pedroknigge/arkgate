@@ -23,7 +23,10 @@ export interface ArkRunBrokerAdapter {
   /**
    * Optional inbound subscription for messages arriving from the external broker.
    * Events passed to `deliver` enter the local EventBus pipeline without echoing
-   * back to `send()`. Return an unsubscribe function for `kernel.dispose()`.
+   * back to `send()`. Return an unsubscribe function for `kernel.dispose()`, which
+   * calls it first. A message that arrives while the kernel drains is still delivered;
+   * a message that arrives after `dispose()` is dropped and `deliver` resolves, so do
+   * not deliver or acknowledge after the unsubscribe.
    */
   onInbound?(deliver: (event: DomainEvent) => Promise<void>): Unsubscribe | void;
 }
@@ -83,7 +86,7 @@ export async function sendOnArkRunTransport<N extends IntentName, P>(
   if (viaBroker && deps.broker) {
     const bus = deps.eventBus;
     const broker = deps.broker;
-    const handoff = (async () => {
+    const handoff = bus.work.track((async () => {
       try {
         await broker.send(event);
       } catch (error) {
@@ -97,7 +100,7 @@ export async function sendOnArkRunTransport<N extends IntentName, P>(
       if (bufferRecordId !== undefined) {
         await bus.settleBufferRecord(event, bufferRecordId, { ok: true });
       }
-    })();
+    })());
     if (plan.awaitHandoff) {
       await handoff;
     } else {

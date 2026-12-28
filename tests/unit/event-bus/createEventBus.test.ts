@@ -340,4 +340,22 @@ describe('Event Bus core (Iteration 3)', () => {
     expect(auditRecords).toHaveLength(1);
     expect(auditRecords[0].correlationId).toBe('corr-audit');
   });
+
+  it('delivers a trace to every sink when one sink unsubscribes during delivery', async () => {
+    const bus = createEventBus();
+    const seen: string[] = [];
+    const off = bus.subscribeTrace(() => {
+      off();
+      seen.push('once');
+    });
+    bus.subscribeTrace(() => seen.push('always'));
+    const event = {
+      intent: 'Domain.Order.Placed' as const,
+      payload: {},
+      metadata: { occurredAt: 'now', source: 'test' },
+    };
+    await bus.publish(event);
+    await bus.publish(event);
+    expect(seen).toEqual(['once', 'always', 'always']);
+  });
 });

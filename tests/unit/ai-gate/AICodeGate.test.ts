@@ -100,6 +100,15 @@ describe('AI Code Gate (basic)', () => {
       typeOnly.violations.filter((v) => v.ruleId === 'LAYER_IMPORT_VIOLATION')
     ).toHaveLength(0);
 
+    // `type` can be the name of a default binding; that import exists at runtime.
+    for (const source of [
+      `import type from '../infra/repo';\nexport const x = type;\n`,
+      `import type, { type Row } from '../infra/repo';\nexport const x: Row = type;\n`,
+    ]) {
+      const named = gate.validate(source, { layer: 'DomainModel', filePath: 'src/domain/order.ts' });
+      expect(named.violations.map((v) => v.ruleId)).toContain('LAYER_IMPORT_VIOLATION');
+    }
+
     const value = gate.validate(`import { Row } from '../infra/repo';\nexport const x = Row;\n`, {
       layer: 'DomainModel',
       filePath: 'src/domain/order.ts',

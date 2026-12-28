@@ -135,7 +135,9 @@ describe('Persistent content-addressed disk cache (resolveCandidateFacts)', () =
     const cold = resolveCandidateFacts({ root, config, ts, cacheDir });
     expect(cold.completeness).toBe('complete');
     expect(cold.files.map((f) => f.path)).toEqual(['src/app/useCase.ts', 'src/domain/rule.ts']);
-    expect(fs.existsSync(cachePath!)).toBe(true);
+    expect(fs.readdirSync(cacheDir)).toEqual([
+      expect.stringMatching(/^facts-v1-[0-9a-f]{16}\.json\.gz$/),
+    ]);
 
     // 2. Warm run produces identical factsHash & dependencies
     const warm = resolveCandidateFacts({ root, config, ts, cacheDir });

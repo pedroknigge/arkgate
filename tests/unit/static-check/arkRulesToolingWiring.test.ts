@@ -2,7 +2,7 @@
  * Tooling-side ArkRules wiring: invariant coverage I/O, fileHints loader,
  * rules-under-contract (doctor) with real test fixtures.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -315,6 +315,19 @@ describe('ArkRules tooling wiring', () => {
     expect(coverageOptionsFromConfig({ coverage: { testGlobs: [''], maxFiles: 0 } })).toEqual({});
   });
 
+  it('coverage.testGlobs reads a backslash as a separator, except before a brace', () => {
+    const options = coverageOptionsFromConfig({
+      coverage: { testGlobs: ['tests\\**\\*.test.ts', 'qa/\\{a\\}/**'] },
+    });
+    expect(options.testGlobs).toEqual(['tests/**/*.test.ts', 'qa/\\{a\\}/**']);
+
+    const root = makeRoot();
+    fs.mkdirSync(path.join(root, 'tests'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'tests', 'order.test.ts'), "it('INV-ORDER-001', () => {})\n");
+    const inputs = loadInvariantCoverageInputs(root, { files: [] }, options);
+    expect(inputs.testFiles).toEqual(['tests/order.test.ts']);
+  });
+
   it('coverageOptionsFromConfig reads coverage.coverageRoots (absence is silent)', () => {
     expect(
       coverageOptionsFromConfig({ coverage: { coverageRoots: ['tests', 'src'] } })
@@ -438,6 +451,58 @@ export async function save(order: Order) {
     );
     expect(hints?.['src/application/heavy.ts']?.orchestrationHeavy).toBe(true);
     expect(hints?.['src/adapters/thick.ts']?.adapterThick).toBe(true);
+  });
+
+  describe('ark-check over the last title of an enforced invariant', () => {
+    const check = (tests: Record<string, string>, coverage: Record<string, unknown> = {}) => {
+      const root = makeRoot();
+      const files: Record<string, string> = {
+        'package.json': '{"name":"fx"}',
+        'ark.config.json': JSON.stringify({
+          schemaVersion: '1.1',
+          include: ['src'],
+          layers: [{ name: 'DomainModel', patterns: ['src/domain/**'] }],
+          rules: [],
+          arkRules: { DomainModel: 'arkrules/DomainModel.json' },
+          coverage: { coverageRoots: ['tests'], ...coverage },
+        }),
+        'arkrules/DomainModel.json': JSON.stringify({
+          schemaVersion: '1.0',
+          layer: 'DomainModel',
+          invariants: [{ id: 'INV-A', description: 'a holds', coverage: { test: true }, mode: 'enforced' }],
+        }),
+        'src/domain/a.ts': 'export const a = 1;\n',
+        ...tests,
+      };
+      for (const [file, source] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), source);
+      }
+      const run = spawnSync(
+        process.execPath,
+        [path.resolve('bin/ark-check.mjs'), '--root', root, '--config', 'ark.config.json', '--strict-config', '--no-cache'],
+        { encoding: 'utf8' }
+      );
+      return { status: run.status, output: run.stdout + run.stderr };
+    };
+
+    it('passes with the title, also through a brace glob', () => {
+      const tests = { 'tests/a.spec.ts': "it('INV-A holds', () => {});\n" };
+      expect(check(tests).status).toBe(0);
+      expect(check(tests, { testGlobs: ['tests/**/*.{test,spec}.ts'] }).status).toBe(0);
+    });
+
+    it.each([
+      ['renamed', "it('holds', () => {});\n"],
+      ['moved to a comment', "// INV-A\nit('holds', () => {});\n"],
+      ['a longer id', "it('INV-A-CAP holds', () => {});\n"],
+      ['a disabled suite', "describe.skip('s', () => { it('INV-A holds', () => {}); });\n"],
+    ])('fails when the title is %s', (_name, source) => {
+      const { status, output } = check({ 'tests/a.test.ts': source });
+      expect(output).toContain('tests-disappeared');
+      expect(output).not.toContain('test globs missing');
+      expect(status).toBe(1);
+    });
   });
 
   it('loadInvariantCoverageInputs honors custom testGlobs', () => {

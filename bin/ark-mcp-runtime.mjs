@@ -4,36 +4,41 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildProcessPackageHonesty } from './lib/mcp-process-package.mjs';
 import {
   DEFAULT_INTENT_PREFIXES,
   DEFAULT_LAYER_DIRECTORIES,
   DEFAULT_RULES,
-  arkCommand,
   globToRegExp,
   layerForFile,
-  shouldShowNewHereNudge,
   detectWorkspaces,
   detectTsPackageRoots,
   resolveIncludeRoots,
-  isScanExcludedRelative,
 } from './ark-shared.mjs';
 import { analyzePolicyDelta, effectiveCapabilityDeny, stableSerialize } from './lib/analysis-engine.mjs';
-import { createImportTargetResolver } from './lib/import-resolve.mjs';
+import { createImportTargetResolver, tsconfigInputPaths } from './lib/import-resolve.mjs';
 import { validateWithAutoPatch, resolveImportFileAbs } from './lib/auto-patch.mjs';
 import { composePrepareWrite } from './lib/prepare-write.mjs';
 import { placementDescriptionFields } from './lib/layer-description.mjs';
 import { sliceRuleIdsForFile } from './ark-layer-match.mjs';
 import { loadArkConfigContract } from './lib/config-contract.mjs';
 import {
+  canonicalPathIncludingMissing,
+  effectiveLayerRules,
+  forbiddenGlobalsByLayer,
+  loadMcpContract,
+  manifestLayersOf,
+  pathIsWithin,
+} from './lib/mcp-contract.mjs';
+import {
+  declaresSliceRuleFiles,
   directoryArkRulesReader,
   loadEffectiveArkRules,
   loadEffectiveArkRulesFromDisk,
 } from './lib/effective-contract-load.mjs';
 import { loadArkRulesContract } from './lib/arkrules-contract.mjs';
-import { buildRulesInventoryPayload } from './lib/rules-under-contract.mjs';
 import { ARK_ANALYSIS_RESULT_SCHEMA, createAdapterResult } from './lib/adapter-contract.mjs';
 import {
   ARK_PROJECT_IDENTITY_SCHEMA,
@@ -42,8 +47,16 @@ import {
   createProjectId,
   createProjectIdentity,
 } from './lib/project-identity.mjs';
-import { buildProjectStatusManifest } from './lib/status-command.mjs';
 import { ARK_STATUS_MANIFEST_SCHEMA } from './lib/status-manifest.mjs';
+
+/** Reading `warnings` walks the governed tree; a tree that cannot be walked has no drift to list. */
+function driftPaths(snapshot) {
+  try {
+    return snapshot.warnings.map((warning) => warning.path);
+  } catch {
+    return [];
+  }
+}
 
 function arkRulesCatalogForManifest(snapshot) {
   if (snapshot?.errors?.length || !snapshot?.arkRules) return {};
@@ -64,7 +77,7 @@ function arkRulesCatalogForManifest(snapshot) {
     coverage: r.coverage,
   }));
   // ADR 0012 D2: an unreferenced arkrules/*.json is visible drift (advisory).
-  const unreferencedFiles = (snapshot.warnings ?? []).map((w) => w.path).filter(Boolean);
+  const unreferencedFiles = driftPaths(snapshot);
   if (structure.length === 0 && invariants.length === 0 && unreferencedFiles.length === 0) {
     return {};
   }
@@ -78,45 +91,41 @@ function arkRulesCatalogForManifest(snapshot) {
 }
 import { loadTypeScript } from './lib/typescript-host.mjs';
 import { validateSnippetAnalysis } from './lib/snippet-analysis.mjs';
+import { isExtraPlaneFinding } from './lib/extra-merge-teeth.mjs';
 import { loadGoldenPattern, attachGoldenToPlacement } from './lib/golden-pattern.mjs';
 import {
   isCandidateSourceInScope,
   prepareChangeFromRoot,
+  remainingGap,
 } from './lib/prepare-change.mjs';
-import { detectWritePathCapabilities } from './lib/write-path-detect.mjs';
-import { collectGovernedFiles, isGovernableSourceFile } from './lib/scan-files.mjs';
+import {
+  collectGovernedFiles,
+  governedTreeHasLinks,
+  isGovernableSourceFile,
+} from './lib/scan-files.mjs';
 import { classifyChangeSet, evaluateTeamGate } from './lib/team-parliament.mjs';
 import { contractSessionFrom } from './lib/team-parliament-io.mjs';
 import {
+  captureHookOutput,
   normalizeHookPayload,
-  codexPatchWrites,
+  hookPayloadCwd,
+  patchText,
   proposedSource,
   emitHostAllow,
   emitHostDeny,
   formatWriteGateDeny,
   unclassifiedIncludedWriteDeny,
   requiredOwnerWriteDeny,
-  relativeToHookRoot,
-  canonicalPathLoose,
 } from './lib/mcp-hook-payload.mjs';
+import { codexPatchWrites } from './lib/codex-patch.mjs';
+import { canonicalPathLoose, isOtherCheckout, relativeToHookRoot } from './lib/hook-paths.mjs';
 import {
   canonicalizeCandidateChanges,
   createResolverIngestCache,
   resolvedCompilerInputPaths,
   resolvedInputIdentities,
 } from './lib/resolved-candidate-facts.mjs';
-import {
-  createResidentInputLedger,
-  RESIDENT_HOOK_PROTOCOL_VERSION,
-  residentDoctorEnvironment,
-  residentEnvironmentIdentity,
-  residentHookEndpoint,
-  residentInvocationIdentity,
-  startResidentHookServer,
-} from './lib/resident-hook.mjs';
-import { resolveArchitectureSnapshot } from './lib/architecture-scan.mjs';
-import { projectImporterIndex } from './lib/import-graph-projection.mjs';
-import { runDoctor } from './lib/doctor-plan.mjs';
+import { createResidentInputLedger, residentEnvironmentIdentity } from './lib/resident-hook.mjs';
 import {
   evaluateWriteDesignDelta,
   formatDesignDeltaBlock,
@@ -148,149 +157,8 @@ function validityToolResult(result) {
   };
 }
 
-/**
- * W4 — opt-in hook repair payload.
- * True when CLI `--hook-repair` or env ARK_HOOK_REPAIR is 1/true/yes.
- * Default remains hard block with prose violations only (no machine-readable patch).
- */
-function envTruthy(name) {
-  const v = process.env[name];
-  if (v == null || v === '') return false;
-  return /^(1|true|yes|on)$/i.test(String(v).trim());
-}
-
-function parseArgs(argv) {
-  const args = {
-    root: process.cwd(),
-    config: 'ark.config.json',
-    configExplicit: false,
-    manifest: undefined,
-    hook: false,
-    /** When true with --hook: emit ARK_REPAIR_JSON / ARK_AUTOPATCH_JSON (never silent write). */
-    hookRepair: false,
-    failOnNewSmells: false,
-    sessionContext: false,
-    rootEnv: [],
-  };
-  for (let i = 2; i < argv.length; i += 1) {
-    const a = argv[i];
-    if (a === '--hook') args.hook = true;
-    else if (a === '--hook-repair') {
-      args.hook = true;
-      args.hookRepair = true;
-    } else if (a === '--session-context') args.sessionContext = true;
-    else if (a === '--fail-on-new-smells') args.failOnNewSmells = true;
-    else if (a === '--root') args.root = path.resolve(argv[++i]);
-    else if (a === '--root-env') {
-      const names = String(argv[++i] ?? '')
-        .split(',')
-        .map((name) => name.trim())
-        .filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
-      args.rootEnv.push(...names);
-    } else if (a === '--config') {
-      args.config = argv[++i];
-      args.configExplicit = true;
-    } else if (a === '--manifest') args.manifest = argv[++i];
-    else if (a === '--tsconfig') args.tsconfig = argv[++i];
-    else if (a === '--policy-ack') args.policyAck = argv[++i];
-  }
-  // Env can enable repair without rewriting host templates (ARK_HOOK_REPAIR=1).
-  if (envTruthy('ARK_HOOK_REPAIR')) {
-    args.hookRepair = true;
-  }
-  if (envTruthy('ARK_FAIL_ON_NEW_SMELLS')) args.failOnNewSmells = true;
-  for (const name of args.rootEnv) {
-    const value = process.env[name];
-    if (typeof value === 'string' && value.trim() !== '') {
-      args.root = path.resolve(value.trim());
-      break;
-    }
-  }
-  return args;
-}
-
-/**
- * Read a JSON file. Missing files return undefined unless `required` (so the caller can
- * fall back), but malformed JSON always throws — silently swallowing a syntax error would
- * turn the layer gate into a no-op that reports every write as valid.
- */
-function readJson(file, { required } = {}) {
-  if (!fs.existsSync(file)) {
-    if (required) throw new Error(`File not found: ${file}`);
-    return undefined;
-  }
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (err) {
-    throw new Error(`Failed to parse ${file}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-function readArkConfig(file, { required } = {}) {
-  const raw = readJson(file, { required });
-  return raw === undefined ? undefined : loadArkConfigContract(raw, file).config;
-}
-
 function sha256Hex(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
-function normalizeWindowsDriveLetter(candidate) {
-  if (process.platform !== 'win32' || !/^[A-Za-z]:[\\/]/.test(candidate)) {
-    return candidate;
-  }
-  return `${candidate[0].toUpperCase()}${candidate.slice(1)}`;
-}
-
-function canonicalPathIncludingMissing(candidate) {
-  const absolute = normalizeWindowsDriveLetter(path.resolve(candidate));
-  let existing = absolute;
-  const missing = [];
-  while (!fs.existsSync(existing)) {
-    try {
-      if (fs.lstatSync(existing).isSymbolicLink()) {
-        const error = new Error(
-          `PROJECT_ROOT_MISMATCH: cannot canonicalize dangling symlink ${existing}.`
-        );
-        error.code = 'PROJECT_ROOT_MISMATCH';
-        throw error;
-      }
-    } catch (error) {
-      if (error?.code === 'PROJECT_ROOT_MISMATCH') throw error;
-    }
-    const parent = path.dirname(existing);
-    if (parent === existing) return absolute;
-    missing.unshift(path.basename(existing));
-    existing = parent;
-  }
-  return normalizeWindowsDriveLetter(path.join(fs.realpathSync(existing), ...missing));
-}
-
-function pathIsWithin(root, candidate) {
-  const relative = path.relative(root, candidate);
-  return (
-    relative === '' ||
-    (relative !== '..' &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative))
-  );
-}
-
-function resolveContainedProjectPath(root, maybePath, label) {
-  if (!maybePath) return undefined;
-  const requested = path.isAbsolute(maybePath)
-    ? maybePath
-    : path.resolve(root, maybePath);
-  const canonical = canonicalPathIncludingMissing(requested);
-  if (!pathIsWithin(root, canonical)) {
-    const error = new Error(
-      `PROJECT_ROOT_MISMATCH: ${label} resolves outside the configured ArkGate root ` +
-        `(${canonical} is not inside ${root}).`
-    );
-    error.code = 'PROJECT_ROOT_MISMATCH';
-    throw error;
-  }
-  return canonical;
 }
 
 function inferLayer(filePath, config, root) {
@@ -305,9 +173,48 @@ function layerPatternClaimsFile(filePath, config, root) {
   return Boolean(layerForFile(root, filePath, layers));
 }
 
+/**
+ * A link does not move code to another layer: like ark-check, prefer the governed real path. A
+ * file that only a link brings into scope has the name that the link gives it.
+ */
+function governedSpelling(root, config, relative) {
+  const inScope = (file) => isCandidateSourceInScope(config, file.split(path.sep).join('/'));
+  const canonicalRoot = canonicalPathLoose(root);
+  const real = relativeToHookRoot(canonicalRoot, canonicalPathLoose(path.join(root, relative)));
+  if (real !== null && inScope(real)) return real;
+  if (real === null || inScope(relative) || !isGovernableSourceFile(path.basename(real))) {
+    return relative;
+  }
+  if (real.split(path.sep).includes('node_modules')) return relative;
+  try {
+    if (!governedTreeHasLinks(root, config)) return relative;
+    const change = { path: real.split(path.sep).join('/'), content: '' };
+    const [linked] = canonicalizeCandidateChanges({ root, config, changes: [change] });
+    return inScope(linked.path) ? linked.path.split('/').join(path.sep) : relative;
+  } catch {
+    // ark-check stops on the same tree; it says nothing about this file.
+    return relative;
+  }
+}
+
+/** The project file that a tool argument names, under the name that the hook and ark-check use. */
+function governedArgument(root, config, filePath) {
+  if (typeof filePath !== 'string' || !filePath.trim()) return filePath;
+  const relative = relativeToHookRoot(root, filePath);
+  if (relative === null) return filePath;
+  return governedSpelling(root, config, relative).split(path.sep).join('/');
+}
+
+const distEntry = new URL('../dist/index.js', import.meta.url);
+
+/** Changes when another build of this package takes the place of the running one. */
+function packageBuildIdentity() {
+  const stat = fs.statSync(distEntry, { throwIfNoEntry: false });
+  return stat && `${stat.size}:${stat.mtimeMs}`;
+}
+
 async function loadArk() {
-  const url = new URL('../dist/index.js', import.meta.url);
-  if (!fs.existsSync(url)) {
+  if (!fs.existsSync(distEntry)) {
     throw new Error(
       'ark-mcp requires the built library at dist/index.js, and this install does not have it. ' +
         'The npm tarball ships dist/; a git install (git+https://…/arkgate) ships only the ' +
@@ -333,14 +240,14 @@ async function loadArk() {
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 
 /** Inputs whose candidate contents are not modeled by the source-only virtual overlay. */
-function isResolvedAnalysisInput(relativePath, args, compilerInputs = new Set()) {
+function isResolvedAnalysisInput(relativePath, args, config, compilerInputs) {
   const relative = String(relativePath).replace(/\\/g, '/');
   try {
     const candidate = resolvedInputIdentities(args.root, [relative]);
     // Referenced ArkRules files are contract inputs too: a patch that edits one cannot
     // be preflighted against the catalog loaded from disk.
     const known = resolvedInputIdentities(args.root, [
-      args.config, args.manifest, args.tsconfig, ...compilerInputs, ...(args.arkRulesInputs ?? []),
+      args.config, args.manifest, args.tsconfig, ...compilerInputs, ...arkRulesInputPaths(args.root, config),
     ]);
     if ([...candidate].some((identity) => known.has(identity))) return true;
   } catch {
@@ -358,7 +265,8 @@ function isResolvedAnalysisInput(relativePath, args, compilerInputs = new Set())
   return /(?:^|\/)configs?\/[^/]+\.jsonc?$/i.test(relative);
 }
 
-function hookEnforcement(root, host, operation, completePatch = false) {
+async function hookEnforcement(root, host, operation, completePatch = false) {
+  const { detectWritePathCapabilities } = await import('./lib/write-path-detect.mjs');
   return detectWritePathCapabilities(root, host, {
     boundary: 'pre-tool',
     operation,
@@ -366,8 +274,20 @@ function hookEnforcement(root, host, operation, completePatch = false) {
   }).enforcementLadder;
 }
 
-function extraMergeTeethClassification(root, config) {
-  const files = collectGovernedFiles(root, config);
+/** Memoized zero-argument loader. */
+function once(load) {
+  let value;
+  let loaded = false;
+  return () => {
+    if (!loaded) {
+      value = load();
+      loaded = true;
+    }
+    return value;
+  };
+}
+
+function extraMergeTeethClassification(root, config, files) {
   const layers = config.layers ?? [];
   let classified = 0;
   const populated = new Set();
@@ -387,53 +307,62 @@ function extraMergeTeethClassification(root, config) {
 /**
  * Load the Effective ArkRules the same way ark-check does. Errors are kept (never
  * thrown) so each surface decides: write paths fail closed, manifest/inventory degrade.
+ * Only child-slice rule files need the governed tree; `warnings` walks it when read.
  */
-function loadArkRulesSnapshot(root, config) {
+function loadArkRulesSnapshot(root, config, governedFiles) {
   try {
-    const loaded = loadEffectiveArkRulesFromDisk(root, config);
-    return {
-      arkRules: loaded.arkRules ?? null,
-      warnings: loaded.warnings ?? [],
-      errors: loaded.errors ?? [],
-    };
+    return loadEffectiveArkRulesFromDisk(
+      root,
+      config,
+      declaresSliceRuleFiles(config)
+        ? { files: governedFiles().map((file) => path.relative(root, file).split(path.sep).join('/')) }
+        : {}
+    );
   } catch (error) {
     return {
       arkRules: null,
       warnings: [],
       errors: [error instanceof Error ? error.message : String(error)],
+      referenced: new Set(),
     };
   }
 }
 
+/** A file the scan skips has no findings, and it is not proven clean either. */
+function outOfScopeAnalysis(file) {
+  return {
+    mode: 'lexical-compatibility',
+    valid: false,
+    lexicalValid: true,
+    completeness: 'partial',
+    completenessReasons: [
+      {
+        code: 'FILE_OUT_OF_SCOPE',
+        message: `ark-check does not scan ${file} (include, exclude, or a skipped file name or folder), so no contract rule applies to it.`,
+        file,
+      },
+    ],
+    violations: [],
+  };
+}
+
 /**
- * Single-file context for validateSnippetAnalysis: layer plane plus every extra plane
- * CI enforces on the same file (ArkRun, ArkRules structure, ArkOrder), with the same
- * classification floor. `surface` only tunes guidance text (hook vs MCP).
+ * Single-file validator: layer plane plus every extra plane CI enforces on the same file
+ * (ArkRun, ArkRules structure, ArkOrder), with the same classification floor. `surface`
+ * only tunes guidance text (hook vs MCP).
  */
-function snippetContext({
+function snippetValidator({
+  engine: { gate, ts, resolveImportTarget },
   root,
   config,
   filePath,
   layer,
   relFile,
-  classification,
+  governedFiles,
   arkRulesSnapshot,
   surface,
-  resolveImportTarget,
+  explicitLayer = false,
 }) {
-  const base = {
-    root,
-    layer,
-    filePath,
-    cyclePolicy: config?.cyclePolicy ?? 'strict',
-    ...(typeof resolveImportTarget === 'function' ? { resolveImportTarget } : {}),
-    ...(surface ? { surface } : {}),
-  };
-  const arkRulesOn = (arkRulesSnapshot?.arkRules?.structure?.length ?? 0) > 0;
-  const contractErrors = arkRulesSnapshot?.errors ?? [];
-  if (!config?.arkRun && !config?.arkOrder && !arkRulesOn && contractErrors.length === 0) {
-    return base;
-  }
   const relative =
     relFile ||
     (typeof filePath === 'string'
@@ -445,16 +374,51 @@ function snippetContext({
     relative !== '..' &&
     !relative.startsWith('../') &&
     !path.isAbsolute(relative);
-  return {
-    ...base,
+  const inScope = inRoot ? isCandidateSourceInScope(config, relative) : false;
+  if (inRoot && !inScope && !explicitLayer) return () => outOfScopeAnalysis(relative);
+  // An engine outlives one request; files and tsconfigs can change between two.
+  resolveImportTarget?.refresh?.();
+  const base = {
+    root,
+    layer,
+    filePath,
     relFile: relative,
-    inScope: inRoot ? isCandidateSourceInScope(config, relative) : false,
+    inScope,
+    isScanned: (file) => isCandidateSourceInScope(config, file),
+    cyclePolicy: config?.cyclePolicy ?? 'strict',
+    ...(typeof resolveImportTarget === 'function' ? { resolveImportTarget } : {}),
+    ...(surface ? { surface } : {}),
+  };
+  const arkRulesOn = (arkRulesSnapshot?.arkRules?.structure?.length ?? 0) > 0;
+  const contractErrors = arkRulesSnapshot?.errors ?? [];
+  if (!config?.arkRun && !config?.arkOrder && !arkRulesOn && contractErrors.length === 0) {
+    return (source) => validateSnippetAnalysis({ gate, ts, source, context: base });
+  }
+  const context = {
+    ...base,
     ...(config.arkRun ? { arkRun: config.arkRun } : {}),
     ...(config.arkOrder ? { arkOrder: config.arkOrder } : {}),
     ...(arkRulesOn ? { arkRules: arkRulesSnapshot.arkRules } : {}),
     ...(contractErrors.length > 0 ? { contractErrors } : {}),
     layers: config.layers ?? [],
-    classification: classification ?? extraMergeTeethClassification(root, config),
+  };
+  // The floor only ever demotes extra-plane findings, and measuring it walks the governed
+  // tree: judge without it first, then again with it when there is something to demote.
+  // The candidate counts too: ark-check measures the tree that this write gives.
+  const classification = once(() =>
+    extraMergeTeethClassification(root, config, [
+      ...new Set([...governedFiles(), ...(inScope ? [path.resolve(root, relative)] : [])]),
+    ])
+  );
+  return (source) => {
+    const strictest = validateSnippetAnalysis({ gate, ts, source, context });
+    if (!strictest.violations.some(isExtraPlaneFinding)) return strictest;
+    return validateSnippetAnalysis({
+      gate,
+      ts,
+      source,
+      context: { ...context, classification: classification() },
+    });
   };
 }
 
@@ -486,6 +450,43 @@ function lawFileLabel(args, absolute) {
     .join('/');
 }
 
+/** A new contract below this one, inside its scope: two contracts would claim the same files. */
+function createsNestedContract(args, config, { filePath, content }) {
+  if (path.isAbsolute(args.config) || typeof content !== 'string') return false;
+  const target = canonicalPathLoose(path.resolve(args.root, filePath));
+  const relative = relativeToHookRoot(canonicalPathLoose(args.root), target)?.split(path.sep).join('/');
+  const name = path.posix.normalize(args.config.replace(/\\/g, '/'));
+  return (
+    // A case-insensitive disk finds the contract under any letter case.
+    relative?.toLowerCase().endsWith(`/${name.toLowerCase()}`) === true &&
+    !fs.existsSync(target) &&
+    isCandidateSourceInScope(config, `${relative.slice(0, -name.length)}source.ts`) &&
+    !isOtherCheckout(args.root, target)
+  );
+}
+
+/** Law changes that no comparison of two contracts can decide. */
+function undecidedLawDeny(args, config, writes, { configPath, arkRulesFiles, unread }) {
+  const unreadLaw = unread.map(canonicalPathLoose).find((file) => file === configPath || arkRulesFiles.has(file));
+  const nested = writes.find((write) => createsNestedContract(args, config, write));
+  if (!unreadLaw && !nested) return null;
+  const file = lawFileLabel(args, unreadLaw ?? path.resolve(args.root, nested.filePath));
+  const reason = unreadLaw
+    ? `Ark cannot read the patch section for ${file}, so it cannot compare the new contract with the current one`
+    : `a second contract at ${file} would claim files that ${args.config} governs`;
+  return {
+    file,
+    message: formatWriteGateDeny({
+      file,
+      reason,
+      ruleId: 'POLICY_WEAKENING_BLOCKED',
+      nextAction: unreadLaw
+        ? 'Send a patch whose hunks match the current file, or re-run with ARK_CONTRACT_SESSION=1.'
+        : `Change ${args.config} in place, or re-run with ARK_CONTRACT_SESSION=1.`,
+    }),
+  };
+}
+
 /**
  * Law-file guard: a write that replaces the configured ark.config.json, or an ArkRules
  * file it references, with content the contract loader rejects (or deletes it) would
@@ -494,10 +495,16 @@ function lawFileLabel(args, absolute) {
  *
  * Valid replacements are also classified by policy delta: weakening edits require an
  * explicit contract session (`ARK_CONTRACT_SESSION=1`) or a matching `--policy-ack`.
+ * `unread` lists law-file candidates of patch sections that Ark could not read: a change that
+ * cannot be judged also needs the session.
  */
-function lawFileWriteDeny(args, config, writes, { contractSession = false } = {}) {
+function lawFileWriteDeny(args, config, writes, { contractSession = false, unread = [] } = {}) {
   const configPath = canonicalPathLoose(configuredConfigPath(args));
   const arkRulesFiles = referencedArkRulesFiles(args, config);
+  if (!contractSession) {
+    const outside = undecidedLawDeny(args, config, writes, { configPath, arkRulesFiles, unread });
+    if (outside) return outside;
+  }
   let candidateConfig;
   let lawTargetLabel = null;
   const writeOverlay = new Map();
@@ -573,11 +580,10 @@ function lawFileWriteDeny(args, config, writes, { contractSession = false } = {}
     };
   }
 
-  const ackPath = args.policyAck || process.env.ARK_POLICY_ACK || undefined;
   let acknowledgement;
-  if (ackPath) {
+  if (args.policyAck) {
     try {
-      acknowledgement = readPolicyAcknowledgement(args.root, ackPath);
+      acknowledgement = readPolicyAcknowledgement(args.root, args.policyAck);
     } catch {
       acknowledgement = undefined;
     }
@@ -632,7 +638,7 @@ function designDeltaViolations(delta) {
  * decision JSON on stdout. Gate plumbing problems (no stdin, malformed JSON, non-file
  * tools, non-source files) never block the agent.
  */
-function runHook(gate, config, args, ts, hookInput) {
+async function runHook(session, args, hookInput, output) {
   let payload;
   try {
     payload = JSON.parse(hookInput ?? fs.readFileSync(0, 'utf8'));
@@ -640,29 +646,28 @@ function runHook(gate, config, args, ts, hookInput) {
     return;
   }
 
-  runHookPayload(payload, gate, config, args, ts);
+  await runHookPayload(payload, session, args, undefined, output);
 }
 
-function processHookOutput() {
-  return {
-    stdout: (value) => process.stdout.write(value),
-    stderr: (value) => process.stderr.write(value),
-    status: (value) => {
-      process.exitCode = value;
-    },
-  };
-}
-
-function runHookPayload(payload, gate, config, args, ts, attemptContext, output = processHookOutput()) {
+/** `session` is `{ config, loadEngine }`: only a payload that needs a parse loads the engine. */
+async function runHookPayload(
+  payload,
+  { config, loadEngine },
+  args,
+  attemptContext,
+  output
+) {
   const { toolName, toolInput, grokStyle, antigravityStyle, cursorStyle, operation } =
     normalizeHookPayload(
       payload,
-      attemptContext?.grokHookEvent ?? Boolean(process.env.GROK_HOOK_EVENT)
+      attemptContext?.grokHookEvent ?? Boolean(process.env.GROK_HOOK_EVENT),
+      attemptContext?.cursorHost
     );
   const effectiveContractSession =
     typeof attemptContext?.contractSession === 'boolean'
       ? attemptContext.contractSession
       : contractSessionFrom({});
+  const payloadCwd = hookPayloadCwd(payload);
   // #396: a host-truncated tool_input is a FRAGMENT, not the write. Validating it as if
   // complete can hide the denied edge inside the missing tail. The only honest verdict
   // for a fragment is fail-closed deny; the agent re-sends the full write.
@@ -684,25 +689,22 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     output.status(2);
     return;
   }
+  const judgeFile = (tool, input, sink, attempt = attemptContext) =>
+    judgeFileWrite(
+      { toolName: tool, toolInput: input, grokStyle, antigravityStyle, cursorStyle, operation, payloadCwd },
+      { config, loadEngine },
+      args,
+      attempt,
+      effectiveContractSession,
+      sink
+    );
   if (toolName === 'ApplyPatch') {
-    // Current Codex CLI/Desktop hook schema uses tool_input.command. Keep the
-    // historical fields for older clients and existing integration fixtures.
-    const patch =
-      toolInput.command ?? toolInput.patch ?? toolInput.input ?? toolInput.content;
-    const parsedPatch = codexPatchWrites(patch, args.root);
-    // Codex ApplyPatch is only preflighted when Ark can reconstruct every file operation.
-    // An incomplete reconstruction must not be mislabeled as atomic or hard enforcement.
-    if (!parsedPatch.complete) {
-      // Documented residual: a patch Ark cannot reconstruct stays CI-backed. Say so
-      // instead of allowing silently.
-      output.stderr(
-        'Ark architecture gate: this apply_patch could not be fully reconstructed, so it was ' +
-          'not preflighted here; CI (--strict-merge) still checks it.\n'
-      );
-      emitHostAllow(output, { antigravityStyle, cursorStyle });
-      return;
-    }
-    const patchWrites = parsedPatch.writes;
+    const { writes: patchWrites, unread, complete } = codexPatchWrites(
+      patchText(toolInput),
+      args.root,
+      payloadCwd ?? args.root,
+      args.config
+    );
     const lawDeny = lawFileWriteDeny(
       args,
       config,
@@ -711,7 +713,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
         content: change.delete === true ? null : change.content,
         delete: change.delete === true,
       })),
-      { contractSession: effectiveContractSession }
+      { contractSession: effectiveContractSession, unread }
     );
     if (lawDeny) {
       emitHostDeny(output, { antigravityStyle, cursorStyle, grokStyle, ...lawDeny });
@@ -735,11 +737,36 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     const sourceWrites = patchWrites.filter((change) =>
       isGovernableSourceFile(path.basename(String(change.path)))
     );
+    if (!complete) {
+      // The atomic preflight needs the whole patch. Each file that Ark did read gets the
+      // single-file check; only the rest stays CI-backed, and the notice names it.
+      const partOfPatch = { host: 'codex', operation: 'apply_patch', completePatch: false };
+      for (const change of sourceWrites) {
+        if (change.delete === true) continue;
+        const { answer, output: sink } = captureHookOutput();
+        const file = { file_path: change.filePath, content: change.content };
+        await judgeFile('Write', file, sink, { ...attemptContext, ...partOfPatch });
+        if (answer.status === 0) continue;
+        output.stdout(answer.stdout);
+        output.stderr(answer.stderr);
+        output.status(answer.status);
+        return;
+      }
+      const names = unread.map((file) => lawFileLabel(args, file)).join(', ') || 'a part of it';
+      output.stderr(
+        `Ark architecture gate: this apply_patch could not be fully reconstructed, so ${names} was ` +
+          'not judged here and the other files got only the single-file check; CI (--strict-merge) ' +
+          'still checks the result.\n'
+      );
+      emitHostAllow(output, { antigravityStyle, cursorStyle });
+      return;
+    }
     let compilerInputs = new Set();
     const nonSourceWrites = patchWrites.filter(
       (change) => !isGovernableSourceFile(path.basename(String(change.path)))
     );
     if (sourceWrites.length > 0 && nonSourceWrites.length > 0) {
+      const { ts } = await loadEngine();
       try {
         compilerInputs = new Set(
           resolvedCompilerInputPaths({
@@ -763,7 +790,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
       }
     }
     const analysisInputWrites = patchWrites.filter((change) =>
-      isResolvedAnalysisInput(change.path, args, compilerInputs)
+      isResolvedAnalysisInput(change.path, args, config, compilerInputs)
     );
     let canonicalizationError;
     let canonicalSourceWrites = [];
@@ -846,6 +873,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
         emitHostAllow(output, { antigravityStyle, cursorStyle });
         return;
       }
+      const { ts, ingestCache } = await loadEngine();
       result = prepareChangeFromRoot({
         root: args.root,
         config,
@@ -859,7 +887,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
         ts,
         tsconfig: args.tsconfig,
         manifest: args.projectManifest,
-        ingestCache: args.residentIngestCache,
+        ingestCache,
         contractSession: effectiveContractSession,
       });
     } catch (error) {
@@ -886,7 +914,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
             ...adapterResult,
             repair: true,
             decision: 'deny',
-            enforcement: hookEnforcement(args.root, 'codex', 'apply_patch', true),
+            enforcement: await hookEnforcement(args.root, 'codex', 'apply_patch', true),
             autoPatch: null,
           })}\n`
         );
@@ -900,9 +928,12 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
       return;
     }
     const designDelta = args.failOnNewSmells
-      ? evaluateWriteDesignDelta({ root: args.root, config, changes, ts })
+      ? evaluateWriteDesignDelta({ root: args.root, config, changes, ts: (await loadEngine()).ts })
       : null;
     if (result.valid && (designDelta?.valid ?? true)) {
+      // An allow must not hide that a part of the tree was not judged.
+      const gap = remainingGap(result);
+      if (gap) output.stderr(`ArkGate: ${gap}\n`);
       emitHostAllow(output, { antigravityStyle, cursorStyle });
       return;
     }
@@ -910,13 +941,16 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     const blocking = result.diagnostics.filter((d) => d.severity === 'error');
     const shown = blocking.length > 0 ? blocking : result.diagnostics;
     const first = shown[0];
+    // The finding can be in a file that the patch does not name.
+    const located = ({ location, message: text }) =>
+      location?.file?.startsWith('<') === false ? `${location.file}${location.line ? `:${location.line}` : ''}: ${text}` : text;
     const message = formatWriteGateDeny({
       file: `${changes.length} file(s)`,
-      reason: first?.message || `this ${toolName} breaks the architecture layers`,
+      reason: first?.message ? located(first) : `this ${toolName} breaks the architecture layers`,
       ruleId: first?.ruleId,
       nextAction: first?.nextAction,
       extraLines: [
-        ...shown.slice(1).map((d) => `[${d.ruleId}] ${d.message}`),
+        ...shown.slice(1).map((d) => `[${d.ruleId}] ${located(d)}`),
         ...(designDelta && !designDelta.valid
           ? formatDesignDeltaBlock(designDelta).split('\n').slice(1)
           : []),
@@ -927,12 +961,12 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     if (args.hookRepair) {
       output.stderr(
           `ARK_REPAIR_JSON:${JSON.stringify({
-            ...result,
+            ...aboutChanges(result, changes),
             valid: false,
             ...(designDelta ? { designDelta } : {}),
             repair: true,
             decision: 'deny',
-          enforcement: hookEnforcement(args.root, 'codex', 'apply_patch', true),
+          enforcement: await hookEnforcement(args.root, 'codex', 'apply_patch', true),
           autoPatch: null,
         })}\n`
       );
@@ -940,18 +974,43 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     output.status(2);
     return;
   }
-  const rawFilePath = toolInput.file_path;
   if (!['Write', 'Edit', 'MultiEdit'].includes(toolName)) {
     // Non-file tools: fail-open. Antigravity still needs an explicit allow decision.
     emitHostAllow(output, { antigravityStyle, cursorStyle });
     return;
   }
+  await judgeFile(toolName, toolInput, output);
+}
+
+/** The result with all that blocks, and only the other warnings of the changed files: a host reads all of it. */
+function aboutChanges(result, changes) {
+  const changed = new Set(changes.map((change) => change.path));
+  const warnings = result.warnings?.filter(({ failsStrict, file }) => failsStrict !== false || changed.has(file));
+  const blocks = ({ ruleId, location }) =>
+    warnings?.some((warning) => warning.ruleId === ruleId && (warning.file ?? location?.file) === location?.file);
+  return {
+    ...result,
+    ...(warnings ? { warnings } : {}),
+    diagnostics: result.diagnostics.filter(
+      (one) => one.severity === 'error' || changed.has(one.location?.file) || blocks(one)
+    ),
+  };
+}
+
+/** The single-file check of a Write / Edit / MultiEdit, or of one file of a patch. */
+async function judgeFileWrite(
+  { toolName, toolInput, grokStyle, antigravityStyle, cursorStyle, operation, payloadCwd },
+  { config, loadEngine },
+  args,
+  attemptContext,
+  contractSession,
+  output
+) {
+  const rawFilePath = toolInput.file_path;
   if (typeof rawFilePath === 'string' && !SOURCE_FILE.test(rawFilePath)) {
     // Law files are not source, but a write that leaves ark.config.json or a referenced
     // ArkRules file unloadable (or weakens the contract without session/ack) must be denied.
-    const resolvedLawPath = path.isAbsolute(rawFilePath)
-      ? rawFilePath
-      : path.resolve(args.root, rawFilePath);
+    const resolvedLawPath = path.resolve(payloadCwd ?? args.root, rawFilePath);
     const source = proposedSource(toolName, { ...toolInput, file_path: resolvedLawPath });
     const lawDeny =
       typeof source === 'string'
@@ -959,7 +1018,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
             args,
             config,
             [{ filePath: resolvedLawPath, content: source }],
-            { contractSession: effectiveContractSession }
+            { contractSession }
           )
         : null;
     if (lawDeny) {
@@ -979,12 +1038,15 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
   // Containment compares the caller's spelling first, then the canonical (realpath)
   // spelling: /tmp vs /private/tmp or a symlinked checkout is the same workspace.
   // Every downstream consumer then sees the path re-spelled under args.root.
-  const rootRelative = relativeToHookRoot(args.root, path.resolve(rawFilePath));
+  const rootRelative = relativeToHookRoot(
+    args.root,
+    path.resolve(payloadCwd ?? attemptContext?.cwd ?? process.cwd(), rawFilePath)
+  );
   if (rootRelative === null) {
     emitHostAllow(output, { antigravityStyle, cursorStyle });
     return;
   }
-  const rel = rootRelative;
+  const rel = governedSpelling(args.root, config, rootRelative);
   const filePath = path.join(args.root, rel);
   const segments = rel.split(path.sep);
   if (segments.includes('node_modules')) {
@@ -992,23 +1054,26 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     return;
   }
   const normalizedRel = rel.split(path.sep).join('/');
-  if (isScanExcludedRelative(normalizedRel, config)) {
+  // Files that the ark-check walk does not read (tests, fixtures, dist, outside `include`) get no
+  // verdict from a contract rule.
+  if (!isCandidateSourceInScope(config, normalizedRel)) {
     emitHostAllow(output, { antigravityStyle, cursorStyle });
     return;
   }
 
-  const source = proposedSource(toolName, toolInput);
+  const source = proposedSource(toolName, { ...toolInput, file_path: filePath }, () =>
+    output.stderr(
+      'Ark architecture gate: old_string is not in the current file, so this edit could not be ' +
+        'applied and was not judged here; CI (--strict-merge) still checks the result.\n'
+    )
+  );
   if (typeof source !== 'string') {
     emitHostAllow(output, { antigravityStyle, cursorStyle });
     return;
   }
 
   const layer = inferLayer(filePath, config, args.root);
-  if (
-    !layer &&
-    !layerPatternClaimsFile(filePath, config, args.root) &&
-    isCandidateSourceInScope(config, normalizedRel)
-  ) {
+  if (!layer && !layerPatternClaimsFile(filePath, config, args.root)) {
     const deny = unclassifiedIncludedWriteDeny(normalizedRel);
     const message = formatWriteGateDeny({
       file: normalizedRel,
@@ -1044,18 +1109,23 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     output.status(2);
     return;
   }
-  const context = snippetContext({
+  if (relativeToHookRoot(canonicalPathLoose(args.root), canonicalPathLoose(filePath)) === null) {
+    throw new Error(`Refusing to write through a symlink outside project root: ${normalizedRel}`);
+  }
+  const engine = await loadEngine();
+  const { ts } = engine;
+  const governedFiles = once(() => collectGovernedFiles(args.root, config));
+  const validateOnce = snippetValidator({
+    engine,
     root: args.root,
     config,
     filePath,
     layer,
     relFile: normalizedRel,
-    arkRulesSnapshot: args.arkRulesSnapshot,
+    governedFiles,
+    arkRulesSnapshot: loadArkRulesSnapshot(args.root, config, governedFiles),
     surface: 'hook',
-    resolveImportTarget: args.resolveImportTarget,
   });
-  const validateOnce = (src) =>
-    validateSnippetAnalysis({ gate, ts, source: src, context });
   // W1: one validation pass (+ optional autoPatch). Original write still blocked when
   // invalid; hosts must apply autoPatch explicitly (never silent write).
   const result = ts
@@ -1085,8 +1155,15 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
         ts,
       })
     : null;
-  if (result.valid && (designDelta?.valid ?? true)) {
+  // An allow must not hide an import that the project's own setup keeps from being judged.
+  const allow = () => {
+    for (const { code, message } of result.completenessReasons ?? []) {
+      if (code !== 'LEXICAL_EVIDENCE_INCOMPLETE') output.stderr(`ArkGate: ${normalizedRel}: ${message}\n`);
+    }
     emitHostAllow(output, { antigravityStyle, cursorStyle });
+  };
+  if (result.valid && (designDelta?.valid ?? true)) {
+    allow();
     return;
   }
 
@@ -1102,7 +1179,15 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
   // skip the sensors that could not load. They are never pre-existing: always deny.
   const ratchetExempt = (rule) =>
     rule.startsWith('ANALYSIS_') || rule === 'WRITE_GATE_UNAVAILABLE';
-  const violationKey = (violation) => `${violation.ruleId}|${violation.target ?? violation.message}`;
+  // The target is the one ark-check freezes: the resolved file for an import, the access
+  // path for a global.
+  const violationKey = ({ ruleId, target, message, details }) => {
+    const frozen =
+      ruleId === 'LAYER_IMPORT_VIOLATION' && target
+        ? engine.resolveImportTarget?.(target, filePath)?.relPath
+        : details?.accessPath;
+    return `${ruleId}|${frozen ?? target ?? message}`;
+  };
   let existingCounts = new Map();
   try {
     const current = fs.readFileSync(filePath, 'utf8');
@@ -1126,7 +1211,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
     return false;
   });
   if (newViolations.length === 0 && (designDelta?.valid ?? true)) {
-    emitHostAllow(output, { antigravityStyle, cursorStyle });
+    allow();
     return;
   }
   const combinedViolations = [...newViolations, ...designDeltaViolations(designDelta)];
@@ -1166,8 +1251,10 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
       ...(autoPatch && repair
         ? [
             `autoPatch available (${autoPatch.remediationKind}, confidence ${autoPatch.confidence}): ` +
-              'apply the patched source from ARK_AUTOPATCH_JSON / ARK_REPAIR_JSON on stderr' +
-              (grokStyle ? ' (or autoPatch in the deny JSON on stdout)' : '') +
+              (antigravityStyle
+                ? 'apply the patched source from ARK_AUTOPATCH_JSON in this message'
+                : 'apply the patched source from ARK_AUTOPATCH_JSON / ARK_REPAIR_JSON on stderr' +
+                  (grokStyle ? ' (or autoPatch in the deny JSON on stdout)' : '')) +
               ' instead of re-drafting. Gate still denies this write (never silent apply).',
           ]
         : []),
@@ -1190,7 +1277,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
       repair: true,
       decision: 'deny',
       filePath: normalizedRel,
-      enforcement: hookEnforcement(
+      enforcement: await hookEnforcement(
         args.root,
         attemptContext?.host ??
           (antigravityStyle
@@ -1217,7 +1304,7 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
                   ? 'search_replace'
                   : 'write'
                 : toolName),
-        toolName === 'Write' || Boolean(attemptContext?.completePatch)
+        attemptContext?.completePatch ?? toolName === 'Write'
       ),
       ...(layer ? { layer } : {}),
       ...(autoPatch
@@ -1261,528 +1348,139 @@ function runHookPayload(payload, gate, config, args, ts, attemptContext, output 
   output.status(2);
 }
 
-function residentCompilerInputs(ts, args) {
-  if (!ts?.readConfigFile || !ts?.parseJsonConfigFileContent) return [];
-  const explicit = args.tsconfig
-    ? path.isAbsolute(args.tsconfig)
-      ? path.resolve(args.tsconfig)
-      : path.resolve(args.root, args.tsconfig)
-    : undefined;
-  const top = explicit ?? ts.findConfigFile?.(args.root, ts.sys?.fileExists, 'tsconfig.json');
-  if (!top) return [];
-  const inputs = new Set();
-  const readFile = (fileName) => {
-    const absolute = path.resolve(fileName);
-    inputs.add(absolute);
-    try {
-      return fs.readFileSync(absolute, 'utf8');
-    } catch {
-      return undefined;
-    }
-  };
-  try {
-    const read = ts.readConfigFile(top, readFile);
-    if (!read.error) {
-      ts.parseJsonConfigFileContent(
-        read.config,
-        {
-          useCaseSensitiveFileNames: ts.sys?.useCaseSensitiveFileNames ?? true,
-          readDirectory: () => [],
-          fileExists: ts.sys?.fileExists ?? fs.existsSync,
-          readFile,
-        },
-        path.dirname(top),
-        undefined,
-        top
-      );
-    }
-  } catch {
-    // The current one-shot runtime remains the fail-closed authority on malformed input.
-  }
-  return [...inputs];
-}
-
-function residentHookInputs(ts, args, config) {
-  const configPath = path.isAbsolute(args.config)
-    ? args.config
-    : path.join(args.root, args.config);
-  const manifestPath = args.manifest
-    ? path.isAbsolute(args.manifest)
-      ? args.manifest
-      : path.join(args.root, args.manifest)
-    : undefined;
-  return [
-    configPath,
-    ...(manifestPath ? [manifestPath] : []),
-    ...arkRulesInputPaths(args.root, config),
-    ...residentCompilerInputs(ts, args),
-    ...[
-      'package.json',
-      'package-lock.json',
-      'pnpm-lock.yaml',
-      'pnpm-workspace.yaml',
-      'yarn.lock',
-      '.yarnrc.yml',
-    ].map((relative) => path.join(args.root, relative)),
-  ];
-}
-
 /** Referenced ArkRules files (existing or not): editing/deleting one invalidates caches. */
 function arkRulesInputPaths(root, config) {
-  const refs = config?.arkRules;
-  if (!refs || typeof refs !== 'object') return [];
-  return Object.values(refs)
-    .flatMap((value) => (Array.isArray(value) ? value : [value]))
+  return Object.values(config?.arkRules ?? {})
+    .flat()
     .filter((value) => typeof value === 'string' && value.length > 0)
     .map((value) => path.resolve(root, value));
 }
 
-function captureResidentHook(payload, gate, config, args, ts, request) {
-  let stdout = '';
-  let stderr = '';
-  let status = 0;
-  const requestArgs = {
-    ...args,
-    root: request.root,
-    config: request.config,
-    manifest: request.manifest ?? undefined,
-    tsconfig: request.tsconfig ?? undefined,
-  };
-  runHookPayload(
-    payload,
-    gate,
-    config,
-    {
-      ...requestArgs,
-      hookRepair: request.hookRepair === true,
-      failOnNewSmells: request.failOnNewSmells === true,
-    },
-    ts,
-    {
-      grokHookEvent: request.grokHookEvent === true,
-      contractSession: request.contractSession === true,
-    },
-    {
-      stdout: (value) => {
-        stdout += value;
-      },
-      stderr: (value) => {
-        stderr += value;
-      },
-      status: (value) => {
-        status = value;
-      },
-    }
-  );
-  return { stdout, stderr, status };
-}
-
-function sameResidentInvocation(request, args, kind) {
-  return (
-    request?.protocolVersion === RESIDENT_HOOK_PROTOCOL_VERSION &&
-    request?.kind === kind &&
-    typeof request.root === 'string' &&
-    JSON.stringify(residentInvocationIdentity(request)) ===
-      JSON.stringify(residentInvocationIdentity(args))
-  );
-}
-
-function snapshotInputPaths(inputs) {
-  if (inputs instanceof Map) return [...inputs.keys()];
-  return [...(inputs ?? [])]
-    .map((entry) => (typeof entry === 'string' ? entry : entry?.path))
-    .filter((entry) => typeof entry === 'string');
-}
-
-function collectDoctorProject(root, config) {
-  const directories = [];
-  const files = collectGovernedFiles(root, config, {
-    onDirectory: (lexical, real) => directories.push(lexical, real),
-  });
-  return { files, paths: [...files, ...directories] };
-}
-
-function createResidentDoctorSession(args, config, ts) {
-  const rules = args.projectManifest?.architecture?.rules ?? config.rules;
-  const before = collectDoctorProject(args.root, config);
-  const beforeLedger = createResidentInputLedger(before.paths);
-  const snapshot = resolveArchitectureSnapshot({
-    root: args.root,
-    config,
-    manifest: args.projectManifest,
-    rules,
-    // Resident doctor is a full-tree snapshot. Do not pass the governed list
-    // as a --changed envelope (#212).
-    files: [],
-    ts,
-    args,
-  });
-  const after = collectDoctorProject(args.root, config);
-  if (!beforeLedger.matches(after.paths)) return null;
-  const resolutionInputs = snapshotInputPaths(snapshot.inputs);
-  const ledger = createResidentInputLedger([...after.paths, ...resolutionInputs]);
-  if (!ledger.matches([...after.paths, ...resolutionInputs])) return null;
-  // Same importer index the cold doctor projects (ADR 0037), built once per snapshot.
-  const importGraph = projectImporterIndex(snapshot.facts);
-  return { root: args.root, files: after.files, ledger, resolutionInputs, rules, snapshot, importGraph };
-}
-
-function verifyResidentDoctorSession(session) {
-  return session.ledger.matches();
-}
-
-function renderResidentDoctor(session, args, config, ts) {
-  let stdout = '';
-  const files = session.files.map((file) =>
-    path.resolve(args.root, path.relative(session.root, file))
-  );
-  runDoctor(args.root, config, files, session.rules, session.snapshot.result.violations, true, {
-    configPath: path.isAbsolute(args.config) ? args.config : path.join(args.root, args.config),
-    configMissing: !fs.existsSync(
-      path.isAbsolute(args.config) ? args.config : path.join(args.root, args.config)
-    ),
-    safety: session.snapshot.result.safety,
-    ts,
-    parseHealth: session.snapshot.result.parseHealth,
-    completeness: session.snapshot.result.completeness,
-    architectureFacts: { importGraph: session.importGraph },
-    writeJson: (value) => {
-      stdout += `${value}\n`;
-    },
-  });
-  const result = session.snapshot.result;
-  return {
-    protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION,
-    fallback: false,
-    mode: 'resident-warm',
-    resultCache: false,
-    snapshotReuse: true,
-    analysisIdentity: {
-      policyHash: result.policyHash,
-      resolverIdentity: result.resolverIdentity,
-      factsHash: result.factsHash,
-      candidateTreeHash: result.candidateTreeHash,
-    },
-    status: 0,
-    stdout,
-    stderr: '',
-  };
-}
-
-async function startResidentHookControl({ args, gate, config, ts, loadedTypeScript, version }) {
-  if (process.env.ARK_RESIDENT_HOOK !== '1') return null;
-  const endpoint = residentHookEndpoint({
-    root: args.root,
-    config: args.config,
-    manifest: args.manifest,
-    tsconfig: args.tsconfig,
-    launcher: arkMcpLauncher,
-  });
-  const identityPaths = [
-    ...residentHookInputs(ts, args, config),
-    ...(loadedTypeScript?.resolvedPath ? [loadedTypeScript.resolvedPath] : []),
-  ];
-  const identityTokens = [
-    version,
-    loadedTypeScript?.source ?? 'unavailable',
-    loadedTypeScript?.version ?? 'unknown',
-    loadedTypeScript?.resolvedPath ?? 'unresolved',
-  ];
-  const initialIdentity = residentEnvironmentIdentity(identityPaths, identityTokens);
-  let doctorSession;
-  let doctorRefresh;
-  const refreshDoctor = () => {
-    if (!doctorRefresh) {
-      doctorRefresh = Promise.resolve()
-        .then(() => createResidentDoctorSession(args, config, ts))
-        .then((session) => {
-          doctorSession = session ?? undefined;
-          return doctorSession;
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          doctorRefresh = undefined;
-        });
-    }
-    return doctorRefresh;
-  };
-  return startResidentHookServer({
-    endpoint,
-    async handle(request) {
-      const currentIdentity = residentEnvironmentIdentity(identityPaths, identityTokens);
-      if (currentIdentity !== initialIdentity) {
-        return { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, fallback: true };
-      }
-      if (sameResidentInvocation(request, args, 'hook')) {
-        const result = captureResidentHook(request.payload, gate, config, args, ts, request);
-        return {
-          protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION,
-          fallback: false,
-          mode: 'resident-warm',
-          resultCache: false,
-          environmentIdentity: initialIdentity,
-          ...result,
-        };
-      }
-      if (
-        !sameResidentInvocation(request, args, 'doctor') ||
-        JSON.stringify(request.environment) !== JSON.stringify(residentDoctorEnvironment())
-      ) {
-        return { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, fallback: true };
-      }
-      let verified = doctorSession ? verifyResidentDoctorSession(doctorSession) : false;
-      if (!verified) {
-        doctorSession = undefined;
-        await refreshDoctor();
-        verified = doctorSession ? verifyResidentDoctorSession(doctorSession) : false;
-      }
-      if (!doctorSession || !verified) {
-        return { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, fallback: true };
-      }
-      const response = renderResidentDoctor(
-        doctorSession,
-        {
-          ...args,
-          root: request.root,
-          config: request.config,
-          manifest: request.manifest ?? undefined,
-          tsconfig: request.tsconfig ?? undefined,
-        },
-        config,
-        ts
-      );
-      if (!verifyResidentDoctorSession(doctorSession)) {
-        doctorSession = undefined;
-        return { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, fallback: true };
-      }
-      return response;
-    },
-  });
-}
-
-function runArkCheckJsonFromRoot(root, config, extraArgs, manifest, tsconfig) {
-  const manifestArgs = manifest ? ['--manifest', manifest] : [];
-  const tsconfigArgs = tsconfig ? ['--tsconfig', tsconfig] : [];
-  const result = spawnSync(
-    process.execPath,
-    [
-      arkCheckBin,
-      '--root',
-      root,
-      '--config',
-      config,
-      ...manifestArgs,
-      ...tsconfigArgs,
-      '--json',
-      ...extraArgs,
-    ],
-    { encoding: 'utf8', timeout: 120_000, maxBuffer: 20 * 1024 * 1024 }
-  );
-  if (result.error) {
-    return {
-      data: null,
-      raw: `ark-check failed to execute: ${result.error.message}`,
-    };
-  }
-  const stdout = result.stdout ?? '';
-  try {
-    return { data: JSON.parse(stdout), raw: stdout };
-  } catch {
-    return { data: null, raw: stdout || result.stderr || 'ark-check produced no output' };
-  }
-}
+/** Scans in progress: nobody reads their answer once this server is gone. */
+const runningChecks = new Set();
 
 /**
- * One-shot SessionStart context: a compact summary of the contract on stdout so the
- * agent starts the session already knowing the architecture. Advisory — never blocks
- * and never exits non-zero for missing optional inputs (e.g. no baseline file).
+ * Stop the scans and run `cleanup` when the client is gone or the host stops the server. A
+ * signal handler removes itself and raises the signal again, so the process still dies by it.
+ * A closed stdin is no such proof: a script may close it and then read the answers.
  */
-function printSessionContext(config, profile, forbiddenGlobals, args, configPath) {
-  const lines = ['Ark architecture contract governs this project (ark.config.json is authoritative).'];
-
-  const configLayers = Array.isArray(config.layers) ? config.layers : [];
-  if (configLayers.length > 0) {
-    lines.push('Layers:');
-    for (const layer of configLayers) {
-      const globals = forbiddenGlobals[layer.name];
-      const globalsNote = globals ? ` — forbidden globals: ${globals.join(', ')}` : '';
-      lines.push(`  - ${layer.name}: ${(layer.patterns ?? []).join(', ')}${globalsNote}`);
-    }
-  } else {
-    lines.push(
-      `Layers: none configured — the default 11-layer profile applies to intent references.`
-    );
+function stopOnExit(cleanup) {
+  const stop = () => {
+    for (const child of runningChecks) child.kill();
+    cleanup();
+  };
+  process.once('exit', stop);
+  process.stdout.on('error', (error) => {
+    if (error.code !== 'EPIPE') throw error;
+    process.exit(0);
+  });
+  if (process.platform === 'win32') return;
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    process.once(signal, () => {
+      stop();
+      process.kill(process.pid, signal);
+    });
   }
-
-  const denied = (profile.rules ?? []).filter((rule) => !rule.allowed).length;
-  lines.push(
-    `Rules: ${denied} denied layer edge(s). Full contract: project-bound ark_manifest MCP tool.`
-  );
-
-  // Advisory output: a malformed baseline must not abort the summary.
-  let baseline;
-  try {
-    baseline = readJson(path.join(args.root, '.ark-baseline.json'));
-  } catch {
-    baseline = undefined;
-  }
-  if (Array.isArray(baseline?.violations)) {
-    lines.push(
-      `Baseline: ${baseline.violations.length} frozen violation(s) — only NEW violations fail; do not add to them.`
-    );
-  }
-
-  lines.push(
-    `After edits run: ${arkCommand(args.root, 'ark-check', '--root . --config ark.config.json --strict-config')}`
-  );
-  lines.push('If Ark reports violations, fix the architecture instead of weakening the gate.');
-
-  const { data: coverage } = runArkCheckJsonFromRoot(args.root, args.config, ['--coverage'], undefined);
-  const governedPercent = coverage?.coverage?.governed?.percent ?? coverage?.governed?.percent;
-  if (shouldShowNewHereNudge(args.root, configPath, governedPercent, false)) {
-    lines.push('');
-    lines.push('New to Ark? /ark-adopt or: arkgate-check --doctor');
-  }
-
-  process.stdout.write(`${lines.join('\n')}\n`);
 }
 
-export async function runArkMcp({ hookInput, hookRoot } = {}) {
-  const processStartedAt = new Date().toISOString();
-  const runtimeId = randomUUID();
-  const args = parseArgs(process.argv);
-  // The launcher already resolved the hook's project root (walk-up from the payload).
-  if (args.hook && typeof hookRoot === 'string' && hookRoot) args.root = hookRoot;
-  const requestedRoot = args.root;
-  const resolvedRoot = canonicalPathIncludingMissing(requestedRoot);
-  // MCP identity and file containment use the canonical workspace. Hook payloads,
-  // however, carry paths in the caller's spelling (macOS commonly aliases /var to
-  // /private/var); keep that spelling so same-workspace writes are not mistaken for
-  // out-of-root paths.
-  if (!args.hook && !args.sessionContext) args.root = resolvedRoot;
-  const configPath = resolveContainedProjectPath(resolvedRoot, args.config, 'ark.config.json');
+/** ark-check as a child process; the server keeps serving signals and resident hooks meanwhile. */
+function runArkCheckJsonFromRoot(root, config, extraArgs, manifest, tsconfig) {
+  const childArgs = [
+    arkCheckBin,
+    '--root',
+    root,
+    '--config',
+    config,
+    ...(manifest ? ['--manifest', manifest] : []),
+    ...(tsconfig ? ['--tsconfig', tsconfig] : []),
+    '--json',
+    ...extraArgs,
+  ];
+  const options = { encoding: 'utf8', timeout: 600_000, maxBuffer: 512 * 1024 * 1024 };
+  return new Promise((resolve) => {
+    const child = execFile(process.execPath, childArgs, options, (error, stdout, stderr) => {
+      runningChecks.delete(child);
+      // A numeric code is ark-check's own exit status: its JSON is still the answer.
+      if (error && (error.killed || typeof error.code === 'string')) {
+        resolve({ data: null, raw: `ark-check failed to execute: ${error.message}` });
+        return;
+      }
+      try {
+        resolve({ data: JSON.parse(stdout), raw: stdout });
+      } catch {
+        resolve({ data: null, raw: stdout || stderr || 'ark-check produced no output' });
+      }
+    });
+    runningChecks.add(child);
+  });
+}
 
-  // SessionStart contract injection is only meaningful in Ark-governed projects. Bail
-  // out silently (before loading dist) when there is no config, so the hook is safe
-  // even if a user installs it in their GLOBAL settings instead of per-project.
-  if (args.sessionContext && !(configPath && fs.existsSync(configPath))) {
-    return;
+/** Write-gate profile with the SAME semantics ark-check (CI) applies to the config:
+ *   - rules: config.rules ?? DEFAULT_RULES  (ark-check readConfig substitutes DEFAULT_RULES)
+ *   - intent prefixes: the config layers that declare intentPrefixes; when none do, fall
+ *     back to DEFAULT_INTENT_PREFIXES (mirrors ark-check's layerForIntent fallback).
+ * Only layers WITH prefixes enter the profile, so no layer has empty prefixes (which would
+ * also make it unresolvable). A project with no layers at all gets the 11-layer default.
+ */
+function gateProfile(ark, contract) {
+  const { config, projectManifest } = contract;
+  const rules = effectiveLayerRules(contract);
+  const manifestLayers = manifestLayersOf(projectManifest);
+  if (manifestLayers.length > 0) {
+    return ark.createArchitectureProfile({
+      name: projectManifest.architecture.profile ?? 'manifest',
+      layers: manifestLayers.map((layer) => ({ name: layer.name, prefixes: layer.prefixes })),
+      rules,
+    });
   }
+  const configLayers = config.layers ?? [];
+  if (configLayers.length === 0) return ark.elevenLayerProfile;
+  const withPrefixes = configLayers.filter((layer) => (layer.intentPrefixes ?? []).length > 0);
+  return ark.createArchitectureProfile({
+    name: 'ark.config',
+    layers:
+      withPrefixes.length > 0
+        ? withPrefixes.map((layer) => ({ name: layer.name, prefixes: layer.intentPrefixes }))
+        : DEFAULT_INTENT_PREFIXES.map((d) => ({ name: d.layer, prefixes: d.prefixes })),
+    rules,
+  });
+}
 
+/** The write gate, its TypeScript host and its resolver: everything a verdict on source needs. */
+async function createGateEngine(contract) {
+  const { args, config, projectManifest } = contract;
   const ark = await loadArk();
-  const loadedTypeScript = await loadTypeScript(args.root);
-  const ts = loadedTypeScript.ts ?? undefined;
-
-  const config =
-    (configPath ? readArkConfig(configPath, { required: args.configExplicit }) : undefined) ??
-    loadArkConfigContract(
-      { include: ['src'], layers: [], rules: DEFAULT_RULES },
-      configPath ?? 'ark.config.json'
-    ).config;
-  if (!config.layers || config.layers.length === 0) {
-    process.stderr.write(
-      '[ark-mcp] warning: no layers configured — file→layer inference from config patterns ' +
-        'is unavailable, so layer-reference checks run only when the caller passes an explicit ' +
-        '"layer" (checked against the default 11-layer profile).\n'
-    );
-  }
-
-  const manifestPath = resolveContainedProjectPath(resolvedRoot, args.manifest, 'project manifest');
-  const projectManifest = manifestPath ? readJson(manifestPath, { required: true }) : undefined;
-  if (args.tsconfig) {
-    args.tsconfig = resolveContainedProjectPath(resolvedRoot, args.tsconfig, 'TypeScript config');
-  }
-  args.projectManifest = projectManifest;
-
+  const typescript = await loadTypeScript(args.root);
+  const ts = typescript.ts ?? undefined;
+  const configLayers = config.layers ?? [];
   const intents = Array.isArray(projectManifest?.intents)
     ? projectManifest.intents.map((i) => (typeof i === 'string' ? i : i?.name)).filter(Boolean)
     : [];
-
-  // Build the enforcement profile with the SAME semantics ark-check (CI) applies to the
-  // config, so the write-path gate and CI can't disagree:
-  //   - rules: config.rules ?? DEFAULT_RULES  (ark-check readConfig substitutes DEFAULT_RULES)
-  //   - intent prefixes: the config layers that declare intentPrefixes; when none do, fall
-  //     back to DEFAULT_INTENT_PREFIXES (mirrors ark-check's layerForIntent fallback).
-  // Only layers WITH prefixes enter the profile, so no layer has empty prefixes (which would
-  // also make it unresolvable). A project with no layers at all gets the 11-layer default.
-  const configLayers = Array.isArray(config.layers) ? config.layers : [];
-  const manifestLayers = Array.isArray(projectManifest?.architecture?.layers)
-    ? projectManifest.architecture.layers
-    : [];
-  const usedProjectConfig = configLayers.length > 0;
-  let profile;
-  if (manifestLayers.length > 0) {
-    profile = ark.createArchitectureProfile({
-      name: projectManifest.architecture.profile ?? 'manifest',
-      layers: manifestLayers.map((layer) => ({
-        name: layer.name,
-        prefixes: layer.prefixes,
-      })),
-      rules: projectManifest.architecture.rules ?? DEFAULT_RULES,
-    });
-  } else if (!usedProjectConfig) {
-    profile = ark.elevenLayerProfile;
-  } else {
-    const layersWithPrefixes = configLayers.filter(
-      (layer) => (layer.intentPrefixes ?? []).length > 0
-    );
-    const profileLayers =
-      layersWithPrefixes.length > 0
-        ? layersWithPrefixes.map((layer) => ({ name: layer.name, prefixes: layer.intentPrefixes }))
-        : DEFAULT_INTENT_PREFIXES.map((d) => ({ name: d.layer, prefixes: d.prefixes }));
-    profile = ark.createArchitectureProfile({
-      name: 'ark.config',
-      layers: profileLayers,
-      rules: config.rules ?? DEFAULT_RULES,
-    });
-  }
-
-  // Layer → forbidden ambient globals, straight from ark.config.json. Enforced by the
-  // gate only when the target file's layer is known (same data ark-check enforces in CI).
-  const forbiddenGlobals = Object.fromEntries(
-    configLayers
-      .filter(
-        (layer) =>
-          layer.name &&
-          Array.isArray(layer.forbiddenGlobals) &&
-          layer.forbiddenGlobals.some((entry) => typeof entry === 'string')
-      )
-      .map((layer) => [
-        layer.name,
-        layer.forbiddenGlobals.filter((entry) => typeof entry === 'string'),
-      ])
-  );
-
-  // Layer → effective capability deny set (U04 walls). Same opt-in surface the
-  // CLI enforces; the gate applies it whenever the target file's layer is known.
-  const capabilityWalls = Object.fromEntries(
-    configLayers
-      .map((layer) => [layer.name, effectiveCapabilityDeny(layer)])
-      .filter(([name, deny]) => name && deny.length > 0)
-  );
-
-  // Layers explicitly flagged as infrastructure in ark.config.json may import
-  // infrastructure — the built-in infra-import heuristics skip them (in addition
-  // to layers whose name conventionally signals an infra role). Lets a project
-  // with an unconventionally-named infra layer opt in without renaming.
-  const infrastructureLayers = configLayers
-    .filter((layer) => layer.name && layer.mayImportInfrastructure === true)
-    .map((layer) => layer.name);
-
-  const importTargetResolver = createImportTargetResolver(ts, args.root, config);
-  args.resolveImportTarget = importTargetResolver;
-  args.residentIngestCache = createResolverIngestCache(config);
-
+  const resolveImportTarget = createImportTargetResolver(ts, args.root, config, {
+    tsconfig: args.tsconfig,
+  });
   const gate = ark.createAICodeGate({
-    architectureProfile: profile,
+    architectureProfile: gateProfile(ark, contract),
     intents,
     enforceIntentAllowlist: intents.length > 0,
     typescript: ts,
-    forbiddenGlobals,
-    capabilityWalls,
-    infrastructureLayers,
+    forbiddenGlobals: forbiddenGlobalsByLayer(config),
+    // Layer → effective capability deny set (U04 walls). Same opt-in surface the
+    // CLI enforces; the gate applies it whenever the target file's layer is known.
+    capabilityWalls: Object.fromEntries(
+      configLayers
+        .map((layer) => [layer.name, effectiveCapabilityDeny(layer)])
+        .filter(([name, deny]) => name && deny.length > 0)
+    ),
+    // Layers explicitly flagged as infrastructure in ark.config.json may import
+    // infrastructure — the built-in infra-import heuristics skip them (in addition
+    // to layers whose name conventionally signals an infra role). Lets a project
+    // with an unconventionally-named infra layer opt in without renaming.
+    infrastructureLayers: configLayers
+      .filter((layer) => layer.name && layer.mayImportInfrastructure === true)
+      .map((layer) => layer.name),
     // Contract-first: one resolve step yields layer + relPath for rules + peerIsolation.
-    resolveImportTarget: importTargetResolver,
+    resolveImportTarget,
     architectureLayers: configLayers.map((layer) => ({
       name: layer.name,
       patterns: layer.patterns,
@@ -1790,7 +1488,9 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     })),
     allowNonLiteralDynamicImport: (filePath) => {
       if (!filePath || !Array.isArray(config.dynamicImportAllowlist)) return false;
-      const rel = path.relative(args.root, path.resolve(args.root, filePath)).split(path.sep).join('/');
+      const relative = relativeToHookRoot(args.root, filePath);
+      if (relative === null) return false;
+      const rel = relative.split(path.sep).join('/');
       return config.dynamicImportAllowlist.some((pattern) => {
         if (typeof pattern !== 'string') return false;
         try {
@@ -1801,39 +1501,111 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
       });
     },
   });
+  return { gate, ts, typescript, resolveImportTarget, ingestCache: createResolverIngestCache(config) };
+}
 
-  // Effective ArkRules load once, before the hook: write paths run the same
-  // structure sensors CI runs and fail closed when a referenced file is broken.
-  const effectiveArkRulesSnapshot = loadArkRulesSnapshot(args.root, config);
-  args.arkRulesSnapshot = effectiveArkRulesSnapshot;
-  args.arkRulesInputs = arkRulesInputPaths(args.root, config);
+/** Project files besides the contract that decide how the engine resolves an import. */
+const RESOLUTION_FILES = [
+  'package.json',
+  'package-lock.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'yarn.lock',
+  '.yarnrc.yml',
+];
+
+/**
+ * The engine of a long-lived process with the identity of what it was built from. A changed
+ * input builds it again; a change during the build is seen by the check after it. `library`
+ * no longer matches when the TypeScript that Node keeps loaded was replaced on disk.
+ */
+function refreshingEngineLoader(contract, version) {
+  const { args } = contract;
+  let library;
+  let built;
+  return async () => {
+    for (;;) {
+      const typescript = await loadTypeScript(args.root);
+      const libraryPaths = [typescript.resolvedPath].filter(Boolean);
+      if (library?.paths[0] !== libraryPaths[0]) library = createResidentInputLedger(libraryPaths);
+      const identity = residentEnvironmentIdentity(
+        [
+          ...tsconfigInputPaths(typescript.ts, args.root, args.tsconfig),
+          ...RESOLUTION_FILES.map((relative) => path.join(args.root, relative)),
+        ],
+        [version, typescript.source, String(typescript.version), String(typescript.resolvedPath)]
+      );
+      if (built?.identity !== identity) built = { identity, pending: createGateEngine(contract) };
+      else if (built.engine) return { ...built, library };
+      const current = built;
+      current.engine = await current.pending;
+    }
+  };
+}
+
+export async function runArkMcp({ hookInput, hookRoot, output } = {}) {
+  const processStartedAt = new Date().toISOString();
+  const runtimeId = randomUUID();
+  const contract = loadMcpContract(process.argv, { hookRoot });
+  const { args, resolvedRoot, configPath, config, manifestPath, projectManifest } = contract;
 
   if (args.hook) {
-    runHook(gate, config, args, ts, hookInput);
+    const loadEngine = once(() => createGateEngine(contract));
+    await runHook({ config, loadEngine }, args, hookInput, output);
     return;
   }
 
-  if (args.sessionContext) {
-    printSessionContext(config, profile, forbiddenGlobals, args, configPath);
-    return;
-  }
-
-  const residentHookControl = await startResidentHookControl({
-    args,
-    gate,
-    config,
-    ts,
-    loadedTypeScript,
-    version: ark.version,
-  });
-  if (residentHookControl) process.once('exit', residentHookControl.cleanup);
+  const ark = await loadArk();
+  const loadCurrentEngine = refreshingEngineLoader(contract, ark.version);
+  const loadEngine = async () => (await loadCurrentEngine()).engine;
+  const configLayers = config.layers ?? [];
+  const usedProjectConfig = configLayers.length > 0;
+  const profile = gateProfile(ark, contract);
+  const forbiddenGlobals = forbiddenGlobalsByLayer(config);
+  const effectiveArkRulesSnapshot = loadArkRulesSnapshot(args.root, config, () =>
+    collectGovernedFiles(args.root, config)
+  );
 
   const contractInputPaths = [
     configPath,
     ...(manifestPath ? [manifestPath] : []),
     ...arkRulesInputPaths(args.root, config),
+    ...[...effectiveArkRulesSnapshot.referenced].map((file) => path.resolve(args.root, file)),
   ].filter(Boolean);
   const startupContractIdentity = residentEnvironmentIdentity(contractInputPaths);
+
+  let residentHookControl;
+  stopOnExit(() => residentHookControl?.cleanup());
+  if (process.env.ARK_RESIDENT_HOOK === '1') {
+    const { startResidentHookControl } = await import('./lib/resident-server.mjs');
+    residentHookControl = await startResidentHookControl({
+      args,
+      config,
+      contractStale,
+      evaluateHook: (engine, payload, requestArgs, attemptContext, output) =>
+        runHookPayload(
+          payload,
+          { config, loadEngine: () => engine },
+          requestArgs,
+          attemptContext,
+          output
+        ),
+      launcher: arkMcpLauncher,
+      loadEngine: loadCurrentEngine,
+    });
+  }
+
+  const startupBuild = packageBuildIdentity();
+  /** Modules few sessions need. Never mix a package replaced on disk into this running process. */
+  const loadPackageModule = (load) => {
+    if (packageBuildIdentity() !== startupBuild) {
+      throw new Error(
+        'The arkgate package this MCP process started from was replaced on disk. ' +
+          'Restart the MCP server, then re-run ark_identity.'
+      );
+    }
+    return load();
+  };
 
   const SERVER_INFO = { name: 'arkgate', version: ark.version };
   const DEFAULT_PROTOCOL = '2024-11-05';
@@ -1846,7 +1618,12 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
       stableSerialize({
         config,
         projectManifest: projectManifest ?? null,
-        arkRules: effectiveArkRulesSnapshot,
+        // Unreferenced rule files are advice about the tree, not part of the contract.
+        arkRules: {
+          arkRules: effectiveArkRulesSnapshot.arkRules,
+          warnings: [],
+          errors: effectiveArkRulesSnapshot.errors,
+        },
       })
     )}`,
     contractSource: projectManifest
@@ -2752,23 +2529,26 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     };
   }
 
-  function runValidate(params) {
+  async function runValidate(params) {
     const source = params?.arguments?.source;
     if (typeof source !== 'string') {
       return { content: [{ type: 'text', text: 'Missing required "source" argument.' }], isError: true };
     }
-    const filePath = params.arguments.filePath;
+    const filePath = governedArgument(args.root, config, params.arguments.filePath);
     const layer = params.arguments.layer ?? inferLayer(filePath, config, args.root);
-    const context = snippetContext({
+    const engine = await loadEngine();
+    const { ts } = engine;
+    const validateOnce = snippetValidator({
+      engine,
       root: args.root,
       config,
       filePath,
       layer,
+      governedFiles: () => collectGovernedFiles(args.root, config),
       arkRulesSnapshot: effectiveArkRulesSnapshot,
       surface: 'mcp',
-      resolveImportTarget: args.resolveImportTarget,
+      explicitLayer: params.arguments.layer !== undefined,
     });
-    const validateOnce = (src) => validateSnippetAnalysis({ gate, ts, source: src, context });
     // W1: attempt mechanical-safe single-file autoPatch (import type), re-validate or discard.
     const result = validateWithAutoPatch({
       source,
@@ -2827,7 +2607,7 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     );
   }
 
-  function runCheckTool(params, binding) {
+  async function runCheckTool(params, binding) {
     const strict = params?.arguments?.strict !== false; // default true
     const baselineArg = params?.arguments?.baseline;
     const baselineExists = fs.existsSync(path.join(args.root, '.ark-baseline.json'));
@@ -2835,11 +2615,11 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     const extra = [];
     if (strict) extra.push('--strict-config');
     if (useBaseline) extra.push('--baseline');
-    const { data, raw } = runArkCheckJson(extra);
+    const { data, raw } = await runArkCheckJson(extra);
     if (!data) {
       return { content: [{ type: 'text', text: `ark-check produced no JSON:\n${raw}` }], isError: true };
     }
-    const { data: coverageData } = runArkCheckJson(['--coverage']);
+    const { data: coverageData } = await runArkCheckJson(['--coverage']);
     const coverage = coverageData?.coverage;
     const coverageOk = Boolean(
       coverage &&
@@ -2849,6 +2629,9 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     );
     let writePath;
     try {
+      const { detectWritePathCapabilities } = await loadPackageModule(
+        () => import('./lib/write-path-detect.mjs')
+      );
       writePath = detectWritePathCapabilities(args.root, 'unknown');
     } catch {
       writePath = undefined;
@@ -2911,8 +2694,8 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     };
   }
 
-  function runCoverageTool() {
-    const { data, raw } = runArkCheckJson(['--coverage']);
+  async function runCoverageTool() {
+    const { data, raw } = await runArkCheckJson(['--coverage']);
     if (!data) {
       return {
         content: [{ type: 'text', text: `ark-check --coverage produced no JSON:\n${raw}` }],
@@ -2959,8 +2742,8 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     }
   }
 
-  function runRecommendTool() {
-    const { data, raw } = runArkCheckJson(['--recommend']);
+  async function runRecommendTool() {
+    const { data, raw } = await runArkCheckJson(['--recommend']);
     if (!data) {
       return {
         content: [{ type: 'text', text: `ark-check --recommend produced no JSON:\n${raw}` }],
@@ -2977,13 +2760,14 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
   // path falls in, and — from the same rules ark-check enforces (default allow, explicit
   // `allowed:false` denies) — which layers it may and must not import.
   // Q03: when present, attach optional `.ark/golden-pattern.json` (advisory for NEW code only).
-  function placeResult(filePath, description) {
+  function placeResult(requestedPath, description) {
     // Input `description` is the pre-existing "what you are building" hint — not
     // layers[].description — and must not be copied onto the caption key (ADR 0035 D5).
     void description;
     const golden = loadGoldenPattern(args.root);
     const withGolden = (placement) => attachGoldenToPlacement(placement, golden);
 
+    const filePath = governedArgument(args.root, config, requestedPath);
     if (typeof filePath !== 'string' || !filePath.trim()) {
       return {
         error:
@@ -3028,8 +2812,8 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
         .map((layer) => [layer.name, layer.entrypoints])
     );
     const sliceCatalog = [
-      ...(args.arkRulesSnapshot?.arkRules?.structure ?? []),
-      ...(args.arkRulesSnapshot?.arkRules?.invariants ?? []),
+      ...(effectiveArkRulesSnapshot.arkRules?.structure ?? []),
+      ...(effectiveArkRulesSnapshot.arkRules?.invariants ?? []),
     ].map((row) => ({ id: row.id, childId: row.provenance?.childId }));
     const sliceRules = sliceRuleIdsForFile(filePath, rules, sliceCatalog);
     return withGolden({
@@ -3070,7 +2854,7 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
    * W2: place + constrain + validate + autoPatch + judgmentBrief + contentHash.
    * Composes ark_place + write-boundary gate — not a second contract.
    */
-  function runPrepareWrite(params) {
+  async function runPrepareWrite(params) {
     const source = params?.arguments?.source;
     const filePath = params?.arguments?.filePath;
     const description = params?.arguments?.description;
@@ -3096,16 +2880,19 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
       placement.layer ||
       params?.arguments?.layer ||
       inferLayer(placement.filePath, config, args.root);
-    const context = snippetContext({
+    const engine = await loadEngine();
+    const { ts } = engine;
+    const validateOnce = snippetValidator({
+      engine,
       root: args.root,
       config,
       filePath: placement.filePath,
       layer,
+      governedFiles: () => collectGovernedFiles(args.root, config),
       arkRulesSnapshot: effectiveArkRulesSnapshot,
       surface: 'mcp',
-      resolveImportTarget: args.resolveImportTarget,
+      explicitLayer: params.arguments.layer !== undefined,
     });
-    const validateOnce = (src) => validateSnippetAnalysis({ gate, ts, source: src, context });
     const result = composePrepareWrite({
       source,
       placement: { ...placement, layer },
@@ -3144,8 +2931,9 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     };
   }
 
-  function runPrepareChange(params) {
+  async function runPrepareChange(params) {
     try {
+      const { ts, ingestCache } = await loadEngine();
       const result = prepareChangeFromRoot({
         root: args.root,
         config,
@@ -3156,7 +2944,7 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
         ts,
         tsconfig: args.tsconfig,
         manifest: projectManifest,
-        ingestCache: args.residentIngestCache,
+        ingestCache,
       });
       return validityToolResult(result);
     } catch (error) {
@@ -3164,8 +2952,11 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     }
   }
 
-  function runStatusTool(_params, binding) {
+  async function runStatusTool(_params, binding) {
     try {
+      const { buildProjectStatusManifest } = await loadPackageModule(
+        () => import('./lib/status-command.mjs')
+      );
       const status = buildProjectStatusManifest({
         root: args.root,
         // Pass the server's own resolved contract through (a --config in a subdirectory
@@ -3205,8 +2996,11 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
     }
   }
 
-  function runRulesInventoryTool() {
+  async function runRulesInventoryTool() {
     try {
+      const { buildRulesInventoryPayload } = await loadPackageModule(
+        () => import('./lib/rules-under-contract.mjs')
+      );
       // Same helper and keys as `ark-check --rules-inventory --json` (incl. coverageEvidence).
       const { payload: inventoryPayload } = buildRulesInventoryPayload(
         args.root,
@@ -3286,7 +3080,7 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
       },
     });
 
-  function handle(msg) {
+  async function handle(msg) {
     const { id, method, params } = msg;
 
     // Notifications carry no id and MUST never receive a response (JSON-RPC 2.0).
@@ -3340,7 +3134,7 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
           return;
         }
         try {
-          reply(id, withProjectContext(handler(params, binding), binding));
+          reply(id, withProjectContext(await handler(params, binding), binding));
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           reply(
@@ -3389,7 +3183,7 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
 
   const rl = readline.createInterface({ input: process.stdin });
   rl.once('close', () => residentHookControl?.cleanup());
-  rl.on('line', (line) => {
+  const receive = async (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
     let msg;
@@ -3400,9 +3194,14 @@ export async function runArkMcp({ hookInput, hookRoot } = {}) {
       return;
     }
     try {
-      handle(msg);
+      await handle(msg);
     } catch (err) {
       fail(msg?.id ?? null, -32603, err instanceof Error ? err.message : String(err));
     }
+  };
+  // One request at a time, answered in arrival order.
+  let received = Promise.resolve();
+  rl.on('line', (line) => {
+    received = received.then(() => receive(line));
   });
 }

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
   usableTypescript,
@@ -43,6 +44,13 @@ describe('usableTypescript (TS5/6/7 shape guard)', () => {
     const ts70 = { version: '7.0.2', versionMajorMinor: '7.0' };
     expect(usableTypescript(ts70)).toBeNull();
     expect(typescriptUsabilityHint(ts70)).toMatch(/version-only/i);
+  });
+
+  it('rejects the installed TypeScript 7 release, which ships no classic JS API', () => {
+    const native = createRequire(import.meta.url)('@typescript/native');
+    expect(native.versionMajorMinor).toMatch(/^7\./);
+    expect(usableTypescript(native)).toBeNull();
+    expect(typescriptUsabilityHint(native)).toMatch(/version-only/i);
   });
 
   it('rejects incomplete native-ish export without sys (forces fallback)', () => {

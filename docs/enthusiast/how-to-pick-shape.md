@@ -8,7 +8,7 @@ npx ark-check --recommend --json
 npx ark-check --recommend --write-plan   # also writes ark-adoption-plan.json
 ```
 
-## MCP (agents)
+## MCP (only when you registered the optional server)
 
 Call tool **`ark_recommend`** — same JSON as `--recommend --json`.
 
@@ -21,7 +21,7 @@ Run **`/ark-adopt`** on a greenfield or early-adoption repo (the old `/ark-archi
 | Field | Meaning |
 |-------|---------|
 | `archetype` | Application shape id (`crud-product`, `api-backend`, …) |
-| `preset` | Named Ark layout (`hexagonal`, `layered`, `feature-sliced`, `monorepo`) |
+| `preset` | Named Ark layout (`hexagonal`, `layered`, `feature-sliced`, `monorepo`, …) |
 | `confidence` | How sure the scorer is from repo signals |
 | `adoptInOrder.phase1` | Folders to create first |
 | `analogy` | Plain-language mental model |

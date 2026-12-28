@@ -3,6 +3,7 @@ import {
   PolicyEngine,
   createArchitectureProfile,
   createElevenLayerArkConfig,
+  createStrictArkKernelFromConfig,
   defineArchitectureProfilePolicy,
   elevenLayerProfile,
 } from '../../../src/index';
@@ -97,5 +98,44 @@ describe('Architecture profiles', () => {
     expect(
       config.layers.find((layer) => layer.name === 'SecurityAuditObservability')?.patterns
     ).toContain('src/observability/**');
+  });
+
+  it('resolves by the longest matching prefix, not by the layer with the longest prefix', () => {
+    const profile = createArchitectureProfile({
+      name: 'p',
+      layers: [
+        { name: 'Api', prefixes: ['Adapter', 'Presentation.VeryLongName'] },
+        { name: 'Persistence', prefixes: ['Adapter.Persistence'] },
+      ],
+    });
+    expect(profile.resolveLayer('Adapter.Persistence.Orders')).toBe('Persistence');
+    expect(profile.resolveLayer('Adapter.Http')).toBe('Api');
+    expect(profile.resolveLayer('Domain.Order')).toBeUndefined();
+  });
+
+  it('does not apply a peerIsolation slice wall to declared intent relationships', async () => {
+    const ark = createStrictArkKernelFromConfig(
+      {
+        include: ['src'],
+        layers: [{ name: 'DomainModel', patterns: ['src/domain/**'] }],
+        rules: [
+          {
+            from: 'DomainModel',
+            to: 'DomainModel',
+            allowed: false,
+            peerIsolation: true,
+            sliceFolders: ['contexts'],
+          },
+        ],
+      },
+      { strictEventContracts: false }
+    );
+    const Placed = ark.registry.define('Domain.Order.Placed', {
+      dependsOn: ['Domain.Order.Draft'],
+    });
+    ark.registry.define('Domain.Order.Draft');
+    await expect(
+      ark.publisher(Placed).publish(Placed, {})
+    ).resolves.toBeUndefined();
   });
 });

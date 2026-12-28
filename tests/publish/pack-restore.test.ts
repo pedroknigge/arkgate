@@ -37,7 +37,7 @@ describe('publish manifest', () => {
     // Gate host only — JS-API TypeScript for resolve when project ships TS7 version-only export.
     expect(Object.keys(p.dependencies ?? {}).sort()).toEqual(['typescript-ark-host']);
     expect(p.scripts.test).toBe('vitest');
-    expect(p.scripts.typecheck).toBe('tsc --noEmit');
+    expect(p.scripts.typecheck).toBe('node node_modules/@typescript/native/bin/tsc --noEmit');
     // No build lifecycle script: `prepack` / `prepare` / an install script would
     // make `pnpm add git+https://…/arkgate` fail closed with
     // ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED. The publish path builds explicitly
@@ -103,17 +103,20 @@ describe('publish manifest', () => {
 
   /**
    * A consumer project with the packed package under node_modules/arkgate plus the peers it
-   * needs, linked from this repo's node_modules (no network).
+   * needs, linked from this repo's node_modules (no network). `nest` names the installed
+   * @nestjs/common copy: 12 is ESM-only, 11 is the last CommonJS line.
    */
-  function packedConsumer(name: string): string {
+  function packedConsumer(name: string, nest = '@nestjs/common'): string {
     const consumer = path.join(tmp, name);
     const modules = path.join(consumer, 'node_modules');
     fs.mkdirSync(modules, { recursive: true });
     fs.cpSync(path.join(extract, 'package'), path.join(modules, 'arkgate'), { recursive: true });
-    for (const dep of ['@nestjs', '@types', 'typescript', 'typescript-ark-host', 'reflect-metadata', 'rxjs']) {
+    for (const dep of ['@types', 'typescript', 'typescript-ark-host', 'reflect-metadata', 'rxjs']) {
       const source = path.join(root, 'node_modules', dep);
       if (fs.existsSync(source)) fs.symlinkSync(source, path.join(modules, dep), 'junction');
     }
+    fs.mkdirSync(path.join(modules, '@nestjs'));
+    fs.symlinkSync(path.join(root, 'node_modules', nest), path.join(modules, '@nestjs/common'), 'junction');
     fs.writeFileSync(path.join(consumer, 'package.json'), '{"name":"consumer","private":true}\n');
     return consumer;
   }
@@ -132,9 +135,13 @@ describe('publish manifest', () => {
     }
   }
 
-  it('packed types resolve for CommonJS TypeScript consumers (node16 .cts and node10)', () => {
+  // TypeScript lets CommonJS require an ESM-only package under `nodenext`, not under `node16`.
+  it.each([
+    { nest: 'nestjs-common-11', module: 'node16' },
+    { nest: '@nestjs/common', module: 'nodenext' },
+  ])('packed types resolve for CommonJS TypeScript consumers ($module .cts and node10, $nest)', ({ nest, module }) => {
     expect(fs.existsSync(path.join(extract, 'package', 'package.json'))).toBe(true);
-    const consumer = packedConsumer('consumer-types');
+    const consumer = packedConsumer(`consumer-types-${module}`, nest);
     fs.mkdirSync(path.join(consumer, 't'), { recursive: true });
     fs.writeFileSync(
       path.join(consumer, 't', 'a.cts'),
@@ -163,18 +170,45 @@ describe('publish manifest', () => {
         '',
       ].join('\n')
     );
-    const node16 = ['--noEmit', '--strict', '--module', 'node16', '--moduleResolution', 'node16', '--types', 'node'];
+    // The return form of the ArkOrder callbacks accepts a typed and an untyped intent.
+    fs.writeFileSync(
+      path.join(consumer, 't', 'order.cts'),
+      [
+        "import rt = require('arkgate/runtime');",
+        "import ord = require('arkgate/order');",
+        'const kernel = rt.createStrictArkKernel();',
+        "const Typed = kernel.registry.define<'Domain.Seat.Added', { eventId: string }>('Domain.Seat.Added');",
+        "const Untyped = kernel.registry.define('Domain.Untyped');",
+        'const plane = ord.createOrderPlane({ projector: () => ({ allowedKinds: [], invalidated: [] }) });',
+        'const typed = (r: { eventId: string }) => ({ intent: Typed, payload: { eventId: r.eventId } });',
+        'const untyped = (r: { eventId: string }) => ({ intent: Untyped, payload: r.eventId });',
+        "const source = 'Application.Billing' as const;",
+        'rt.wireOrderPlane(kernel, plane, { source, onAbsorb: typed, onEscalate: typed });',
+        'rt.wireOrderPlane(kernel, plane, { source, onAbsorb: untyped, onEscalate: untyped });',
+        'rt.wireOrderPlane(kernel, plane, {',
+        '  source,',
+        '  onAbsorb: (r) => ({ intent: Typed, payload: { eventId: r.eventId } }),',
+        '  onEscalate: async (r) => ({ intent: Typed, payload: { eventId: r.eventId } }),',
+        '});',
+        'export function reuse(d: rt.OrderAbsorbDispatch) {',
+        '  return kernel.send(d.intent, d.payload as never);',
+        '}',
+        '',
+      ].join('\n')
+    );
+    const cts = ['--noEmit', '--strict', '--module', module, '--moduleResolution', module, '--types', 'node'];
     // Through 4.8.23: TS1471 on every entry (only ESM .d.ts shipped).
-    expect(tsc(consumer, [...node16, 't/a.cts'])).toEqual({ status: 0, out: '' });
+    expect(tsc(consumer, [...cts, 't/a.cts'])).toEqual({ status: 0, out: '' });
+    expect(tsc(consumer, [...cts, 't/order.cts'])).toEqual({ status: 0, out: '' });
     // The CJS declarations carry the real types, not `any`.
-    const probe = tsc(consumer, [...node16, 't/probe.cts']);
+    const probe = tsc(consumer, [...cts, 't/probe.cts']);
     expect(probe.status).not.toBe(0);
     expect(probe.out).toContain('TS2322');
     // Through 4.8.23: TS2307 on every subpath (node10 ignores `exports`; no typesVersions).
     expect(
       tsc(consumer, [
         '--noEmit', '--strict', '--module', 'commonjs', '--moduleResolution', 'node10',
-        '--ignoreDeprecations', '5.0', '--esModuleInterop', '--types', 'node', 't/c.ts',
+        '--ignoreDeprecations', '6.0', '--esModuleInterop', '--types', 'node', 't/c.ts',
       ])
     ).toEqual({ status: 0, out: '' });
   }, 120_000);

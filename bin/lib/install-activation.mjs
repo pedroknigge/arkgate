@@ -28,6 +28,8 @@ export function inspectCodexInstallActivation(root, enabled) {
 export function reportPartialInstall({
   root,
   tools,
+  withMcp,
+  codexHome,
   results,
   homeResults,
   earlyWritten,
@@ -60,9 +62,15 @@ export function reportPartialInstall({
   for (const relativePath of written) console.error(`  - ${relativePath}`);
   console.error('Failed:');
   for (const failure of failed) console.error(`  - ${failure.target}: ${failure.reason}`);
+  const rerun = [
+    '--install-agent-gates',
+    ...(tools.size > 0 ? ['--tools', [...tools].join(',')] : []),
+    ...(withMcp ? ['--with-mcp'] : []),
+    ...(codexHome ? ['--codex-home'] : []),
+  ].join(' ');
   console.error('Recovery:');
   console.error(
-    `  - Fix the listed path or permission error, then re-run ${arkCommand(root, 'ark-check', `--install-agent-gates${tools.size > 0 ? ` --tools ${[...tools].join(',')}` : ''}`)}.`
+    `  - Fix the listed path or permission error, then re-run ${arkCommand(root, 'ark-check', rerun)}.`
   );
   console.error('  - Existing customized files were preserved; no destructive rollback was attempted.');
   if (tools.has('codex')) {
@@ -81,7 +89,7 @@ export function printCodexActivationHandoff(root, configuredOnDisk, runtimeActiv
   console.log(
     configuredOnDisk
       ? `  Restart Codex, then call ark_identity with expectedRoot "${path.resolve(root)}".`
-      : '  Repair `.codex/config.toml`, then restart Codex and call ark_identity.'
+      : '  Repair `.codex/config.toml` (first remove an ark entry that is inline or dotted, not a [mcp_servers.ark] table), then restart Codex and call ark_identity.'
   );
   console.log('  Do not trust MCP verdicts before the project identity matches.');
 }

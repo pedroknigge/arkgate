@@ -34,6 +34,8 @@
  *   src/domain/arkRunDoctor.ts → bin/lib/ark-run-doctor.mjs
  *   src/domain/arkOrderDoctor.ts → bin/lib/ark-order-doctor.mjs
  *   src/domain/persistenceWriteHint.ts → bin/lib/persistence-write-hint.mjs
+ *   src/domain/sourceText.ts → bin/lib/source-text.mjs
+ *   src/domain/testTitles.ts → bin/lib/test-titles.mjs
  *   src/domain/literalPathDrift.ts → bin/lib/literal-path-drift.mjs
  *   src/domain/classSourceScan.ts → bin/lib/class-source-scan.mjs
  *   src/domain/orphanModules.ts → bin/lib/orphan-modules.mjs
@@ -181,6 +183,16 @@ const MODULES = [
     canonical: 'src/domain/persistenceWriteHint.ts',
     derived: 'bin/lib/persistence-write-hint.mjs',
     label: 'persistence driver import + receiver-bound write evidence (ArkRules / ArkOrder)',
+  },
+  {
+    canonical: 'src/domain/sourceText.ts',
+    derived: 'bin/lib/source-text.mjs',
+    label: 'comments, strings, templates, JSX text and regex literals told apart from code',
+  },
+  {
+    canonical: 'src/domain/testTitles.ts',
+    derived: 'bin/lib/test-titles.mjs',
+    label: 'titles of the tests that a file declares and does not disable (ArkRules coverage)',
   },
   {
     canonical: 'src/domain/arkOrderTypes.ts',

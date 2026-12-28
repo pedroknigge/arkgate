@@ -27,6 +27,10 @@ name: CI
 # - Test matrix gate: add to protection once this job has reported on main
 #   (it aggregates Node, Workspace portability, and Onboarding matrix cells).
 # Matrix cells are never required directly; each matrix has an always() aggregate gate.
+#
+# Node versions: jobs that install devDependencies run on Node 24 (vitest 5, tsup 9, Stryker 10
+# and fast-check 5 need Node 22+). The package supports Node 18+, so node-compat and the
+# packed-candidate jobs run the built artifact on the older versions.
 on:
   push:
     branches: [main]
@@ -61,7 +65,7 @@ jobs:
       node_versions: ${{ steps.decide.outputs.node_versions }}
       journey_fixtures: ${{ steps.journeys.outputs.fixtures }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -132,10 +136,10 @@ jobs:
     if: needs.ci-profile.outputs.docs_only != 'true' && needs.ci-profile.outputs.hygiene != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
@@ -143,7 +147,7 @@ jobs:
         run: npm run test:z07:pr -- --json --out z07-feedback.pr.json
       - name: Full Z07 non-mutation corpus under 40 seconds
         run: npm run test:z07:nonmutation -- --json --out z07-feedback.full.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: z07-feedback-${{ github.sha }}
@@ -155,22 +159,24 @@ jobs:
     if: needs.ci-profile.outputs.docs_only != 'true' && needs.ci-profile.outputs.hygiene != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
       - run: npm run test:adapter-parity
-      - name: Real ESLint run (eslint + @typescript-eslint/parser, outside the repo tree)
+      - name: Real ESLint run (eslint 9 and 10 + @typescript-eslint/parser, outside the repo tree)
         env:
-          ARK_ESLINT_DEPS: ${{ runner.temp }}/real-eslint
           ARK_REQUIRE_REAL_ESLINT: '1'
         run: |
-          mkdir -p "$ARK_ESLINT_DEPS"
-          npm install --prefix "$ARK_ESLINT_DEPS" --no-save --no-audit --no-fund eslint@9.39.5 @typescript-eslint/parser@8.71.0 typescript@6.0.3
-          npx vitest run tests/unit/eslint/realEslint.test.ts
+          for eslint in 9.39.5 10.17.0; do
+            export ARK_ESLINT_DEPS="$RUNNER_TEMP/real-eslint-$eslint"
+            mkdir -p "$ARK_ESLINT_DEPS"
+            npm install --prefix "$ARK_ESLINT_DEPS" --no-save --no-audit --no-fund "eslint@$eslint" @typescript-eslint/parser@8.77.0 typescript@6.0.3
+            npx vitest run tests/unit/eslint/realEslint.test.ts
+          done
 
   workspace-portability:
     name: Workspace portability / ${{ matrix.os }}
@@ -184,10 +190,10 @@ jobs:
         # macOS arm64 (macos-latest) can queue 20+ min on capacity; portability is OS-level.
         os: [ubuntu-latest, macos-26-intel, windows-latest]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
@@ -216,10 +222,10 @@ jobs:
       matrix:
         fixture: ${{ fromJSON(needs.ci-profile.outputs.onboarding_fixtures) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
@@ -296,18 +302,22 @@ jobs:
     if: needs.ci-profile.outputs.run_perf == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The committed budgets are calibrated on Node 20.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
       - name: Enforce Phase Z performance budgets
         run: npm run bench:scale -- --sizes 1000,10000,50000 --runs 5 --fail-budget --json --out performance.v3.json
       - name: Hook-path end-to-end budgets (U06)
         run: node scripts/hook-path-bench.mjs --sizes 1000,10000 --runs 20 --fail-budget --json --out hook-performance.v4.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: performance-z07-${{ github.sha }}
@@ -322,14 +332,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run test:fuzz
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: fuzz-pr-${{ github.sha }}
@@ -348,12 +358,12 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - name: Build dist once
@@ -373,12 +383,12 @@ jobs:
 
       - name: Upload Vitest blob (full matrix only)
         if: needs.ci-profile.outputs.full_matrix == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vitest-blob-${{ matrix.shard }}
-          path: .vitest-reports
+          path: .vitest/blob
           if-no-files-found: error
-          # `.vitest-reports` is a dot directory; upload-artifact skips hidden files by default.
+          # `.vitest` is a dot directory; upload-artifact skips hidden files by default.
           include-hidden-files: true
 
   # Required status check name: "build" (branch protection). Always runs.
@@ -396,13 +406,13 @@ jobs:
           echo "test-suite result: ${{ needs.test-suite.result }}" >&2
           exit 1
 
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - run: npm ci
@@ -453,16 +463,16 @@ jobs:
       # second suite.
       - name: Download Vitest shard blobs
         if: needs.ci-profile.outputs.full_matrix == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: vitest-blob-*
-          path: .vitest-reports
+          path: .vitest/blob
           merge-multiple: true
 
       - name: Coverage merge (full matrix only)
         if: needs.ci-profile.outputs.full_matrix == 'true'
         run: >-
-          npx vitest --mergeReports .vitest-reports --coverage
+          npx vitest --mergeReports .vitest/blob --coverage
           --coverage.reporter=text-summary --coverage.reporter=json-summary
 
       - name: Build
@@ -476,16 +486,16 @@ jobs:
         if: needs.ci-profile.outputs.run_packed == 'true'
         run: npm run check:release-artifacts -- --out release-artifacts
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.ci-profile.outputs.run_packed == 'true'
         with:
           name: release-artifacts-${{ github.sha }}
           path: release-artifacts
 
       - name: Restore ArkGate facts cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .ark/cache
+          path: ${{ runner.temp }}/arkgate-cache
           key: arkgate-facts-${{ runner.os }}-${{ hashFiles('ark.config.json', 'tsconfig.json') }}-${{ github.sha }}
           restore-keys: |
             arkgate-facts-${{ runner.os }}-${{ hashFiles('ark.config.json', 'tsconfig.json') }}-
@@ -497,7 +507,7 @@ jobs:
       # never silently rot below 100% coverage of src.
       - name: Architecture gate (ark-check)
         env:
-          ARK_CACHE_DIR: .ark/cache
+          ARK_CACHE_DIR: ${{ runner.temp }}/arkgate-cache
           ARK_POLICY_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
           LAW_ONLY: ${{ needs.ci-profile.outputs.law_only }}
           ACTOR: ${{ github.actor }}
@@ -530,15 +540,42 @@ jobs:
       matrix:
         node: ${{ fromJSON(needs.ci-profile.outputs.node_versions) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: ${{ matrix.node }}
+          fetch-depth: 0 # check:architecture reads the contract of the base branch
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Production dependencies only
+        run: npm ci --omit=dev
       - run: npm run check:js
+      - name: Load every entry that has no optional peer (ESM and CommonJS)
+        run: |
+          node --input-type=module -e "
+            import { createRequire } from 'node:module';
+            const require = createRequire(process.cwd() + '/package.json');
+            for (const entry of ['arkgate', 'arkgate/eslint', 'arkgate/order', 'arkgate/runtime']) {
+              await import(entry);
+              require(entry);
+            }
+          "
       - run: node bin/ark-check.mjs --version
+      - run: npm run check:architecture
+      - name: Set up a new project and check it
+        run: |
+          project="$(mktemp -d)"
+          mkdir -p "$project/src/domain"
+          echo '{ "name": "new-project" }' > "$project/package.json"
+          echo 'export const a = 1;' > "$project/src/domain/a.ts"
+          node bin/ark.mjs start --root "$project" --apply --yes --no-install --preset hexagonal --tools claude
+          node bin/ark-check.mjs --root "$project" --install-agent-gates --tools claude
+          node bin/ark-check.mjs --root "$project" --config ark.config.json --strict-merge
 
   # Packed consumer matrix: full = 4 Node × 3 PMs × TS 5/6/7; PR slim = Node 20 + npm only.
   # The checkout is orchestration only; every product command resolves from the exact
@@ -554,16 +591,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.ci-profile.outputs.ts_compat_include) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
 
       - name: Install pinned Corepack
         run: npm install --global corepack@0.32.0
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-artifacts-${{ github.sha }}
           path: ${{ runner.temp }}/release-artifacts
@@ -574,10 +611,10 @@ jobs:
           --artifact-dir "${{ runner.temp }}/release-artifacts/gate"
           --package-manager "${{ matrix.pm.name }}"
           --manager-version "${{ matrix.pm.version }}"
-          --typescript 5.9.3,6.0.3,7.0.2
+          --typescript 5.9.3,6.0.3,7.1.2
           --out "${{ runner.temp }}/ts-compat/report.json"
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ts-compat-node-${{ matrix.node }}-${{ matrix.pm.name }}-${{ github.sha }}
@@ -592,7 +629,7 @@ jobs:
     needs: [ci-profile, build, ts-compat]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/require-scheduled
         with:
           label: Packed TypeScript matrix
@@ -615,16 +652,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.ci-profile.outputs.gallery_include) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
 
       - name: Install pinned Corepack
         run: npm install --global corepack@0.32.0
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-artifacts-${{ github.sha }}
           path: ${{ runner.temp }}/release-artifacts
@@ -637,7 +674,7 @@ jobs:
           --manager-version "${{ matrix.pm.version }}"
           --out "${{ runner.temp }}/gallery-clean-room/report.json"
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: gallery-clean-room-${{ matrix.pm.name }}-${{ github.sha }}
@@ -650,7 +687,7 @@ jobs:
     needs: [ci-profile, build, gallery-clean-room]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/require-scheduled
         with:
           label: Gallery matrix
@@ -670,16 +707,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
 
       - name: Pin npm used by temporary consumers
         run: npm install --global npm@10.8.2
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-artifacts-${{ github.sha }}
           path: ${{ runner.temp }}/release-artifacts
@@ -690,7 +727,7 @@ jobs:
           --artifact-dir "${{ runner.temp }}/release-artifacts/gate"
           --out "${{ runner.temp }}/managed-upgrade-candidate/report.json"
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: managed-upgrade-candidate-${{ github.sha }}
@@ -703,7 +740,7 @@ jobs:
     needs: [ci-profile, build, managed-upgrade-candidate]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/require-scheduled
         with:
           label: Managed-upgrade matrix
@@ -725,16 +762,16 @@ jobs:
       matrix:
         fixture: ${{ fromJSON(needs.ci-profile.outputs.journey_fixtures) }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
 
       - name: Pin npm used by the temporary journey project
         run: npm install --global npm@10.8.2
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-artifacts-${{ github.sha }}
           path: ${{ runner.temp }}/release-artifacts
@@ -746,7 +783,7 @@ jobs:
           --artifact-dir "${{ runner.temp }}/release-artifacts/gate"
           --out "${{ runner.temp }}/journey"
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: journey-${{ matrix.fixture }}-${{ github.sha }}
@@ -759,7 +796,7 @@ jobs:
     needs: [ci-profile, build, journey]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/require-scheduled
         with:
           label: Journey matrix

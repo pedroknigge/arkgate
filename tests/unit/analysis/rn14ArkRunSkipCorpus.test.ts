@@ -121,18 +121,25 @@ function runCheck(root: string, extra: string[] = []) {
   };
 }
 
+/** Preflights the file as the change that brings it into the tree. */
 async function preflightFile(root: string, relativePath: string) {
   const loaded = await loadTypeScript(root);
   expect(loaded.ts).toBeTruthy();
   const config = JSON.parse(fs.readFileSync(path.join(root, 'ark.config.json'), 'utf8'));
-  const content = fs.readFileSync(path.join(root, relativePath), 'utf8');
-  return prepareChangeFromRoot({
-    root,
-    config,
-    configSource: path.join(root, 'ark.config.json'),
-    changes: [{ path: relativePath, content }],
-    ts: loaded.ts,
-  });
+  const file = path.join(root, relativePath);
+  const content = fs.readFileSync(file, 'utf8');
+  fs.rmSync(file);
+  try {
+    return prepareChangeFromRoot({
+      root,
+      config,
+      configSource: path.join(root, 'ark.config.json'),
+      changes: [{ path: relativePath, content }],
+      ts: loaded.ts,
+    });
+  } finally {
+    fs.writeFileSync(file, content);
+  }
 }
 
 function runMcpCheck(root: string) {

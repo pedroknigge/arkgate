@@ -58,29 +58,29 @@
       "targets": [
         {
           "file": "src/kernel/semanticAnalysis.ts",
-          "startLine": 18,
-          "endLine": 258
+          "startLine": 22,
+          "endLine": 468
         }
       ]
     },
     {
       "id": "host-capabilities",
-      "note": "The old 10-92 pin started inside the host-support import and stopped mid-return. The hard-write merge fix inserted hostHookFileMergeable above HOST_ENFORCEMENT_SUPPORT and a merge guard into validateHardWriteRequest; the pin now covers hostHookFileMergeable through the end of validateHardWriteRequest (32-133). The pinned-npx prefix (npxArkgatePrefixLength import plus one line in arkMcpInvocation) moved the write-path-capabilities pin from 39-176 to 40-178 on the same code.",
+      "note": "The old 10-92 pin started inside the host-support import and stopped mid-return. The hard-write merge fix inserted hostHookFileMergeable above HOST_ENFORCEMENT_SUPPORT and a merge guard into validateHardWriteRequest; the pin now covers hostHookFileMergeable through the end of validateHardWriteRequest (32-133). The pinned-npx prefix (npxArkgatePrefixLength import plus one line in arkMcpInvocation) moved the write-path-capabilities pin from 39-176 to 40-178 on the same code, and the turn-hooks import to 41-179.",
       "targets": [
         {
           "file": "bin/lib/enforcement-profiles.mjs",
-          "startLine": 32,
-          "endLine": 133
+          "startLine": 34,
+          "endLine": 135
         },
         {
           "file": "bin/lib/write-path-capabilities.mjs",
-          "startLine": 40,
-          "endLine": 178
+          "startLine": 41,
+          "endLine": 179
         },
         {
           "file": "bin/lib/write-path-detect.mjs",
           "startLine": 11,
-          "endLine": 118
+          "endLine": 121
         }
       ]
     },
@@ -100,19 +100,19 @@
       "targets": [
         {
           "file": "bin/lib/analysis-completeness.mjs",
-          "startLine": 162,
-          "endLine": 222
+          "startLine": 163,
+          "endLine": 223
         }
       ]
     },
     {
       "id": "resolved-candidate-facts",
-      "note": "resolvedCompilerInputPaths body after its TypeScript-API guard (realpath + candidate collection) through resolveRelativeFallback and resolveDependency (unresolved / resolved-project / resolved-external). The readConfigFile guard line stays outside the pin. The arkorder/arkrun receiver-trace merges shifted the same code to 739-789. The memory pass (lazy source reads, path reuse, resolution memo) shifted it to 786-839. The ArkRun effective-intent-prefix import shifted it to 787-840. #367 package-extends message shifted the same body to 811-864.",
+      "note": "resolvedCompilerInputPaths body after its TypeScript-API guard (realpath + candidate collection) through resolveRelativeFallback and resolveDependency (unresolved / resolved-project / resolved-external). The readConfigFile guard line stays outside the pin. The arkorder/arkrun receiver-trace merges shifted the same code to 739-789. The memory pass (lazy source reads, path reuse, resolution memo) shifted it to 786-839. The ArkRun effective-intent-prefix import shifted it to 787-840. #367 package-extends message shifted the same body to 811-864. The resolutionInputs overlay in compilerContext put the same body at 847-899.",
       "targets": [
         {
           "file": "bin/lib/resolved-candidate-facts.mjs",
-          "startLine": 817,
-          "endLine": 870
+          "startLine": 891,
+          "endLine": 1120
         }
       ]
     },
@@ -123,8 +123,8 @@
       "targets": [
         {
           "file": "bin/lib/managed-upgrade.mjs",
-          "startLine": 246,
-          "endLine": 280
+          "startLine": 308,
+          "endLine": 336
         }
       ]
     },
@@ -134,8 +134,8 @@
       "targets": [
         {
           "file": "bin/lib/resident-hook.mjs",
-          "startLine": 152,
-          "endLine": 199
+          "startLine": 155,
+          "endLine": 207
         }
       ]
     },
@@ -156,8 +156,8 @@
       "targets": [
         {
           "file": "src/domain/layerMatch.ts",
-          "startLine": 1300,
-          "endLine": 1332
+          "startLine": 1405,
+          "endLine": 1437
         }
       ]
     },
@@ -178,8 +178,8 @@
       "targets": [
         {
           "file": "src/domain/invariantCoverage.ts",
-          "startLine": 906,
-          "endLine": 964
+          "startLine": 849,
+          "endLine": 907
         }
       ]
     },
@@ -189,13 +189,13 @@
       "targets": [
         {
           "file": "src/domain/invariantCoverage.ts",
-          "startLine": 244,
-          "endLine": 263
+          "startLine": 248,
+          "endLine": 267
         },
         {
           "file": "src/domain/invariantCoverage.ts",
-          "startLine": 767,
-          "endLine": 771
+          "startLine": 711,
+          "endLine": 715
         }
       ]
     },
@@ -205,8 +205,8 @@
       "targets": [
         {
           "file": "src/kernel/workflow/Saga.ts",
-          "startLine": 186,
-          "endLine": 236
+          "startLine": 276,
+          "endLine": 351
         }
       ]
     }

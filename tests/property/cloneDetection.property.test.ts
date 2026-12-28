@@ -2,7 +2,7 @@
  * ADR 0038 — copies across a wall: properties of the pure clone core.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   CLONE_GRAM,
   CLONE_MIN_TOKENS,
@@ -84,8 +84,8 @@ describe('clone detection properties', () => {
     expect(CLONE_MIN_TOKENS).toBeGreaterThanOrEqual(CLONE_WINDOW + CLONE_GRAM - 1);
   });
 
-  it('a planted identical run of at least 50 tokens is always found', () => {
-    runFuzz(
+  it('a planted identical run of at least 50 tokens is always found', async () => {
+    await runFuzz(
       'clone-detection-winnowing-guarantee',
       fc.property(noise, noise, noise, noise, run, (beforeA, afterA, beforeB, afterB, body) => {
         const a = plant(beforeA, body, afterA);
@@ -117,8 +117,8 @@ describe('clone detection properties', () => {
     );
   });
 
-  it('families do not depend on file order', () => {
-    runFuzz(
+  it('families do not depend on file order', async () => {
+    await runFuzz(
       'clone-detection-order-independent',
       fc.property(
         run,
@@ -146,8 +146,8 @@ describe('clone detection properties', () => {
     );
   });
 
-  it('renaming every identifier keeps the candidate but fails name agreement', () => {
-    runFuzz(
+  it('renaming every identifier keeps the candidate but fails name agreement', async () => {
+    await runFuzz(
       'clone-detection-renamed-copy',
       fc.property(noise, noise, run, (before, after, body) => {
         fc.pre(body.some((token) => token.kind === TOKEN_IDENT));

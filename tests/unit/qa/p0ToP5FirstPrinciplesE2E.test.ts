@@ -47,7 +47,8 @@ describe('P0–P5 First-Principles Architectural Improvements — End-to-End QA'
       const fileB = path.join(root, 'src/domain/b.ts');
       const sourceA = "import { b } from './b';\nexport const a = b + 1;\n";
       const sourceB = "import { a } from './a';\nexport const b = a + 1;\n";
-      fs.writeFileSync(fileA, sourceA);
+      // The write makes the cycle: a cycle that is already on disk does not block an edit.
+      fs.writeFileSync(fileA, 'export const a = 1;\n');
       fs.writeFileSync(fileB, sourceB);
 
       const gate = createAICodeGate({

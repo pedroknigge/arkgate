@@ -99,7 +99,7 @@ When inter-layer edges are already green but business rules still live as spaghe
 
 ```bash
 ark-check --rules-inventory --json
-# MCP: ark_rules_inventory
+# optional MCP server: ark_rules_inventory
 ```
 
 Output is **honest counts** (inventoried / under-contract / frozen) — never a score. A
@@ -112,6 +112,10 @@ through `/ark-adopt` editing `arkrules/<Layer>.json` (ADR 0015 — no new skill 
 Report residual as **`[Layer]`** (import edges / baseline) vs **`[ArkRules]`** (inventory /
 structure / invariants). Case study shape:
 [arkrules-migration-case-study.md](plans/README.md).
+
+**Upgrade with your own files:** `ark upgrade --apply` updates the package and the managed files.
+Files with your edits, your own Ark hook launcher, and an MCP registration that you removed stay as
+they are ([exit codes and rules](agent-guide.md#multi-project-mcp-and-upgrade-honesty-456)).
 
 **Upgrade note (4.0):** `ark upgrade --no-install` can refresh skills/gates while leaving
 `package.json` on an older pin—doctor exposes `packageVersionTruth` when the CLI is ahead.
@@ -136,7 +140,7 @@ Re-run the check; the remainder should now be genuine debt.
 ## 4. Freeze only the genuine debt
 
 ```bash
-ark-check --update-baseline    # writes .ark-baseline.json — commit it
+ark-check --update-baseline --contract-session    # writes .ark-baseline.json — commit it
 ```
 
 If Ark still refuses (a single edge dominates), the contract is still wrong — go back to
@@ -150,7 +154,8 @@ violations — the ratchet only moves toward zero.
 ### Law then product (when a rule needs a folder that does not exist yet)
 
 `mixed-law-and-product` still requires law files (`ark.config.json`, `arkrules/`,
-`.ark-baseline.json`) to travel without product. When the product folder is not there
+`.ark-baseline.json`) to travel without product. Only the first adoption is free of this rule: the
+team base has no contract yet. When the product folder is not there
 yet, do **not** freeze the empty-scope finding. Sequence:
 
 1. **Law PR (advisory or placeholder):** declare the ArkRule as `advisory`, *or* point
@@ -198,7 +203,7 @@ applicable) so new keys carry the sensor. Do not treat stale v1 rows as a wildca
   work over; interleaved transactions aren't a pure relocation — flag them.
 
 `/ark-autopilot` resolves each cluster at the root cause; fixing a frozen violation shrinks the
-baseline permanently. Re-freeze lower with `--update-baseline` as you go.
+baseline permanently. Re-freeze lower with `--update-baseline --contract-session` as you go.
 
 ## 6. Shape residual — extraction cards (judgment assist, P05)
 

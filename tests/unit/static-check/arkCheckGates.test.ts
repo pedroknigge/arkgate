@@ -57,7 +57,7 @@ describe('ark-check --require-gates', () => {
     expect(payload.ok).toBe(false);
     expect(payload.error).toBe('missing-gates');
     expect(payload.missing).toContain('AGENTS.md');
-    expect(payload.missing).toContain('.mcp.json');
+    expect(payload.missing.join('\n')).not.toMatch(/mcp/);
     expect(payload.missing).toContain('.github/workflows/*.yml running ark-check');
   });
 
@@ -112,7 +112,7 @@ describe('ark-check --require-gates', () => {
   it('rejects placeholder AGENTS, MCP, and non-fail-closed workflow artifacts', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-require-semantic-'));
     writeGovernedFixture(root);
-    expect(runInstallAgentGates(root).status).toBe(0);
+    expect(runInstallAgentGates(root, ['--with-mcp']).status).toBe(0);
     const agentsPath = path.join(root, 'AGENTS.md');
     const mcpPath = path.join(root, '.mcp.json');
     const workflowPath = path.join(root, '.github/workflows/ark-check.yml');
@@ -132,7 +132,7 @@ describe('ark-check --require-gates', () => {
     expect(hasArkWorkflow(root)).toBe(false);
     expect(missingGates(root)).toEqual([
       'AGENTS.md',
-      '.mcp.json',
+      '.mcp.json ark server bound to this project (repair it, or remove the optional entry)',
       '.github/workflows/*.yml running ark-check',
     ]);
 
@@ -302,6 +302,22 @@ describe('ark-check --require-gates', () => {
     writeHooks((hooks) => {
       hooks.hooks.SessionStart[0].hooks[0].type = 'prompt';
     });
+    expectCompactMissing();
+
+    const argumentsOf = (command: string) => command.slice(command.indexOf(' --') + 1);
+    const writeLauncher = (launcher: string, end = '') =>
+      writeCommands(`${launcher} ${argumentsOf(sessionCommand)}${end}`, `${launcher} ${argumentsOf(preToolCommand)}${end}`);
+    for (const own of ['bash scripts/ark-gate.sh', 'AGENT_HOST=codex node "./tools/agent hook.mjs"', 'MODE=ci npx arkgate-mcp']) {
+      writeLauncher(own);
+      expect(missingGates(root), own).toEqual([]);
+    }
+    for (const none of ['echo', 'env A=1 true', '/bin/echo', 'true || bash scripts/ark-gate.sh', 'npx arkgate-mcp ark-mcp']) {
+      writeLauncher(none);
+      expectCompactMissing();
+    }
+    writeLauncher('bash scripts/ark-gate.sh', ' || true');
+    expectCompactMissing();
+    writeCommands(`bash scripts/ark-gate.sh ${argumentsOf(sessionCommand)}`, 'bash scripts/ark-gate.sh --hook --root ../other --config ark.config.json');
     expectCompactMissing();
 
     const windowsRoot = root.replaceAll('/', '\\');
@@ -641,7 +657,9 @@ describe('ark init', () => {
     expect(fs.existsSync(path.join(root, '.ark/reports/origin.json'))).toBe(false);
     expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain('## Compact router');
     expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).not.toContain('## Skill routing (expert depth');
-    expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain('ark_manifest');
+    expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain(
+      'Only if the optional Ark MCP server is registered'
+    );
     expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain('ark://manifest');
     expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain('ark_identity');
   });
@@ -780,8 +798,6 @@ describe('ark-check --install-agent-gates instruction-tier tools', () => {
       const rule = fs.readFileSync(path.join(root, file), 'utf8');
       // Same canonical contract: check command and bound/compatibility manifest surfaces cannot drift.
       expect(rule).toContain('npx ark-check --root . --config ark.config.json --strict-config');
-      expect(rule).toContain('ark_manifest');
-      expect(agents).toContain('ark_manifest');
       expect(rule).toContain('ark://manifest');
       expect(agents).toContain('ark://manifest');
     }

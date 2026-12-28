@@ -164,6 +164,121 @@ describe('canonical semantic analysis', () => {
     ).toEqual(['fetch']);
   });
 
+  it('binds a file only when it declares a name it must look up, without touching the disk', () => {
+    let programs = 0;
+    const probes: string[] = [];
+    const record =
+      <Result>(probe: (name: string) => Result) =>
+      (name: string) => {
+        probes.push(name);
+        return probe(name);
+      };
+    const countingTs = {
+      ...ts,
+      createProgram(rootNames: readonly string[], options: ts.CompilerOptions, host: ts.CompilerHost) {
+        programs += 1;
+        return ts.createProgram(rootNames, options, {
+          ...host,
+          directoryExists: record((name) => host.directoryExists?.(name) ?? false),
+          getDirectories: record((name) => host.getDirectories?.(name) ?? []),
+          realpath: record((name) => host.realpath?.(name) ?? name),
+        });
+      },
+    };
+    const names = (text: string, kind = ts.ScriptKind.TS) => {
+      programs = 0;
+      return collectForbiddenCapabilityUses(countingTs, source(text, kind), [
+        'Date.now',
+        'fetch',
+      ]).map(({ name }) => name);
+    };
+
+    expect(names('import { a } from "./a";\nconst t: Date = a; Date.now(); fetch(t);')).toEqual([
+      'Date.now',
+      'fetch',
+    ]);
+    expect(programs).toBe(0);
+
+    expect(names('import { fetch } from "./port";\nfetch(); Date.now();')).toEqual(['Date.now']);
+    expect(programs).toBe(1);
+
+    // JavaScript declares by assignment: no syntactic declaration, still a local name.
+    expect(names('Date.now = () => 1;\nDate.now();', ts.ScriptKind.JS)).toEqual([]);
+    expect(programs).toBe(1);
+    expect(probes).toEqual([]);
+  });
+
+  it('keeps single-file binding off for a complete global read into a function local', () => {
+    let programs = 0;
+    const countingTs = {
+      ...ts,
+      createProgram(...args: Parameters<typeof ts.createProgram>) {
+        programs += 1;
+        return ts.createProgram(...args);
+      },
+    };
+    const names = (text: string) => {
+      programs = 0;
+      return collectForbiddenCapabilityUses(countingTs, source(text), ['process', 'Date.now']).map(
+        ({ name }) => name
+      );
+    };
+
+    expect(names('function f() { const env = process.env; return env.HOME; }')).toEqual(['process']);
+    expect(programs).toBe(0);
+    // Two aliases, two passes: still one binding of the file.
+    expect(names('const f = () => C.now(); function g() { const C2 = Date; C2.now(); } const C = Date;'))
+      .toEqual(['Date.now', 'Date.now']);
+    expect(programs).toBe(1);
+  });
+
+  it('follows a destructured parent that is itself an entry', () => {
+    // ark-check asks for the layer list and the capability entries in one call.
+    for (const text of [
+      'const { Date: D } = globalThis; D.now();',
+      'const { Date: { now } } = globalThis;',
+      'function f() { const C = Date; return C.now(); }',
+    ]) {
+      const names = collectForbiddenCapabilityUses(ts, source(text), ['Date', 'Date.now']).map(
+        ({ name }) => name
+      );
+      expect(names, text).toEqual(expect.arrayContaining(['Date', 'Date.now']));
+    }
+  });
+
+  it('counts a require that the file only declares as the real one', () => {
+    for (const text of [
+      'declare const require: any; require("./db");',
+      'declare function require(id: string): any; require("./db");',
+    ]) {
+      expect(dependencyShape(extractSemanticDependencies(ts, source(text))), text).toEqual([
+        { specifier: './db', kind: 'require', line: 1, typeOnly: false, unresolved: false },
+      ]);
+    }
+  });
+
+  it('reads the same dependencies from nodes a caller already collected', () => {
+    const input = source(
+      'import a from "a"; export * from "b"; { require("c"); } import d = require("d"); import(e);'
+    );
+    const nodes: ts.Node[] = [];
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isImportDeclaration(node) ||
+        ts.isExportDeclaration(node) ||
+        ts.isImportEqualsDeclaration(node) ||
+        ts.isCallExpression(node)
+      ) {
+        nodes.push(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(input);
+    expect(extractSemanticDependencies(ts, input, nodes)).toEqual(
+      extractSemanticDependencies(ts, input)
+    );
+  });
+
   it('returns no capability uses for an empty policy and top-level declarations', () => {
     const input = source(
       [
@@ -218,6 +333,52 @@ describe('canonical semantic analysis', () => {
       { source: 'class console { static log() {} } console.log()', expected: [] },
       { source: 'const globalThis = { Date: { now: () => 1 } }; globalThis.Date.now()', expected: [] },
       { source: 'const fetcher = { fetch() {} }; fetcher.fetch()', expected: [] },
+      { source: 'Date!.now()', expected: ['Date.now'] },
+      { source: '(Date as any).now()', expected: ['Date.now'] },
+      { source: '(fetch).call(null)', expected: ['fetch'] },
+      { source: 'const d = Date!; d.now()', expected: ['Date.now'] },
+      { source: 'let x; ({ now: x } = Date);', expected: ['Date.now'] },
+      { source: 'let x; ({ Date: { now: x } } = globalThis);', expected: ['Date.now'] },
+      { source: 'const { Date: { now } } = globalThis;', expected: ['Date.now'] },
+      { source: "const { ['now']: x } = Date;", expected: ['Date.now'] },
+      { source: 'function f({ now } = Date) { return now(); }', expected: ['Date.now'] },
+      { source: 'export default fetch;', expected: ['fetch'] },
+      { source: 'const fetch = 1; export default fetch;', expected: [] },
+      { source: 'let x; const Date = { now: 1 }; ({ now: x } = Date);', expected: [] },
+      { source: 'let x; ({ parse: x } = Date);', expected: [] },
+      { source: 'interface fetch { a: 1 } export default fetch;', expected: [] },
+      // A declaration with no runtime value does not shadow the global.
+      { source: 'declare const Date: { now(): number }; Date.now()', expected: ['Date.now'] },
+      { source: 'declare function fetch(u: string): unknown; fetch("/x")', expected: ['fetch'] },
+      { source: 'declare namespace console { function log(): void } console.log()', expected: ['console'] },
+      { source: 'declare class console { static log(): void } console.log()', expected: ['console'] },
+      { source: 'export {}; declare global { var fetch: any } fetch("/x")', expected: ['fetch'] },
+      { source: 'interface Date { a: 1 } declare const Date: { now(): number }; Date.now()', expected: ['Date.now'] },
+      { source: 'interface console { a: 1 } console.log()', expected: ['console'] },
+      { source: 'type fetch = () => void; fetch()', expected: ['fetch'] },
+      { source: 'import type { fetch } from "./port"; fetch()', expected: ['fetch'] },
+      { source: 'import { type fetch } from "./port"; fetch()', expected: ['fetch'] },
+      { source: 'declare const fetch: any; export default fetch;', expected: ['fetch'] },
+      { source: 'import type { fetch } from "./port"; export default fetch;', expected: [] },
+      { source: 'interface console { a: 1 } class console { static log() {} } console.log()', expected: [] },
+      { source: 'function fetch(a: 1): void; function fetch() {} fetch()', expected: [] },
+      { source: 'import fetch from "./port"; fetch()', expected: [] },
+      { source: 'import * as console from "./port"; console.log()', expected: [] },
+      { source: 'declare const Date: any; function f(Date: any) { Date.now(); }', expected: [] },
+      { source: 'declare const Date: any; function f() { const Date = { now() {} }; Date.now(); }', expected: [] },
+      // Aliases follow their own scope.
+      { source: 'function f() { const C = Date; return C.now(); }', expected: ['Date.now'] },
+      { source: 'const f = () => C.now(); const C = Date;', expected: ['Date.now'] },
+      { source: 'function f() { const g = globalThis; { const C = g.Date; C.now(); } }', expected: ['Date.now'] },
+      { source: 'class A { m() { const C = (Date as any)!; return C.now(); } }', expected: ['Date.now'] },
+      { source: 'const { Date: D } = globalThis; D.now()', expected: ['Date.now'] },
+      { source: 'function f() { const { Date } = globalThis; return Date.now(); }', expected: ['Date.now'] },
+      { source: 'function f({ Date: D } = globalThis) { return D.now(); }', expected: ['Date.now'] },
+      { source: 'const { a: { now } = Date } = x;', expected: ['Date.now'] },
+      { source: 'function f() { const C = Date; } function g(C: any) { C.now(); }', expected: [] },
+      { source: 'function f() { const C = Date; { const C = { now() {} }; C.now(); } }', expected: [] },
+      { source: 'function f(Date: any) { const C = Date; return C.now(); }', expected: [] },
+      { source: 'const { Date: D } = { Date: { now() {} } }; D.now()', expected: [] },
     ];
     let falseNegatives = 0;
     let falsePositives = 0;
@@ -241,5 +402,112 @@ describe('canonical semantic analysis', () => {
 
     expect(falseNegatives).toBe(0);
     expect(falsePositives / expectedNegatives).toBeLessThan(0.005);
+  });
+
+  it('counts one use once when it is found through a wrapper and through its identifier', () => {
+    for (const text of ['(fetch).call(null)', 'fetch!.call(null)', 'let x; ({ fetch: x } = globalThis);']) {
+      expect(collectForbiddenCapabilityUses(ts, source(text), ['fetch']), text).toHaveLength(1);
+    }
+  });
+
+  it.each<[code: string, expected: string[]]>([
+    ['(process as NodeJS.Process).env.PORT;', ['process.env']],
+    ['process!.env;', ['process.env']],
+    ['(process as any)?.env;', ['process.env']],
+    ['(globalThis as any).process.env;', ['process.env']],
+    ['(Date as any).now();', ['Date.now']],
+    ['(process as any).cwd();', ['process']],
+    ['(process as any)[k];', ['process']],
+    ['f(process as any);', ['process']],
+    ['new (Date as any)();', ['Date']],
+  ])('gives one use for one wrapped access: %s', (code, expected) => {
+    const forbidden = ['process', 'process.env', 'Date', 'Date.now'];
+    for (const collect of [collectForbiddenCapabilityUses, collectFromBundle]) {
+      expect(collect(ts, source(code), forbidden).map((use) => use.name)).toEqual(expected);
+    }
+  });
+
+  it('reads import.defer and import.source as dynamic imports', () => {
+    const input = source(
+      [
+        'await import.defer("./a");',
+        'await import.source("./b");',
+        'await import.defer(name);',
+        'import.meta.resolve("./c");',
+        'loader.defer("./d");',
+      ].join('\n')
+    );
+    for (const extract of [extractSemanticDependencies, extractFromBundle]) {
+      expect(dependencyShape(extract(ts, input))).toEqual([
+        { specifier: './a', kind: 'dynamic-import', line: 1, typeOnly: false, unresolved: false },
+        { specifier: './b', kind: 'dynamic-import', line: 2, typeOnly: false, unresolved: false },
+        { specifier: undefined, kind: 'dynamic-import', line: 3, typeOnly: false, unresolved: true },
+      ]);
+    }
+  });
+
+  it.each<[code: string, forbidden: string[], expected: string[]]>([
+    ['process.env[k];', ['process.env'], ['process.env']],
+    ['process.env[k].x.y;', ['process.env'], ['process.env']],
+    ['process[k];', ['process.env'], []],
+    ['process[k];', ['process'], ['process']],
+    ['globalThis.process.env[k];', ['process.env'], ['process.env']],
+    ['globalThis[k];', ['process', 'fetch'], []],
+    ['globalThis[k];', ['globalThis'], ['globalThis']],
+    ['Date[k]();', ['Date.now'], []],
+    ['Date[k]();', ['Date'], ['Date']],
+    ['const P = process; P.env[k];', ['process.env'], ['process.env']],
+    ['const { a } = process[k];', ['process.env.a'], []],
+    ['const E = process[k]; E.env;', ['process.env.env'], []],
+    ['const f = (process, k) => process.env[k];', ['process.env'], []],
+    ['process.env[process.env.K];', ['process.env'], ['process.env', 'process.env']],
+  ])('a dynamic key uses the path before it: %s with %j', (code, forbidden, expected) => {
+    for (const collect of [collectForbiddenCapabilityUses, collectFromBundle]) {
+      expect(collect(ts, source(code), forbidden).map((use) => use.name)).toEqual(expected);
+    }
+  });
+
+  it.each<[code: string, forbidden: string[], expected: [name: string, through: boolean][]]>([
+    ['globalThis.process.env;', ['globalThis', 'process.env'], [['process.env', true]]],
+    ['process.env;', ['globalThis', 'process.env'], [['process.env', false]]],
+    ['globalThis.process.env;', ['process.env'], [['process.env', false]]],
+    ['globalThis.other;', ['globalThis'], [['globalThis', false]]],
+  ])('says when a use goes through a forbidden globalThis: %s with %j', (code, forbidden, expected) => {
+    for (const collect of [collectForbiddenCapabilityUses, collectFromBundle]) {
+      const uses = collect(ts, source(code), forbidden);
+      expect(uses.map((use) => [use.name, 'throughGlobalThis' in use])).toEqual(expected);
+      expect(uses.filter((use) => use.throughGlobalThis).length).toBe(
+        expected.filter(([, through]) => through).length
+      );
+    }
+  });
+
+  it.each<[code: string, forbidden: string[], expected: string[]]>([
+    ['const { ...rest } = process;', ['process.rest'], []],
+    ['const { [k]: env } = process;', ['process.k', 'process.env'], []],
+    ["const { ['env']: e } = process;", ['process.env'], ['process.env']],
+    ['({ [k]: e } = process);', ['process'], ['process']],
+    ['const { env } = process; env.PORT;', ['process.env'], ['process.env']],
+    ['({ env: { PORT: p } = {} } = process);', ['process.env.PORT'], ['process.env.PORT']],
+    ['({ env } == process);', ['process.env'], []],
+    ['const [env] = process;', ['process.env'], []],
+    ['const o = { x: process };', ['process.env'], []],
+    ['let a; ({ a = process } = x);', ['process'], ['process']],
+    ['(Date satisfies unknown).now();', ['Date.now'], ['Date.now']],
+    ['const E = process.env[k]; E.X;', ['process.env'], ['process.env']],
+    ['const { a } = process[k];', ['process.a'], []],
+    [
+      'const f = () => { const e = process.env; return e.PORT; };',
+      ['process.env.PORT'],
+      ['process.env.PORT'],
+    ],
+  ])('names each pattern and wrapper form once: %s with %j', (code, forbidden, expected) => {
+    for (const collect of [collectForbiddenCapabilityUses, collectFromBundle]) {
+      expect(collect(ts, source(code), forbidden).map((use) => use.name)).toEqual(expected);
+    }
+  });
+
+  it('a call of import.meta is not a dynamic import', () => {
+    expect(extractSemanticDependencies(ts, source('import.meta("./a");'))).toEqual([]);
   });
 });

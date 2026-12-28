@@ -3,6 +3,300 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.10.3 — 2026-12-28
+
+Patch release — the MCP server is opt-in, hooks and `ark-check` use much less CPU and memory, `ark upgrade` finishes in one command, and shell writes get a check at the end of the turn (#398, #399, #450, #451). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared.**
+
+Read this before you upgrade:
+
+- **MCP.** A new install does not register the Ark MCP server. Add `--with-mcp` to register it. An upgrade keeps a registration that you have, and never adds one.
+- **Exit codes of `ark upgrade --apply`.** `2`: a file waits for your consent, and the other files can be written already. `4`: the package is updated, and the project files wait for a preview. `5`: the files are up to date, but a hook command of the project fails.
+- **Upgrade from 4.10.2 or older.** The old CLI runs the first step, so run the second command that it prints.
+- **Invariant tests.** A title must hold the whole invariant id, and a disabled test does not count. A gap that was hidden can now show.
+- **Workspace packages.** An import by package name (`@acme/ui`) is now judged as the same import by path, built or not. A forbidden import that was hidden can now show. For a type, write `import type`.
+- **Baseline.** `(process as T).env` is now named `process.env`. If your baseline holds such a use, run `--update-baseline` again.
+- **Codex.** Open `/hooks` after the upgrade and trust the Ark hooks again.
+
+### Added
+
+- session context for each host. `arkgate-mcp --session-context --format <host>` prints the contract summary in the JSON shape of Claude Code, Codex, Cursor, Grok Build or Antigravity. Cursor and Antigravity now get a generated session hook (#399).
+- turn-end check (`arkgate-mcp --stop-hook`). Before the agent ends its turn, it compares the work tree with the commit at the start of the session and holds the turn on a new violation, also after a write by heredoc, `sed -i`, `tee`, `git apply` or `node`, and also when the agent already committed it. It does not hold the same content twice, and it lets the turn end when it cannot run. It is not a write boundary (#398).
+- best-effort pre-shell check (`arkgate-mcp --shell-hook`). It gives the agent a message before a shell command writes a governed file, never asks, and denies only a complete literal heredoc that breaks a rule. On Grok Build it says nothing (#398).
+- doctor and the host matrix name the turn-end check per host. `operationCoverage.shell` stays `false`, and an install without the new hooks stays valid.
+- exit code 4 of `ark upgrade --apply`: the package is updated, but the project files wait for a preview because a file with your edits has a new template.
+- after an upgrade, each hook launcher starts one time. A failure shows the command, the exit code, the error line and the hosts whose write gate is off.
+- `ark upgrade --apply` exits 5 when the files are up to date but a hook command of the project fails. Scripts must accept this new code.
+
+### Changed
+
+- an MCP tool that needs code not yet loaded asks for a restart if the package was replaced on disk.
+- new installs do not register the Ark MCP server. The write hook, the CLI and CI enforce; the server is advisory and stays resident in each agent session. Add `--with-mcp` to `ark start`, `ark init` or `ark-check --install-agent-gates` to register it.
+- a registered Ark MCP server starts with `node node_modules/arkgate/bin/ark-mcp.mjs`, without a package-manager wrapper process. `ark upgrade` moves a launch command that Ark generated and keeps your `env` and other keys. It does not change commands that you wrote.
+- `ark upgrade` never adds an MCP registration that you do not have or that you removed. `ark.managed.json` no longer records MCP registration files.
+- doctor, report and gate checks treat the MCP server as optional. A registration that is present but does not serve this project still fails `--require-gates`.
+- for `ark start --tools codex`, the JSON field `runtimeActivation` is present only when the run writes or already has a Codex MCP registration.
+- new kernel option `disposeTimeoutMs` (default 5000) limits the wait of `dispose()`. After the limit, a step or a compensation that ends is not saved, and `resume()` runs it again.
+- a workflow that starts while the kernel drains is saved before `start()` rejects with `WorkflowDisposedError`, so `resume()` on a new kernel can run it.
+- When a tsconfig cannot be read, the hook names each import that it could not judge.
+- The doctor lists of files that nothing imports and of flat parents follow workspace links, package imports and nested tsconfigs.
+- an invariant is covered only by a title that holds its whole id. `INV-TOTAL-CAP` or `INV-TOTAL_max` no longer covers `INV-TOTAL`; put a space or a colon after the id.
+- a disabled test (`it.skip`, `it.todo`, `xit`, or a test inside `describe.skip`) no longer covers an invariant; `it.each`, `it.only`, `it.concurrent` and `it.prop` titles now do.
+- when test files exist but none names an enforced invariant, ark-check reports `tests-disappeared` and `--strict-config` fails; before, it reported missing test globs and passed.
+- a patch that touches several Ark projects is judged by the contract of each project
+- validate_code and ark_prepare_write report FILE_OUT_OF_SCOPE for a file that ark-check does not scan
+- for a monorepo package, a CI run counts only when it checks that package (`working-directory`, `cd`, `--root`, or the Action `root` input).
+- `start`, `init` and `--install-agent-gates` write `ark.managed.json` with the hashes of the files that Ark wrote. Commit it.
+- `ark upgrade --accept-path <file[,file]>` replaces only the customized generated files that you name.
+- `ark agents-md --write` names each file that it writes, CLAUDE.md included.
+- in a hook file that you extended, `ark upgrade` and `--install-agent-gates` add only the missing Ark hook groups and refresh the Ark commands that you did not edit. Your entries keep their bytes.
+- `ark.managed.json` records the hook modes that were installed (`hookModes`). A hook group that you remove after an upgrade stays removed in later releases.
+- `ark start --remove-host grok` also removes the Grok hook file of an older release.
+- Codex skips new or changed hooks until you trust them. After the upgrade, open `/hooks` and review the Ark hooks. If `arkgate` is not a dependency of the project, the write-gate command also changes: trust it again too, or it does not run.
+- the host matrix and the doctor say that Grok Build ignores the output of the session and turn-end hooks, so the turn-end check cannot hold a turn there.
+- the doctor no longer counts an Antigravity hook file that names only retired tools as a hard write gate.
+- `ark upgrade --apply` updates the package and the managed files in one command when no file needs a decision.
+- a file with your edits no longer stops the upgrade of the other files. It stays, and the output names it. Exit code 2 now means that a file waits for consent and the others can be written already.
+- `ark upgrade` also updates the Ark block in AGENTS.md and CLAUDE.md of the project when nobody edited it.
+- `ark upgrade` ends with the result and the next action and lists only suggestions that are new since the previous version. `--verbose` lists all.
+- the skills give the CLI path first and use MCP tools only when the optional server is registered.
+- the advice for `ATOMIC_PREFLIGHT_UNAVAILABLE` and the rules inventory names `ark preflight --changes <file>`.
+- a title in a custom test function (`const dbIt = it.extend(...)`) covers an invariant when the call has a body and the name ends in `Describe`, `It` or `Test`, or when the file makes the function from a test function. Other calls whose name only ends in the same letters, such as `emit(...)` or `createContext(...)`, no longer count.
+- a forbidden global that is read through `as`, `!` or parentheses is named by its full path: `(process as T).env` is `process.env`, before `process`. A baseline that holds such a use shows it as new; run `--update-baseline` again.
+- a file that you deleted after the install is not created again without your consent.
+- `ark preflight` and `ark_prepare_change` can pass while `candidateCompleteness` is `partial`, when the tree had the same gap before the change. The command and the `apply_patch` hook name what is still not judged in full.
+- `ark_place` and `ark_prepare_write` return `filePath` relative to the project when the input is an absolute path inside it.
+- an edit of a file that is already in an import cycle passes the write hook when the cycle keeps the same files. `ark-check` still reports the cycle, and a write that makes or grows a cycle is still denied.
+- with `ark-check --changed`, an edit of any file of an import cycle that is not in the baseline fails, also when the edit does not make the cycle. Before, only an edit of the first file by name did. An edit that makes a frozen cycle smaller passes.
+
+### Security
+
+- `ark-check` ignores a disk cache inside the checkout when Git tracks a file in it, or when Git gives no answer. A pull request can no longer commit forged cache files that hide a violation. The run does the full check and prints `Disk cache ignored`.
+- the GitHub Action and generated workflows keep the facts cache outside the checkout (`${{ runner.temp }}/arkgate-cache`). Workflows with `ARK_CACHE_DIR: .ark/cache` continue to work.
+- cached facts identify a source by SHA-256 and belong to one build of ArkGate. Before, a file rewritten to match the old 32-bit hash could reuse old facts and pass the check.
+- The Write/Edit hook, `validate_code` and `ark_prepare_write` find the target of an import with the module resolution of `ark-check`. A denied import through a workspace package, package `exports` or `imports`, the own package name, `..`, `baseUrl`, a second alias target, a `*` in the middle, a catch-all alias, an inherited or nested tsconfig, or `--tsconfig` is now blocked.
+- a read with a dynamic key (`process.env[name]`, also through `as`, `!` or parentheses) is a use of the path before the key in ark-check, the write hook and ESLint. Pure layers that read the environment this way get new findings.
+- the write hook, `ark preflight` and the resident doctor ignore a disk cache directory that Git tracks, as ark-check does.
+- one unusual directive in a Codex apply_patch no longer turns the write gate off for the whole patch; Ark judges every file that it can read and names the others on stderr
+- a patch section for ark.config.json or a referenced ArkRules file that Ark cannot read is denied unless the contract session is on
+- a nested ark.config.json inside the scope of the current contract no longer turns the write hook off, and its creation is denied unless the contract session is on
+- on a disk that ignores letter case, a path with other letter case no longer avoids the write hook or the law-file guard
+- the GitHub Action with `changed: 'true'` no longer passes a push that contains a violation. It compares with the commit before the push or the pull-request base. Without a usable base it checks the whole tree. Use `fetch-depth: 0`.
+- in CI, `ark-check --changed` uses the base that the job names (`ARK_POLICY_BASE_REF`, then the target branch of the pull request). It stops with exit 2 when that base is not in the checkout, and checks the whole tree when HEAD is already in the base.
+- the generated workflow runs again on "Ready for review", so a draft PR cannot merge on the green status of its skipped run. `arkgate upgrade` does not rewrite workflows: add `types: [opened, synchronize, reopened, ready_for_review]` to an existing one. Doctor names this gap.
+- a workflow inside a monorepo package no longer counts as the merge gate, because GitHub does not run it. `ark start` prints the workflow for the top of the repository. A package that relied on the old file now fails `--strict-merge` until you add the workflow there.
+- `ark-check --changed`, `--local`, `--persona` and the GitHub Action with `changed: 'true'` check the whole tree when a `tsconfig*.json`, a `jsconfig*.json` or a resolution field of `package.json` changed. Before, a changed path alias could send an unchanged file to a forbidden layer and pass.
+- a workflow line that a backslash joins to a command such as `echo` no longer counts as an ark-check run.
+- the hook program reads `--root=<dir>` and `--config=<file>`. Before, it ignored this form and judged a write with the default contract, so a forbidden write could pass.
+- the Write/Edit hook judges a file that `include` reaches only through a link, also when the write names the real path. Before, some of these writes passed and ark-check found them later.
+- `validate_code`, `ark_prepare_write` and `ark_place` find the layer of an absolute `filePath` in each spelling of the project root (a linked checkout, `/tmp` and `/private/tmp`). Before, they gave a clean result.
+- when a hook payload has no `cwd`, Write and `apply_patch` read a relative path from the same directory. Before, a patch from a subfolder, or a write from outside the project, could pass without a check.
+
+### Fixed
+
+- a resident hook client that stopped waiting could crash the MCP server.
+- after a resident server was killed, its dead socket blocked the resident hook. Another open server of the same project now takes over.
+- the resident hook gave up before a large project could answer. The server now acknowledges first (protocol 2), and the client then waits up to 5 s, or 15 s for a patch.
+- the resident hook accepted ARK_CONTRACT_SESSION=yes/on where the one-shot hook denies. Both now accept only 1 or true.
+- `ark upgrade` stopped in OpenCode projects with 'opencode.json template has no [mcp_servers.ark] section'.
+- the HTML report counted `.cursor/mcp.json` as a write gate. It now looks for the real hook files.
+- a resident doctor session now also notices edits in test, coverage and contract files.
+- ArkOrder now sees a plane imported from a declared index root by a file in the same folder, even if the folder name is not in the file text (for example import { plane } from './').
+- a same-size edit whose modification time was restored no longer reuses stale cached facts.
+- `ark upgrade --apply` no longer reports a false `ARCHITECTURE_CHECK` red when the check JSON is larger than 1 MB (#451). When the verification gives no readable verdict, `postUpgrade.verdict` is `error` with `postUpgrade.error`, `outcome` is `applied-unverified`, and the exit is 1.
+- package installs that `upgrade` and `start` run are no longer killed when their captured output is larger than 1 MB.
+- policy delta fails closed when a git call times out, is killed, or is truncated. Before, the comparison could be skipped or the base file list could be empty. File names outside ASCII are now read correctly.
+- `--tree-cache` no longer reuses a marker for a dirty work tree, another project directory, other arguments, another base commit, or another arkgate version. Existing markers are not reused.
+- design delta always reports a copy of a UI rule that still exists as new. Before, the result depended on the path order.
+- `arkgate report --submit` shows the gh error when the issue is refused (`gh-issue-create-failed`).
+- ArkRun: overlapping publishes no longer lose projection updates. Events reach one projection one at a time; the event whose handlers finish first is applied first.
+- ArkRun: resume() of a compensating workflow finishes the undo and returns the failed snapshot. It no longer runs the remaining steps.
+- ArkRun: a failing audit trail no longer skips compensations or hides the step error.
+- ArkRun: the default workflow store keeps at most maxHistorySize snapshots. Finished workflows leave first, unfinished ones always stay. New option: InMemoryWorkflowStore({ maxRecords }).
+- ArkRun: createSaga().run() works again after its own finished run. Timeouts above 24.8 days no longer expire at once.
+- ArkRun: interceptor patches and allowAdditionalFields: false treat names such as __proto__ and constructor as normal fields.
+- ArkRun: runtime layer resolution uses the longest matching prefix, like the static gate. peerIsolation walls no longer block declared intent relationships.
+- ArkRun inspector: dispose() and close() no longer hang and can be called again. Stalled SSE readers are cut off at 8 MiB. Requests with a Host that is not loopback get 403. In-memory audit is never shown as durable.
+- ArkOrder: a `__proto__` key that comes from JSON stays in the pattern as data. Before, it was dropped without an error.
+- ArkOrder: a closed `xiSchema` (`additionalProperties: false`) now rejects keys such as `constructor` and `toString`.
+- ArkOrder: events that differ only in a Date now have different `eventId` values. The `eventId` of an event with a Date in its payload changes with this release.
+- ArkOrder with ArkRun: a wired `restore()` is on the decision tape before all later decisions, and also when the audit store fails.
+- Dashboard: bad inspector data does not stop the dashboard, and response fields cannot send terminal control sequences or forge lines.
+- Dashboard: workflow and outbox lines show the full counts, not the size of the 32-row sample.
+- Dashboard: unknown store durability never shows as green OK.
+- Dashboard: the screen stays visible while a slow inspector answers, failed polls release their sockets, and a closed pipe ends the process with no error.
+- ESLint: imports resolve like ark-check. `./db.js` names `db.ts`, bare specifiers are looked up below `baseUrl`, and `.json`, `.css` and `.d.ts` files are no longer layer edges. Projects that write `.js` specifiers can see findings in the editor that ark-check already reported.
+- ESLint: tests, declaration files and the folders ark-check skips get no contract verdict.
+- ESLint: a new, nearer `ark.config.json` or `tsconfig.json` is seen within two seconds, an unreadable contract is one `configInvalid` error, and a broken slice ArkRules file has its own `--cache` fingerprint.
+- ESLint: `no-arkrun-direct-new` honours `arkRun.kernelRoots`; template-literal `import()` / `require()` and `import x = require('arkgate/order')` are reported; `typeof process.env` in type position is not.
+- Forbidden globals: `(globalThis as T).process`, `Date!.now()`, `({ now: x } = Date)`, nested and parameter destructuring, and `export default fetch` are found. Before, they passed the gate.
+- `arkgate dashboard` stops its child process when it gets a termination signal.
+- `ark start` reads plan and doctor JSON larger than 1 MB.
+- write hook: relative paths in a payload use the session directory (`cwd`). A session in a subfolder can no longer pass a forbidden import.
+- write hook: multi-line edits of files with Windows line endings are judged. If `old_string` is not in the file, the hook says that it did not judge the edit.
+- write hook: one file outside the project, or `Add File` over an existing file, no longer turns the gate off for the whole `apply_patch`.
+- write hook and `analyzeProject`: `./x.js` resolves to `x.ts` first, as in `ark-check`.
+- write hook: it waits for a payload that arrives late, and accepts a payload that starts with a byte order mark.
+- write hook: a `>=` or compound `arkgate` range in a workspace package no longer blocks every write.
+- resident hook (opt-in): it stays fast after a `package.json`, lockfile or tsconfig change, sees new aliases, and gives way to a current server when its contract is old.
+- scan: a symlink no longer hides the real folder from its layer. A linked file is judged by its real path when `include` reaches it, so some projects can see new violations or changed file paths.
+- MCP server: `validate_code` and `ark_prepare_write` follow a changed or new `tsconfig.json` without a restart. Running checks stop when the server stops, and a closed client no longer causes a crash trace.
+- type-only imports: `import Db, { type Row } from '...'` is a runtime import. A forbidden edge in this form now blocks; before, it passed as type-only debt.
+- forbidden globals: `declare const process`, an interface, a type or an `import type` with the name of a forbidden global no longer turns the check off. A `require` that the file only declares counts as a real require.
+- forbidden globals: aliases inside functions (`const C = Date; C.now()`) and from destructuring (`const { Date: D } = globalThis`) are found.
+- ESLint: `no-forbidden-globals` reports `(Date as any).now()`, `(Date satisfies T).now()`, `(<T>Date).now()` and destructuring defaults, as ark-check does.
+- `--tree-cache` no longer reuses a pass from a changed-files run, another author, a contract session or an older team base, and does the full check when Git ignores or does not show a source file that the check reads.
+- a `--tree-cache` hit gives JSON with `--json` and writes the file with `--json-out`. A run with `--report` is never skipped. `--json-out` also writes its file when the team gate ends the run early.
+- `ark-check` no longer stops with exit code 2 when the cache directory is not usable.
+- `--fail-on-new-smells` no longer reports an old rule as new in an included UI file that has no layer.
+- `ark start` prints an apply command with the flags that you used. Before, that command could apply a different plan without the host hook.
+- `--codex-home` no longer overwrites a Codex `ark` entry whose `args` use more than one line. A refresh of the project table keeps your other keys.
+- `--require-gates` finds an Ark MCP entry for another project in every host file. CI can become red if such an entry is in your repository: repair it or remove it.
+- a `.cursor/mcp.json` or `.mcp.json` with comments and no Ark server no longer fails `--strict-merge`.
+- after a move to Yarn Plug'n'Play, install, upgrade and `--migrate-commands` replace the `node node_modules/...` MCP launch, which cannot start there.
+- `--with-mcp` never writes a second `ark` definition beside an inline or dotted Codex or Grok entry, also with `--force`.
+- `ark upgrade` reports a check that crashes without a verdict as a tool error (exit 1), not as a rule failure (exit 3).
+- `ark start --remove-host codex` no longer says that the MCP server is configured, and its restore command brings back the MCP entry that it removed.
+- the recovery command after a partial install repeats `--with-mcp` and `--codex-home`.
+- ArkRun: one failing projection no longer stops the projections after it.
+- ArkRun: `kernel.dispose()` ends workflow retry delays and starts no more steps. The run rejects with `WorkflowDisposedError` and stays resumable.
+- ArkOrder: `release()` and `refreshSigma()` refuse a `sigma.releasedAt` after the plane clock. Before, the plane could not start again from its store.
+- ArkOrder with ArkRun: `ingest()` waits for each `send` or `raise` that a callback starts without `await`, and rejects when it fails. Before, the failure could end the process.
+- NestJS: `ArkModule.forRoot()` creates one kernel for each application and disposes it at application shutdown. A kernel that you pass in stays yours to dispose.
+- `kernel.dispose()` and NestJS `app.close()` no longer lose events. The kernel waits for running workflow steps, handlers, projections and broker handoffs before it clears the subscriptions.
+- at a signal, a NestJS application with `enableShutdownHooks()` now saves the running workflow step before the process ends.
+- `GET /workflows` and `ark-dashboard` name failed and active workflows also after more than 32 workflows. The order of the sample is now failed, active, completed.
+- `onAbsorb` and `onEscalate` of `wireOrderPlane` accept `return { intent, payload }` with a typed intent in strict TypeScript.
+- The hook no longer blocks an import of a `.json`, `.css`, `.svg` or `.vue` file, a `?raw` or `?url` import, or a declaration without JavaScript. `ark-check` gives these no layer edge.
+- The hook no longer blocks a workspace package such as `@repo/db` because of its name when the contract allows the edge or no layer owns the package files.
+- An exact path alias (`@ui`) no longer matches other packages that start with the same text (`@ui-kit/x`), and the tsconfig nearest to the file wins over the root one.
+- The check for a two-file import cycle in the hook and in `ark_prepare_write` now runs in every project. It ignores files that `ark-check` does not scan.
+- a string such as `'image/*'` or `'//cdn'`, or a regular expression with `/*`, no longer hides ArkRun and ArkOrder calls that follow it, and call text inside a string is no longer reported.
+- ArkRun reads nested type arguments, `new Service;`, names with `$`, `ark['send']`, and declarations written with a template literal or a quoted key.
+- the ESLint rule `no-arkorder-generic-update` gives the verdict of ark-check for filters, upserts, nested keys, computed keys and a release object passed by name.
+- ArkRules treats `#name` members as private, and reports public parameter properties, `this.n++`, `this[key] = value` and destructuring into `this`. Classes that use these forms can get new findings.
+- ArkRules `appliesTo` and `coverage.testGlobs` accept `{a,b}` as layer patterns do. Write a literal brace as `\{`.
+- `import.defer()` and `import.source()` give the same layer edge and the same dynamic-import warning as `import()`.
+- `analyzeProject` and `analyzeChange` resolve extensionless JavaScript modules and index files, and see imports that come after a quote in a regular expression or in JSX text.
+- `ark preflight` and the apply_patch hook see a file that the same patch creates, moves or deletes when an import reaches it through a workspace link or a directory link. The deletion of a file link no longer hides its target.
+- an import of JavaScript with a declaration file (`leg.js` with `leg.d.ts`, or a package with `types` and `main`) is a layer edge to the JavaScript in ark-check and ESLint.
+- a link to nothing, for example an editor lock file, no longer stops the check or the hook.
+- `--tree-cache` no longer skips a check after a change of an ignored or external tsconfig, a baseline, an installed package, a workspace link or the tool build. It records nothing when HEAD moves during the check.
+- a cached fact is used only when the file also has the same inode.
+- apply_patch, ark_prepare_change and ark preflight no longer block a change for layer, global, capability, cycle, ArkRun or ArkOrder findings that the tree already has; only new findings block
+- the apply_patch deny names the file and line of each finding
+- the write hook uses the same identity as the baseline, so a rewritten import of the same file is allowed and a new forbidden global is denied
+- the write hook and the MCP tools give no contract findings for files that ark-check does not scan, such as test files and skipped folders
+- a new file in a layers[].exclude folder no longer blocks apply_patch; ark-check still reports it
+- the write hook and ark-check agree on ArkRun and ArkOrder for side-effect, namespace, template and type-only imports
+- the first file of a project, and a file that lifts the project over the classification floor, no longer escape enforced ArkRules in the write hook
+- the session context prints a check command with --baseline when a baseline exists, and with the config name of the run
+- the generated Bun workflow installs Bun, and Ark counts it as the merge gate. The `bunx`, `bun x`, `pnpm ark-check`, `yarn run`, `npm exec --`, `npx --no-install` and `node_modules/.bin` forms also count.
+- on Yarn 1, hook commands use `yarn --silent`, so hosts get clean JSON on stdout. The hook text changes, so Codex can ask you to trust the hook again.
+- `ark start --apply` works at a Yarn 2+ workspace root (no `-W`), and reports a missing package manager only when it is missing.
+- in a workspace package, Ark uses the package manager of the workspace and does not fall back to npm or leave a second lockfile.
+- `--migrate-commands` updates the hook files of all hosts, including `.codex/hooks.json` and `.cursor/hooks.json`, and names a workflow that still uses the old package manager.
+- `ark init` and `--install-agent-gates` no longer write an invalid package.json when `scripts` or `devDependencies` is an inline object.
+- `ark init --baseline --yes` writes the baseline and runs the strict check; before, it always exited 2.
+- `ark upgrade` updates the files of an unedited install, also of 4.10.0 to 4.10.2, and keeps each file that you changed.
+- `ark start` prints an apply command that runs without a global install and uses the same version.
+- `ark status` and `arkgate report` say pass when the check passes with type-only debt; that debt is shown as `nonBlockingDebt`.
+- `ark start --remove-host` works after `ark agents-md --write`, and the strict check stays green.
+- `ark start` no longer blames a root tool config when the first check fails for another reason.
+- `--install-agent-gates --force` prints the name of the manifest and not `undefined`.
+- the baseline command that `ark-check` prints includes `--contract-session` and works as written.
+- the session-context hook finds the nearest `ark.config.json` above the session directory, so a session that starts in `packages/x` gets the contract (#399).
+- `ark-check --changed` counts `.mts` and `.cts` files. Before, a change with only these files passed without a check.
+- the Google Antigravity write gate now covers the current tools `write_file` and `edit_file`, and denies with JSON and exit 0 as the vendor documents. The older gate did not block on current versions. Run `ark upgrade` to refresh the hook file.
+- the generated Grok Build write hook sets `failClosed` on the hook itself, where the vendor documents it.
+- an Ark hook that a project starts with its own launcher is recognized. The upgrade keeps the launch text byte for byte, and a new session hook starts in the same way.
+- `--install-agent-gates` adds no second write hook next to an Ark hook that a project launcher starts.
+- each command that `ark upgrade` prints works when it is pasted, also when `--root` is a symbolic link or the shell is in another directory.
+- a red check after an upgrade shows its real reason, for example the missing file.
+- the check after `ark upgrade --apply` uses the frozen baseline, as the generated CI job does. A project with a baseline no longer gets exit 3 for frozen violations.
+- `arkgate-check --doctor --all` no longer prints an empty ArkOrder section.
+- `--strict-merge` and `--require-gates` accept a `coverage.testGlobs` entry with a wildcard inside a folder name, such as `tests/un*/**`, when a folder with that name start exists.
+- the pull request that adds Ark, and the push after its merge, no longer fail in the generated workflow with `Design delta unavailable: base file unavailable (ark.config.json)`. When the base commit has no contract, `--fail-on-new-smells` prints a note and compares nothing. A base that Git cannot resolve still fails.
+- the generated workflow runs only lint and typecheck scripts that the `package.json` of the project has, by their real names (for example `type-check` or `lint:ci`). It adds no step for a script that only a nested package has.
+- Ark reads the `packages` list of `pnpm-workspace.yaml` also without indentation, with a comment after an item, as a flow list, and with CRLF line ends.
+- a workflow that continues the `ark-check` command on the next line with a backslash counts as the merge gate.
+- `ci-not-fail-closed` names a skippable `if:` only when that is the cause.
+- a workflow file with CRLF line ends, as in a Windows checkout, is recognised by `--strict-merge` and doctor.
+- `ark start`, `ark init` and `ark-check --install-agent-gates` work on Node 18 and on early Node 20 and 22 releases. They stopped with exit 2 (`require() of ES Module`).
+- a second `ark start --apply` without `--force` keeps the text that you added to `AGENTS.md`. It changes only the Ark block and the lines that name the host.
+- `ark start --apply` without `--tools` and without a detected host keeps the host that `AGENTS.md` names.
+- `--update-baseline` also puts `--baseline` in the check command of `AGENTS.md`, `CLAUDE.md` and the host rule files. When the last debt is gone, it takes the flag out of these files, `package.json` and the workflows.
+- the first adoption of a contract may be in one change with product files, so `ark init --baseline --yes` works on a feature branch and with uncommitted edits. When the base has a contract, a mixed change is denied as before.
+- on Bun, one `ark start --apply` writes `bunx` in all generated files.
+- when you run `ark start` or `ark init` from another directory, the next command that it prints names the project.
+- `ark start --remove-host` removes the `.mcp.json` registration that `--with-mcp` wrote for hosts without their own registry file, for example Gemini and Windsurf.
+- the preview of `ark start` no longer writes into the project through a link, for example when `AGENTS.md` is a link to `CLAUDE.md`. Ark also does not write through a link that leaves the project; the output names it.
+- `ark start` and `--install-agent-gates`, also with `--force`, keep the write gate of each other package in a host hook file.
+- a hook of your own with `--hook --root .` is no longer treated as an Ark hook. Ark does not replace it and does not start its own hooks with it.
+- the upgrade starts each hook command in the directory and with the variables of its host, prints the real error line, and says for which hosts the write gate is off and which hosts deny each write.
+- `ark upgrade` updates a host hook file that starts with a byte order mark. A host file that is not JSON stays, the output names the line, and no option replaces your settings.
+- unedited installs of 4.8.24 to 4.10.2 without an install record update with no flag (with Bun: from 4.9.5). A file without that proof is reported as unproven, not as edited.
+- your own lines in the generated AGENTS.md are no conflict when a release changes only the Ark block or the version.
+- when only a deleted file waits for consent, one `ark upgrade --apply` writes the other files and exits 2.
+- a red check after an upgrade names its rules also when they are warnings or findings about completeness, policy or design.
+- `ark upgrade` finds a package that is hoisted to the workspace root, and does not install the same version again.
+- `ark upgrade --json` prints JSON also on an error, and the next apply removes temporary files that a stopped apply left.
+- the preview counts each file that stays.
+- in a project with its own gate launcher, new shell and turn-end hooks use the generated launcher, so they do not block the install command in a checkout without packages.
+- the turn-end check does not hold the agent for uncommitted violations that were there before the session. It holds them when the agent changes the file or its cause.
+- a file with merge-conflict markers, or a tsconfig that TypeScript cannot read, no longer blocks every `apply_patch`, `ark_prepare_change` and `ark preflight`. A patch can repair the file or change other files. A patch that adds such a gap is denied, and the deny names the reason and the file.
+- `forbiddenGlobals: ["globalThis"]` is now enforced by ark-check and `apply_patch` for reads such as `globalThis.process.env` and `globalThis.Date.now()`, as in the Write hook. The entries of another layer do not change the result.
+- ArkRun no longer reports `ARKRUN_DIRECT_NEW` in ark-check and `apply_patch` for a package class, a local class or a parameter that only has the same name as a project class.
+- an `apply_patch` hunk with a very large number of added lines is judged. Before, it was denied with a stack overflow error.
+- a source file with thousands of joined strings, `||` terms or chained calls no longer stops `ark-check`, the doctor or the write hook with "Maximum call stack size exceeded" in a project without forbidden globals.
+- an import that follows an `export` without a semicolon now has its own line and kind in the ArkRun import scan.
+- `--fail-on-new-smells` reports a new UI rule also when a test file, an excluded file or a file outside `include` has a helper with the same name.
+- a Codex project that starts its Ark hooks with its own launcher and keeps the generated arguments passes `--strict-merge`, `--strict` and `--require-gates`.
+- the pull request that adds Ark together with a baseline also passes with `ark-check --changed` and with the Action input `changed: 'true'`. When the base has a contract, a baseline that grows is still refused.
+- when CLAUDE.md is a link to AGENTS.md, or the opposite, `ark upgrade` and `ark agents-md --write` treat them as one file with one Ark block and keep its profile.
+- `ark upgrade` no longer stops when a generated file is a symbolic link or is in a linked folder. That file stays, the output names the link, and the other files are written.
+- `ark agents-md --write` does not write through a link that leaves the project; the output names it.
+- `ark-check --changed` and the GitHub Action with `changed: 'true'` report an import cycle when any file of the cycle changed. Before, a change that closed a cycle passed unless it also edited the first file of the cycle by name.
+- ark-check and `apply_patch` find a forbidden import of a workspace package. The import is judged by the source file that the build output comes from, so that the verdict is the same before and after a build.
+- a class of the platform that comes through a cast (`new (globalThis as any).Notification()`), and a class from a URL import (`bun:`, `npm:`, `https:`), is not a direct `new` of a project class.
+- the repair data of a denied `apply_patch` lists what blocks and the warnings of the changed files. Before, it listed each warning of the project: 9.5 MB in a large repository.
+- the Write hook denies `new X()` on a project class that comes through a namespace barrel, an object barrel, a default re-export, a destructured namespace or `import()`, as ark-check does.
+- `ark-check --changed` checks the whole tree when a changed file is a base config that a tsconfig extends, whatever its name (`config/typescript/base.json`).
+- a test title in `it.effect`, `it.live`, `it.scoped` or `it.scopedLive` covers an invariant.
+
+### Performance
+
+- the one-shot write hook for `apply_patch`, `ark_prepare_change` and `--prepare` use the same cache as `ark-check`. On a repo with 12,700 governed files, a warm hook needs about 8 s of CPU, not 93 s, and half of the memory. If a host stops the hook during a first cold run, the work is kept and a later run finishes it.
+- `ark-check` after one edited file uses about 30% less CPU work on the same repo. Findings do not change.
+- an unchanged tree reuses its scan when `tsconfig.json` extends a package file, or when the cache directory is inside the scanned tree.
+- the write hook, --session-context and MCP start load the engine, TypeScript and the file tree only when they need them. On a large private TypeScript repo, hook CPU fell from 2.0 s to 0.4 s, session context from 2.5 s to 0.1 s, and MCP start from 1.1 s to 0.2 s.
+- the hook, the MCP server and ark-check keep a per-user Node compile cache (Node 22.1+). NODE_DISABLE_COMPILE_CACHE=1 turns it off.
+- `ark-check` reuses the last complete full-tree result when the tool, the contract, the options and every file, directory and link it looked at are unchanged. On a large private TypeScript repo, a warm run went from 24.4 s to 1.3 s CPU and from 730 MB to 272 MB. Any difference causes a full scan. `--no-cache`, `ARK_NO_CACHE=1` and an empty `ARK_CACHE_DIR` turn it off.
+- after an edit, invariant coverage and ArkRules hints reuse per-file evidence and do not read the whole tree again (about 23% fewer instructions for the full run on the same repo).
+- the canonical analysis uses about 4 times less CPU on a large private TypeScript repo, and a full warm ark-check runs 40% fewer instructions. Findings do not change.
+- the ArkRun extractors no longer slow down quadratically on files with many exports or long comments.
+- a cold ark-check on a large private TypeScript repo (about 14.7k governed files) uses about 36% fewer CPU instructions. Forbidden-global analysis no longer probes the disk for each import and binds only the files that declare a relevant name, module resolution reads each directory once, and a package import resolves once per package scope.
+- the facts cache keeps one file per contract (facts-v1-<key>.json.gz, the 8 last used). Projects and branches with different contracts no longer evict each other.
+- the write hook with `--fail-on-new-smells` reads the touched files, not the whole tree. On a large private TypeScript repo an allowed write went from 15.0 s to 2.6 s CPU.
+- design-delta base findings are cached by base tree (#450). `--no-cache`, `ARK_NO_CACHE=1` and an empty `ARK_CACHE_DIR=` bypass it.
+- ArkRun: requestGraph globs run in linear time.
+- ArkRun: publish is about 1.8 times faster on a small strict kernel and about 9.6 times faster with 200 registered use cases (CPU time).
+- ArkOrder: `proposeRelease` and `apply` do not copy or sort sigma again, and reuse its own hash. With 5000 sigma keys they use about 4.5 times less CPU. Ingest uses about 19% less CPU.
+- ESLint: linting no longer lists the governed tree for every rule and file. On a 2000-file project the CPU time per file falls from about 383 ms to about 10 ms (8 ms of that is ESLint and the parser). Slice ArkRules files (`childSlices.arkRulesFile`) are still found, with at most one walk every two seconds.
+- ark-check parses no JSDoc and walks each file once. A cold check used 13 % fewer instructions on a repository with 12.7k files and 30 % fewer on a generated one with much JSDoc.
+- a slow warm run does not rewrite a large facts cache for a few edits.
+- when arkgate is installed in the project, the generated hooks start with `node` directly instead of the package runner, and fall back to the runner when the package is not there. The Codex write gate keeps its command, so its trust stays.
+- `ark-check` and the write hook no longer slow down quadratically on files with a long comment, many empty lines, large object literals or many exports without semicolons when ArkRun or ArkOrder is active.
+
+### Toolchain
+
+- Development toolchain: vitest 5, Stryker 10, tsup 9, fast-check 5, @types/node 26, @nestjs/common 12, knip 6.58, jscpd 5.4.4, esbuild 0.28.2, ajv 8.21, acorn 8.19.2. npm audit reports no findings. Building and testing the repository now needs Node 22.18+ or 24; the published package still supports Node 18+.
+- The repository typechecks with TypeScript 7.1.2. The analysis host stays at TypeScript 6.0.3, because TypeScript 7.1 still ships no classic compiler API. The packed compatibility matrix now tests TypeScript 7.1.2.
+- NestJS 12 is tested. It is ESM-only: a CommonJS project needs Node 20.19+ or 22.12+ and `module: nodenext`.
+- CI: the Node 18/20/22/24 jobs load the built package with production dependencies only and run the architecture gate. All GitHub Actions are pinned to their latest releases. ESLint 9 and 10 are both exercised.
+- The GitHub Action (`action.yml`) uses actions/cache v6.1.0, which needs Actions Runner 2.327.1 or later on self-hosted runners.
+
 ## 4.10.2 — 2026-12-20
 
 Patch release — self-hosted / per-author CI field notes (#447): default facts cache, draft-skip-in-script, PR base fetch fail-closed, `--json-out`, `--tree-cache`, shell portability, and a self-hosted runners guide. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
@@ -139,7 +433,7 @@ Patch release — **3.5×–25× `ark-check` speedup**, opt-in gzipped per-file 
   - `src/domain/persistenceWriteHint.ts`: substring pre-checks before `DRIVER_BINDING_RE`, `DRIVER_ANNOTATION_RE`, `LOCAL_CLIENT_IMPORT_RE`, and `TAGGED_SQL_RE`.
   - `src/kernel/resolvedAnalysis.ts`: O(1) `Map` lookup in `contentViolations` and skip re-running `buildArkRuleFileHints` for files already present in `input.fileHints`.
   - `bin/lib/invariant-coverage-io.mjs` & `bin/lib/resolved-candidate-facts.mjs`: memoized `matchSimpleGlob` and hoisted `forbiddenGlobalSegments` + compiled root regexes.
-- **Measured blind benchmark (`amarilla-platform`, 10,934 files):** `75.7 s` → **`21.9 s`** cold (`--no-cache`, **3.45×**) and **`9.1 s`** warm (`ARK_CACHE_DIR`, **8.36×** total; `resolveCandidateFacts` **47.2 s → 1.9 s**, **24.9×**; `facts-v1.json.gz` **2.34 MB**), with identical `323` violations and `4,141` warnings.
+- **Measured blind benchmark (a large private TypeScript repo, 10,934 files):** `75.7 s` → **`21.9 s`** cold (`--no-cache`, **3.45×**) and **`9.1 s`** warm (`ARK_CACHE_DIR`, **8.36×** total; `resolveCandidateFacts` **47.2 s → 1.9 s**, **24.9×**; `facts-v1.json.gz` **2.34 MB**), with identical `323` violations and `4,141` warnings.
 
 ## 4.9.4 — 2026-11-27
 
@@ -162,7 +456,7 @@ Patch release (`RL904`) — closes the P1/P2 findings from the 2026-11-27 open-i
 - **Install recovery classifies its causes (#411, #388).** Spawn-ENOENT / exit 127 leads with `corepack enable` and the npx fallback instead of repeating the failed command; ERESOLVE names the `--legacy-peer-deps` / `--force` escape hatch.
 - **Host detection: `ANTIGRAVITY_AGENT` (#402 remainder, #401).** The session detector and the resident-doctor env list both know it, and `COMPACT_HOST_FILES` has real `antigravity` / `opencode` entries so compact setup stops reporting a false "compact host registration missing".
 - **`ci-merge-boundary` attributes runtime observation (#404).** `fired` is per host — only the `activeHost` observed in this session — instead of marking every configured host `observed` because any one hook fired.
-- **Doctor extra-plane residual counts advisory findings (field feedback, `amarilla-platform`).** `doctor.arkOrder.residual` / `doctor.arkRun.residual` (and the report/HTML twins) read `0` in advisory mode while `ARKORDER_*` / `ARKRUN_*` sat in `warnings`; advisory findings now join the residual.
+- **Doctor extra-plane residual counts advisory findings (field feedback).** `doctor.arkOrder.residual` / `doctor.arkRun.residual` (and the report/HTML twins) read `0` in advisory mode while `ARKORDER_*` / `ARKRUN_*` sat in `warnings`; advisory findings now join the residual.
 - **`ARKORDER_XI_FIELD_WRITE` is AST-scoped (field feedback).** Evidence is an object literal passed to an ORM write method (including Prisma's `data:` payload), a mutating `entity.key =` / `this.key =` assignment, or a SQL write column (`INSERT INTO … (<key>)`, `UPDATE … SET <key> =`). Type annotations (`role: Role | null` no longer backtracks the lookahead), `SELECT` projections, `Map.set(k, {…})`, and read mappers stopped firing — 3/3 real false positives from the field are gone. Declared `xiKeys` also match their mechanical snake_case ↔ camelCase aliases, so Drizzle/Prisma camelCase writes hit snake_case SQL columns and vice versa.
 - **`arkgate/order` exports `xiHashOf` / `sigmaHashOf`** (aliases of `hashXiIdentity` / `hashSigmaIdentity`) so `ReleaseStore.load()` consumers rehydrate without instantiating a throwaway plane just to compute a hash.
 - **`--sensors` explains shared ids (field feedback).** A row whose id is declared in several layer documents names the sibling files (`declaredIn`) with the rename-or-edit guidance; `--promote --apply` already refused to guess.
@@ -1232,7 +1526,7 @@ No `schemaVersion` bump. Does not close `K01` / `Z09`. No new skill names.
 
 ## 4.8.10 — 2026-09-02
 
-**Patch** over **4.8.9**. Amarilla first-aggregate sensors. Incomplete analysis
+**Patch** over **4.8.9**. Field first-aggregate sensors. Incomplete analysis
 never looks green: an enforced sensor that cannot see its scope is not a pass.
 **Write. Check. Ship.** **No required config migration.** No `schemaVersion` bump.
 Does not close `K01` / `Z09`. No new skill names.
@@ -1313,7 +1607,7 @@ Does not close `K01` / `Z09`. No new skill names.
 `peerIsolation` walls are not dead rules, skippable CI is `ci-not-fail-closed`
 not `missing-gates`, blocked upgrade JSON carries `reasonCode` + `nextCommand`,
 content identity vs raw `afterHash`, cross-layer `peerIsolation` docs, and
-intent-reference checks share the import classifier. Amarilla ArkOrder:
+intent-reference checks share the import classifier. Field ArkOrder:
 `appliesTo`, watchlist vs `maxXiKeys`, `restore`, default clock, `hashOf`,
 `.d.ts` honesty, packaged example URL, and ingest-payload honesty.
 **No required config migration.** No `ark.config.json` schema bump. Does not close `K01` / `Z09`.

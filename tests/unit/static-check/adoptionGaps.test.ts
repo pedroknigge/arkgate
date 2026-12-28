@@ -166,7 +166,7 @@ args = ["ark-mcp", "--root", "/var/folders/xx/ark-upgrade-tmp123", "--config", "
 
     const r = runCheck(
       root,
-      ['--install-agent-gates', '--codex-home', '--tools', 'codex'],
+      ['--install-agent-gates', '--codex-home', '--tools', 'codex', '--with-mcp'],
       { CODEX_HOME: fakeCodex }
     );
     expect(r.status).toBe(0);
@@ -322,8 +322,8 @@ args = ["arkgate-mcp", "--root", "${absA}", "--config", "${absA}/ark.config.json
       severity?: string;
       deferred?: boolean;
     }>).find((g) => g.id === 'codex-home-multi-project');
-    // Unknown host (no session signal): multi-project without scoped table stays warn.
-    expect(multiGap?.severity).toBe('warn');
+    // The MCP server is optional, so a home entry for another project is only information.
+    expect(multiGap?.severity).toBe('info');
     expect(multiGap?.deferred).toBe(false);
     expect(multiGap?.fix).toMatch(/install-agent-gates/);
     expect(before.stdout + before.stderr).not.toMatch(/codex-home-mcp/); // not the temp-rewrite gap
@@ -331,7 +331,7 @@ args = ["arkgate-mcp", "--root", "${absA}", "--config", "${absA}/ark.config.json
     // Explicit legacy home fallback: install secondary for B without force.
     const install = runCheck(
       rootB,
-      ['--install-agent-gates', '--tools', 'claude', '--codex-home'],
+      ['--install-agent-gates', '--tools', 'claude', '--codex-home', '--with-mcp'],
       neutralHostEnv({ CODEX_HOME: codexHome })
     );
     expect(install.status).toBe(0);
@@ -536,7 +536,7 @@ args = ["arkgate-mcp", "--root", "${absA}", "--config", "${absA}/ark.config.json
     const tmpl = path.join(REPO, 'templates/tests/ark-adoption-gaps.test.ts');
     expect(fs.existsSync(tmpl)).toBe(true);
     const text = fs.readFileSync(tmpl, 'utf8');
-    expect(text).toMatch(/arkgate-mcp/);
-    expect(text).toMatch(/dual/);
+    expect(text).toContain('the optional MCP registration starts exactly one Ark server');
+    expect(text).not.toContain("expect(exists('.mcp.json'))");
   });
 });

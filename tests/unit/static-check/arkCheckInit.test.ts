@@ -187,17 +187,21 @@ describe('ark-check --install-agent-gates', () => {
     expect(result.stdout).toContain('.github/workflows/ark-check.yml');
 
     expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true);
-    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
     expect(fs.existsSync(path.join(root, '.claude/settings.json'))).toBe(true);
-    expect(fs.existsSync(path.join(root, '.cursor/mcp.json'))).toBe(true);
     expect(fs.existsSync(path.join(root, '.cursor/rules/ark.mdc'))).toBe(true);
     expect(fs.existsSync(path.join(root, '.github/workflows/ark-check.yml'))).toBe(true);
-    expect(fs.existsSync(path.join(root, 'docs/ark-codex-config.toml'))).toBe(true);
     expect(fs.existsSync(path.join(root, '.agents/hooks.json'))).toBe(true);
-    expect(fs.existsSync(path.join(root, '.agents/mcp_config.json'))).toBe(true);
+    for (const optional of [
+      '.mcp.json',
+      '.cursor/mcp.json',
+      '.agents/mcp_config.json',
+      'docs/ark-codex-config.toml',
+    ]) {
+      expect(fs.existsSync(path.join(root, optional)), optional).toBe(false);
+    }
 
     const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
-    expect(agents).toContain('ark_manifest');
+    expect(agents).toContain('Read `ark.config.json`');
     expect(agents).toContain('ark://manifest');
     // The placement table teaches agents where every default layer's code belongs.
     expect(agents).toContain('Where new code belongs');
@@ -214,7 +218,7 @@ describe('ark-check --install-agent-gates', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-agent-gates-agy-'));
     fs.writeFileSync(path.join(root, 'package-lock.json'), '{}\n');
 
-    const result = runInstallAgentGates(root, ['--tools', 'antigravity']);
+    const result = runInstallAgentGates(root, ['--tools', 'antigravity', '--with-mcp']);
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(fs.existsSync(path.join(root, '.agents/hooks.json'))).toBe(true);
     const mcpPath = path.join(root, '.agents/mcp_config.json');
@@ -224,7 +228,7 @@ describe('ark-check --install-agent-gates', () => {
     };
     expect(mcp.mcpServers?.ark?.command).toBeTruthy();
     expect(mcp.mcpServers?.ark?.args).toEqual(expect.arrayContaining(['--root', '.']));
-    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
+    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(false);
     expect(result.stdout).toMatch(/\.agents\/mcp_config\.json/);
   });
 
@@ -280,13 +284,13 @@ describe('ark-check --install-agent-gates', () => {
   });
 
   it('emits package-manager-aware commands in the agent gates, not just the CI workflow', () => {
-    // Regression: AGENTS.md, .mcp.json, the Claude hooks, the Cursor rule and the Codex
-    // config used to hardcode `npx`, which a "pnpm only, never npx" repo treats as a
-    // policy violation. They must follow the detected package manager like the workflow.
+    // Regression: AGENTS.md, the Claude hooks and the Cursor rule used to hardcode `npx`,
+    // which a "pnpm only, never npx" repo treats as a policy violation. They must follow the
+    // detected package manager like the workflow. MCP registrations need no runner at all.
     const pnpmRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-gates-pnpm-cmd-'));
     fs.writeFileSync(path.join(pnpmRoot, 'pnpm-lock.yaml'), '\n');
     pinArkgate(pnpmRoot);
-    const pnpm = runInstallAgentGates(pnpmRoot, ['--tools', 'claude,cursor,codex']);
+    const pnpm = runInstallAgentGates(pnpmRoot, ['--tools', 'claude,cursor,codex', '--with-mcp']);
     expect(pnpm.status).toBe(0);
 
     const agents = fs.readFileSync(path.join(pnpmRoot, 'AGENTS.md'), 'utf8');
@@ -294,8 +298,8 @@ describe('ark-check --install-agent-gates', () => {
     expect(agents).not.toContain('npx ark');
 
     const mcp = fs.readFileSync(path.join(pnpmRoot, '.mcp.json'), 'utf8');
-    expect(mcp).toContain('"command": "pnpm"');
-    expect(mcp).not.toContain('"command": "npx"');
+    expect(mcp).toContain('"command": "node"');
+    expect(mcp).toContain('"node_modules/arkgate/bin/ark-mcp.mjs"');
 
     const settings = fs.readFileSync(path.join(pnpmRoot, '.claude/settings.json'), 'utf8');
     expect(settings).toContain(
@@ -307,7 +311,7 @@ describe('ark-check --install-agent-gates', () => {
     expect(cursor).toContain('pnpm --config.verify-deps-before-run=false exec ark-check');
 
     const codexToml = fs.readFileSync(path.join(pnpmRoot, 'docs/ark-codex-config.toml'), 'utf8');
-    expect(codexToml).toContain('command = "pnpm"');
+    expect(codexToml).toContain('command = "node"');
 
     // yarn follows too; npm (default) still says npx — unchanged behavior.
     const yarnRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-gates-yarn-cmd-'));
@@ -419,16 +423,11 @@ describe('ark-check --install-agent-gates', () => {
     expect(JSON.parse(settings)._custom).toBe('keep me'); // customization preserved
 
     const mcp = JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8'));
-    expect(mcp.mcpServers.ark.command).toBe('pnpm');
-    expect(mcp.mcpServers.ark.args.slice(0, 3)).toEqual([
-      '--config.verify-deps-before-run=false',
-      'exec',
-      'arkgate-mcp',
-    ]);
-    // Exactly one MCP bin — never dual ark-mcp + arkgate-mcp
-    expect(mcp.mcpServers.ark.args.filter((a: string) => /^(ark|arkgate)-mcp$/.test(a))).toEqual([
-      'arkgate-mcp',
-    ]);
+    expect(mcp.mcpServers.ark).toEqual({
+      type: 'stdio',
+      command: 'node',
+      args: ['node_modules/arkgate/bin/ark-mcp.mjs', '--root', '.', '--config', 'ark.config.json'],
+    });
 
     expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain(
       'pnpm --config.verify-deps-before-run=false exec arkgate-check'
@@ -437,7 +436,7 @@ describe('ark-check --install-agent-gates', () => {
   });
 
   it('migrate-commands repairs double MCP bin names (ark-mcp + arkgate-mcp)', () => {
-    // Field bug from PREDIAL WEB /ark-upgrade 2.1→2.2: migrate only stripped ark-mcp
+    // Field bug, upgrade 2.1→2.2: migrate only stripped ark-mcp
     // then re-prepended ark-mcp while arkgate-mcp remained → broken stdio argv.
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-migrate-double-'));
     fs.writeFileSync(path.join(root, 'package-lock.json'), '{}\n');
@@ -481,8 +480,9 @@ describe('ark-check --install-agent-gates', () => {
 
     for (const rel of ['.mcp.json', '.cursor/mcp.json']) {
       const mcp = JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
+      expect(mcp.mcpServers.ark.command).toBe('node');
       expect(mcp.mcpServers.ark.args).toEqual([
-        'arkgate-mcp',
+        'node_modules/arkgate/bin/ark-mcp.mjs',
         '--root',
         '.',
         '--config',
@@ -613,7 +613,7 @@ jobs:
     expect(result.status).toBe(0);
     // Base gates are always written.
     expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true);
-    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
+    expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(false);
     expect(fs.existsSync(path.join(root, '.github/workflows/ark-check.yml'))).toBe(true);
     // Selected tool.
     expect(fs.existsSync(path.join(root, '.claude/settings.json'))).toBe(true);
@@ -629,6 +629,7 @@ jobs:
     const result = runInstallAgentGates(root, [
       '--tools',
       'claude,cursor,codex,grok,windsurf,cline,copilot',
+      '--with-mcp',
     ]);
     expect(result.status).toBe(0);
 
@@ -746,12 +747,14 @@ jobs:
     // The canonical command appears in both derived files.
     expect(agents).toContain(command);
     expect(rule).toContain(command);
-    // Both prefer the bound manifest tool and name the legacy resource as compatibility-only.
-    expect(agents).toContain('ark_manifest');
-    expect(rule).toContain('ark_manifest');
+    // Both read the contract file and name the legacy MCP resource as compatibility-only.
+    expect(agents).toContain('authoritative Ark contract');
+    expect(rule).toContain('authoritative Ark contract');
     expect(agents).toContain('ark://manifest');
     expect(rule).toContain('ark://manifest');
-    // Both require a live workspace-identity handshake before MCP evidence is trusted.
+    // MCP is optional; when it is registered, both require the identity handshake first.
+    expect(agents).toContain('Only if the optional Ark MCP server is registered');
+    expect(rule).toContain('Only if the optional Ark MCP server is registered');
     expect(agents).toContain('ark_identity');
     expect(rule).toContain('ark_identity');
     expect(agents).toContain('project.expectedRoot');

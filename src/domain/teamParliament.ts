@@ -87,7 +87,7 @@ export function isLawRelativePath(relPath: string): boolean {
   return false;
 }
 
-const PRODUCT_SOURCE = /\.(tsx?|jsx?|mjs|cjs)$/i;
+const PRODUCT_SOURCE = /\.[cm]?[jt]sx?$/i;
 
 /** Governable product source (not law, not tests-only heuristic — basename extension). */
 function isProductSourceRelativePath(relPath: string): boolean {

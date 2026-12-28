@@ -26,6 +26,9 @@ import type {
   ResolvedDependencyKind,
 } from '../domain/resolvedCandidateFactsTypes';
 import { moduleSourceListeners } from './astHelpers';
+import type { LintTarget } from './contractLoad';
+import { fileStamp } from './fileLookup';
+import { projectTypeScript } from './typescriptHost';
 import {
   editorSourceText,
   type ArkRule,
@@ -35,15 +38,12 @@ import {
 } from './ruleSupport';
 
 export type ArkRunEslintHelpers = {
-  findConfigPath: (startFile: string) => string | null;
-  loadArkConfig: (configPath: string) => ArkConfig | null;
+  lintTarget: (context: RuleContext) => LintTarget;
   resolveImportSpecifier: (
     fromFile: string,
     specifier: string,
     projectRoot?: string | null
   ) => string | null;
-  lintedFilename: (context: RuleContext) => string;
-  sourceIsInAnalysisScope: (config: ArkConfig, relativePath: string) => boolean;
   isLocallyBound: (context: RuleContext, node: AstNode, name: string) => boolean;
   reportAdapterDiagnostic: (
     context: RuleContext,
@@ -57,6 +57,7 @@ export type ArkRunEslintHelpers = {
 type EditorFile = {
   extra: ArkConfigArkRun;
   config: ArkConfig;
+  configPath: string;
   root: string;
   absFile: string;
   relFile: string;
@@ -65,45 +66,61 @@ type EditorFile = {
 
 function readUtf8(file: string): string | null {
   try {
-    if (!fs.existsSync(file)) return null;
     return fs.readFileSync(file, 'utf8');
   } catch {
     return null;
   }
 }
 
+/** Class names per import target: many linted files import the same modules. */
+const classNamesByFile = new Map<string, { stamp: string; names: string[] }>();
+const CLASS_NAMES_CACHE_CAP = 4096;
+
+function classNamesOnDisk(relTarget: string, targetAbs: string): string[] {
+  const stamp = fileStamp(targetAbs);
+  if (stamp === null) return [];
+  const cached = classNamesByFile.get(targetAbs);
+  if (cached?.stamp === stamp) return cached.names;
+  const content = readUtf8(targetAbs);
+  if (content === null) return [];
+  const names = extractClassShapesFromSource(relTarget, content).map((shape) => shape.className);
+  if (classNamesByFile.size >= CLASS_NAMES_CACHE_CAP) classNamesByFile.clear();
+  classNamesByFile.set(targetAbs, { stamp, names });
+  return names;
+}
+
 function loadEditorFile(helpers: ArkRunEslintHelpers, context: RuleContext): EditorFile | null {
-  const filename = helpers.lintedFilename(context);
-  const configPath = helpers.findConfigPath(filename);
-  const config = configPath ? helpers.loadArkConfig(configPath) : null;
-  if (!config?.arkRun || !configPath || !filename) return null;
-  const root = path.dirname(configPath);
-  const absFile = path.isAbsolute(filename) ? filename : path.resolve(filename);
-  const relFile = path.relative(root, absFile).split(path.sep).join('/');
-  if (!helpers.sourceIsInAnalysisScope(config, relFile)) return null;
-  const fromLayer = layerForRelativePath(relFile, config.layers);
-  if (!fromLayer) return null;
-  return { extra: config.arkRun, config, root, absFile, relFile, fromLayer };
+  const { file } = helpers.lintTarget(context);
+  if (!file?.config.arkRun || !file.layer) return null;
+  const { config, configPath, root, absFile, relFile, layer } = file;
+  return {
+    extra: file.config.arkRun,
+    config,
+    configPath,
+    root,
+    absFile,
+    relFile,
+    fromLayer: layer.name,
+  };
 }
 
 function compositionRootHitsForFile(
-  extra: ArkConfigArkRun,
-  relFile: string,
+  { extra, relFile, configPath }: EditorFile,
   content: string
 ): ResolvedArkRunCompositionRootHitFact[] {
-  const hasFactory = extractArkRunKernelCallsFromSource(relFile, content).some(
-    (call) => call.kind === 'factory'
-  );
-  const hits: ResolvedArkRunCompositionRootHitFact[] = [];
-  for (const pattern of extra.compositionRoots) {
+  // `kernelRoots` is the preferred name; `compositionRoots` stays an alias.
+  const matched = (extra.kernelRoots ?? extra.compositionRoots).filter((pattern) => {
     try {
-      if (!globToRegExp(pattern).test(relFile)) continue;
+      return globToRegExp(pattern).test(relFile);
     } catch {
-      continue;
+      return false;
     }
-    hits.push({ file: relFile, matchedRoot: pattern, hasKernelFactory: hasFactory });
-  }
-  return hits;
+  });
+  if (matched.length === 0) return [];
+  const hasKernelFactory = extractArkRunKernelCallsFromSource(relFile, content, {
+    ts: projectTypeScript(configPath),
+  }).some((call) => call.kind === 'factory');
+  return matched.map((matchedRoot) => ({ file: relFile, matchedRoot, hasKernelFactory }));
 }
 
 function admittedTypeNamesForEditor(
@@ -114,18 +131,16 @@ function admittedTypeNamesForEditor(
   const admitted = new Set(
     extractClassShapesFromSource(file.relFile, content).map((shape) => shape.className)
   );
-  forEachArkRunValueImportClause(content, (_clause, specifier) => {
+  const collect = (_clause: string, specifier: string) => {
     if (isArkRunKernelModuleSpecifier(specifier)) return;
     const targetAbs = helpers.resolveImportSpecifier(file.absFile, specifier, file.root);
     if (!targetAbs) return;
     const relTarget = path.relative(file.root, targetAbs).split(path.sep).join('/');
     if (relTarget.startsWith('..')) return;
-    const targetContent = readUtf8(targetAbs);
-    if (targetContent === null) return;
-    for (const shape of extractClassShapesFromSource(relTarget, targetContent)) {
-      admitted.add(shape.className);
-    }
-  });
+    for (const name of classNamesOnDisk(relTarget, targetAbs)) admitted.add(name);
+  };
+  const ts = projectTypeScript(file.configPath);
+  forEachArkRunValueImportClause(content, collect, { ts, file: file.relFile });
   return admitted;
 }
 
@@ -215,21 +230,23 @@ function importListeners(
   return moduleSourceListeners(context, check, helpers.isLocallyBound);
 }
 
-function directNewListener(
+function directNewFindings(
   helpers: ArkRunEslintHelpers,
   context: RuleContext,
   file: EditorFile
-): RuleListener {
+): ArkRunSensorFinding[] {
   // Findings come from the buffer ESLint is linting (unsaved edits, --stdin), not disk.
   const content = editorSourceText(context) ?? readUtf8(file.absFile) ?? '';
   const admitted = admittedTypeNamesForEditor(helpers, file, content);
-  const managedNews = extractArkRunManagedNewsFromSource(file.relFile, content, admitted);
+  const managedNews = extractArkRunManagedNewsFromSource(file.relFile, content, admitted, {
+    ts: projectTypeScript(file.configPath),
+  });
   const { findings } = evaluateArkRunEditorSensors({
     arkRun: file.extra,
     layers: file.config.layers,
-    kernelCalls: extractArkRunKernelCallsFromSource(file.relFile, content),
+    kernelCalls: [], // read by the emit / handle / depend sensors only, which stay CLI-side
     managedNews,
-    compositionRootHits: compositionRootHitsForFile(file.extra, file.relFile, content),
+    compositionRootHits: compositionRootHitsForFile(file, content),
     declarations: [],
     dependencies: [],
     layerForFile: (pathValue) =>
@@ -237,14 +254,23 @@ function directNewListener(
         ? file.fromLayer
         : layerForRelativePath(pathValue, file.config.layers),
   });
-  const newsFindings = findings.filter((item) => item.sensor === 'arkrun-direct-new');
+  return findings.filter((item) => item.sensor === 'arkrun-direct-new');
+}
 
+function directNewListener(
+  helpers: ArkRunEslintHelpers,
+  context: RuleContext,
+  file: EditorFile
+): RuleListener {
+  // Admission reads every import target, so only a file that constructs a type pays for it.
+  let findings: ArkRunSensorFinding[] | undefined;
   return {
     NewExpression(node) {
       const typeName = constructedTypeName(node);
       if (!typeName) return;
+      findings ??= directNewFindings(helpers, context, file);
       const line = node.loc?.start?.line;
-      const finding = newsFindings.find(
+      const finding = findings.find(
         (item) => item.target === typeName && (line === undefined || item.line === line)
       );
       if (!finding) return;
@@ -309,7 +335,7 @@ export function createArkRunEslintRules(helpers: ArkRunEslintHelpers): {
       },
       create(context) {
         const file = loadEditorFile(helpers, context);
-        if (!file) return {} as RuleListener;
+        if (!file?.extra.managedLayers.includes(file.fromLayer)) return {} as RuleListener;
         return directNewListener(helpers, context, file);
       },
     },

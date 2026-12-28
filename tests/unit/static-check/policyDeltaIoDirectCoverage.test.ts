@@ -7,6 +7,7 @@ import {
   analyzePolicyTransition,
   normalizePolicyBaseRef,
   readPolicyAcknowledgement,
+  discoverLocalBaseRef,
   resolvePolicyBaseConfig,
 } from '../../../bin/lib/policy-delta-io.mjs';
 import { loadSensorMap } from '../../../bin/lib/sensor-promote-io.mjs';
@@ -63,6 +64,55 @@ afterEach(() => {
   for (const root of roots.splice(0)) {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+describe('policy-delta git calls that give no answer', () => {
+  it('lists a base tree larger than 1 MB, and names outside ASCII, in full', () => {
+    const root = temporaryRoot();
+    initializeRepository(root);
+    const blob = git(root, ['rev-parse', 'HEAD:src/order.ts']);
+    const names = Array.from({ length: 9000 }, (_, index) => `src/${'d'.repeat(120)}/file-${index}.ts`);
+    names.push('src/señal.ts');
+    const staged = spawnSync('git', ['-C', root, 'update-index', '--index-info'], {
+      input: names.map((name) => `100644 ${blob}\t${name}\n`).join(''),
+      encoding: 'utf8',
+    });
+    expect(staged.status, staged.stderr).toBe(0);
+    git(root, ['commit', '-qm', 'large']);
+
+    const base = resolvePolicyBaseConfig({ root, configPath: 'ark.config.json', baseRef: 'main' });
+    expect(base?.files).toHaveLength(names.length + 1);
+    expect(base?.files).toContain('src/señal.ts');
+  });
+
+  it.skipIf(process.platform === 'win32').each(['show', 'ls-tree', 'rev-parse'])(
+    'fails closed when git %s is killed instead of skipping the comparison',
+    (command) => {
+      const root = temporaryRoot();
+      initializeRepository(root);
+      const bin = temporaryRoot('ark-killed-git-');
+      const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(
+        path.join(bin, 'git'),
+        `#!/bin/sh\n[ "$3" = "${command}" ] && kill -9 $$\nexec "${realGit}" "$@"\n`,
+        { mode: 0o755 }
+      );
+      const before = process.env.PATH;
+      process.env.PATH = `${bin}${path.delimiter}${before}`;
+      try {
+        expect(() =>
+          resolvePolicyBaseConfig({
+            root,
+            configPath: 'ark.config.json',
+            env: { ARK_POLICY_BASE_REF: 'main' },
+          })
+        ).toThrow(`git ${command} did not complete for the policy base: SIGKILL`);
+        if (command === 'rev-parse') expect(discoverLocalBaseRef(root)).toBeNull();
+      } finally {
+        process.env.PATH = before;
+      }
+    }
+  );
 });
 
 describe('policy-delta I/O direct coverage', () => {

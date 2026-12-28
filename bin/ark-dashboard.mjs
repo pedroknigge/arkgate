@@ -69,20 +69,45 @@ const DRIFT_ID_KEYS = [
   'registeredButNeverObserved',
 ];
 
-/** Strip ANSI CSI / OSC / other C0+C1 terminal control sequences; bound length. */
+/** One poll composes a whole frame here; render() writes it to the terminal at once. */
+let frame = [];
+
+function line(text) {
+  frame.push(text);
+}
+
+/**
+ * Strip ANSI CSI / OSC / other C0+C1 terminal control sequences; keep the field on
+ * one line; bound length. Values come from JSON, so an object always serializes.
+ */
 function sanitizeField(value, maxLen = MAX_FIELD_LEN) {
-  let text = value === undefined || value === null ? '' : String(value);
+  let text =
+    value === undefined || value === null
+      ? ''
+      : typeof value === 'object'
+        ? JSON.stringify(value)
+        : String(value);
   // OSC: ESC ] … BEL or ESC ]
   text = text.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, '');
   // CSI / Fe sequences
   text = text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '');
   // Remaining ESC + final byte / 8-bit C1
   text = text.replace(/\u001b[@-Z\\-_]/g, '');
+  text = text.replace(/[\t\n\r]+/g, ' ');
   text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
   if (text.length > maxLen) {
     return `${text.slice(0, Math.max(0, maxLen - 1))}…`;
   }
   return text;
+}
+
+/** Reported counts are printed and compared as numbers; anything else is not a count. */
+function countOr(value, fallback) {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function objectRows(value) {
+  return Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : [];
 }
 
 /**
@@ -95,6 +120,8 @@ async function fetchJsonResult(url) {
   try {
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) {
+      // An unread body keeps its socket open, one more per failed poll.
+      await res.body?.cancel();
       return { ok: false, kind: 'failure', error: `HTTP ${res.status}` };
     }
     const data = await res.json();
@@ -127,20 +154,21 @@ function formatFlow(flow) {
   return `${from}→${to}`;
 }
 
-function listSamples(items, formatter) {
+/** `total` is the full count: the inspector caps the rows it sends. */
+function listSamples(items, total, formatter) {
   const sample = items.slice(0, SAMPLE_LIMIT);
   for (const item of sample) {
-    console.log(`    • ${formatter(item)}`);
+    line(`    • ${formatter(item)}`);
   }
-  if (items.length > SAMPLE_LIMIT) {
-    console.log(`    … +${items.length - SAMPLE_LIMIT} more`);
+  if (total > sample.length) {
+    line(`    … +${total - sample.length} more`);
   }
 }
 
 function renderDriftRadar(observability) {
-  console.log(`\n--- Drift Radar ---`);
+  line(`\n--- Drift Radar ---`);
   if (!isObservabilityReady(observability)) {
-    console.log(`${MUTED}Waiting for observability…${RESET}`);
+    line(`${MUTED}Waiting for observability…${RESET}`);
     return;
   }
 
@@ -162,10 +190,10 @@ function renderDriftRadar(observability) {
   const totalDrift = Object.values(counts).reduce((a, b) => a + b, 0);
 
   if (observability.generatedAt) {
-    console.log(`Generated: ${sanitizeField(observability.generatedAt)}`);
+    line(`Generated: ${sanitizeField(observability.generatedAt)}`);
   }
 
-  console.log(
+  line(
     `Counts: declaredButUnobserved=${counts.declaredButUnobserved} ` +
       `observedButUndeclared=${counts.observedButUndeclared} ` +
       `unknownSources=${counts.unknownSources} ` +
@@ -175,7 +203,7 @@ function renderDriftRadar(observability) {
   );
 
   if (totalDrift === 0) {
-    console.log(`${GREEN}No drift${RESET}`);
+    line(`${GREEN}No drift${RESET}`);
     return;
   }
 
@@ -185,26 +213,26 @@ function renderDriftRadar(observability) {
     counts.unregisteredObservedSources > 0 ||
     counts.unregisteredObservedIntents > 0;
   const color = critical ? RED : YELLOW;
-  console.log(`${color}[DRIFT] ${totalDrift} issue(s) detected${RESET}`);
+  line(`${color}[DRIFT] ${totalDrift} issue(s) detected${RESET}`);
 
   for (const key of DRIFT_FLOW_KEYS) {
     const items = flows[key];
     if (items.length === 0) continue;
-    console.log(`  ${YELLOW}${key}${RESET} (${items.length}):`);
-    listSamples(items, formatFlow);
+    line(`  ${YELLOW}${key}${RESET} (${items.length}):`);
+    listSamples(items, items.length, formatFlow);
   }
   for (const key of DRIFT_ID_KEYS) {
     const items = ids[key];
     if (items.length === 0) continue;
-    console.log(`  ${YELLOW}${key}${RESET} (${items.length}):`);
-    listSamples(items, (id) => sanitizeField(id));
+    line(`  ${YELLOW}${key}${RESET} (${items.length}):`);
+    listSamples(items, items.length, (id) => sanitizeField(id));
   }
 }
 
 function formatOutboxRow(row) {
   const intent = row.intent ? ` ${sanitizeField(row.intent)}` : '';
   const err = row.error ? ` err=${sanitizeField(row.error)}` : '';
-  return `${sanitizeField(row.status)} ${sanitizeField(row.id)}${intent} attempts=${row.attempts ?? 0}${err}`;
+  return `${sanitizeField(row.status)} ${sanitizeField(row.id)}${intent} attempts=${countOr(row.attempts, 0)}${err}`;
 }
 
 function formatWorkflowRow(row) {
@@ -224,15 +252,15 @@ function isWorkflowsReady(workflows) {
 function renderFetchStatus(label, result) {
   if (result.ok) return;
   if (result.kind === 'waiting') {
-    console.log(`${MUTED}${label}: Waiting…${RESET}`);
+    line(`${MUTED}${label}: Waiting…${RESET}`);
     return;
   }
   const detail = result.error ? ` (${result.error})` : '';
-  console.log(`${RED}${label}: Failure${detail}${RESET}`);
+  line(`${RED}${label}: Failure${detail}${RESET}`);
 }
 
 function renderQueuesAndWorkflows(outboxResult, workflowsResult, snapshotOutbox, snapshotWorkflows) {
-  console.log(`\n--- Queues & Workflows ---`);
+  line(`\n--- Queues & Workflows ---`);
 
   const outbox = isOutboxReady(outboxResult.ok ? outboxResult.data : null)
     ? outboxResult.data
@@ -251,29 +279,29 @@ function renderQueuesAndWorkflows(outboxResult, workflowsResult, snapshotOutbox,
       renderFetchStatus('Workflows', workflowsResult);
       return;
     }
-    console.log(`${MUTED}Waiting for queues & workflows…${RESET}`);
+    line(`${MUTED}Waiting for queues & workflows…${RESET}`);
     return;
   }
 
   if (!outbox) {
     renderFetchStatus('Outbox', outboxResult.ok ? { ok: false, kind: 'waiting' } : outboxResult);
   } else {
-    const pending = Array.isArray(outbox.pending) ? outbox.pending : [];
-    const failed = Array.isArray(outbox.failed) ? outbox.failed : [];
-    const pendingCount = outbox.pendingCount ?? pending.length;
-    const failedCount = outbox.failedCount ?? failed.length;
-    console.log(`Outbox: pending=${pendingCount} failed=${failedCount}`);
+    const pending = objectRows(outbox.pending);
+    const failed = objectRows(outbox.failed);
+    const pendingCount = countOr(outbox.pendingCount, pending.length);
+    const failedCount = countOr(outbox.failedCount, failed.length);
+    line(`Outbox: pending=${pendingCount} failed=${failedCount}`);
 
     if (pendingCount === 0 && failedCount === 0) {
-      console.log(`${GREEN}Outbox empty${RESET}`);
+      line(`${GREEN}Outbox empty${RESET}`);
     } else {
       if (failedCount > 0) {
-        console.log(`${RED}[OUTBOX] ${failedCount} failed${RESET}`);
-        listSamples(failed, (row) => `${RED}${formatOutboxRow(row)}${RESET}`);
+        line(`${RED}[OUTBOX] ${failedCount} failed${RESET}`);
+        listSamples(failed, failedCount, (row) => `${RED}${formatOutboxRow(row)}${RESET}`);
       }
       if (pendingCount > 0) {
-        console.log(`${YELLOW}[OUTBOX] ${pendingCount} pending${RESET}`);
-        listSamples(pending, (row) => `${YELLOW}${formatOutboxRow(row)}${RESET}`);
+        line(`${YELLOW}[OUTBOX] ${pendingCount} pending${RESET}`);
+        listSamples(pending, pendingCount, (row) => `${YELLOW}${formatOutboxRow(row)}${RESET}`);
       }
     }
   }
@@ -286,40 +314,38 @@ function renderQueuesAndWorkflows(outboxResult, workflowsResult, snapshotOutbox,
     return;
   }
 
-  const rows = Array.isArray(workflows.workflows) ? workflows.workflows : [];
-  const running = workflows.runningCount ?? rows.filter((w) => w.status === 'running').length;
-  const compensating =
-    workflows.compensatingCount ?? rows.filter((w) => w.status === 'compensating').length;
-  const failedWf = workflows.failedCount ?? rows.filter((w) => w.status === 'failed').length;
-  const pendingWf =
-    workflows.pendingCount ??
-    rows.filter((w) => w.status === 'idle' || w.status === 'waiting').length;
-  console.log(
-    `Workflows: total=${workflows.total ?? rows.length} running=${running} ` +
+  const rows = objectRows(workflows.workflows);
+  const withStatus = (...statuses) => rows.filter((w) => statuses.includes(w.status));
+  const running = countOr(workflows.runningCount, withStatus('running').length);
+  const compensating = countOr(workflows.compensatingCount, withStatus('compensating').length);
+  const failedWf = countOr(workflows.failedCount, withStatus('failed').length);
+  const pendingWf = countOr(workflows.pendingCount, withStatus('idle', 'waiting').length);
+  line(
+    `Workflows: total=${countOr(workflows.total, rows.length)} running=${running} ` +
       `compensating=${compensating} failed=${failedWf} pending=${pendingWf}`,
   );
 
-  if (failedWf === 0 && running === 0 && compensating === 0 && pendingWf === 0) {
-    console.log(`${GREEN}No active workflows${RESET}`);
+  const active = running + compensating + pendingWf;
+  if (failedWf === 0 && active === 0) {
+    line(`${GREEN}No active workflows${RESET}`);
     return;
   }
 
   if (failedWf > 0) {
-    console.log(`${RED}[WORKFLOWS] ${failedWf} failed${RESET}`);
+    line(`${RED}[WORKFLOWS] ${failedWf} failed${RESET}`);
     listSamples(
-      rows.filter((w) => w.status === 'failed'),
+      withStatus('failed'),
+      failedWf,
       (row) => `${RED}${formatWorkflowRow(row)}${RESET}`,
     );
   }
-  const yellowRows = rows.filter((w) =>
-    w.status === 'running' ||
-    w.status === 'compensating' ||
-    w.status === 'idle' ||
-    w.status === 'waiting',
-  );
-  if (yellowRows.length > 0) {
-    console.log(`${YELLOW}[WORKFLOWS] ${yellowRows.length} pending/running/compensating${RESET}`);
-    listSamples(yellowRows, (row) => `${YELLOW}${formatWorkflowRow(row)}${RESET}`);
+  if (active > 0) {
+    line(`${YELLOW}[WORKFLOWS] ${active} pending/running/compensating${RESET}`);
+    listSamples(
+      withStatus('running', 'compensating', 'idle', 'waiting'),
+      active,
+      (row) => `${YELLOW}${formatWorkflowRow(row)}${RESET}`,
+    );
   }
 }
 
@@ -329,14 +355,14 @@ function durabilityStores(snapshot) {
 }
 
 function renderHardening(snapshotResult) {
-  console.log(`--- Hardening Status ---`);
+  line(`--- Hardening Status ---`);
   if (!snapshotResult.ok) {
     if (snapshotResult.kind === 'waiting') {
-      console.log(`${YELLOW}Waiting for kernel...${RESET}`);
+      line(`${YELLOW}Waiting for kernel...${RESET}`);
     } else {
       const detail = snapshotResult.error ? ` (${snapshotResult.error})` : '';
-      console.log(`${RED}Failure contacting kernel${detail}${RESET}`);
-      if (!urlExplicit) console.log(`${MUTED}${DASHBOARD_EPHEMERAL_PORT_HINT}${RESET}`);
+      line(`${RED}Failure contacting kernel${detail}${RESET}`);
+      if (!urlExplicit) line(`${MUTED}${DASHBOARD_EPHEMERAL_PORT_HINT}${RESET}`);
     }
     return;
   }
@@ -346,43 +372,39 @@ function renderHardening(snapshotResult) {
   const memoryStores = stores.filter((s) => s && s.kind === 'memory');
   const durableStores = stores.filter((s) => s && s.kind === 'durable');
 
-  if (stores.length === 0) {
+  const unknownStores = stores.length - memoryStores.length - durableStores.length;
+  if (stores.length === 0 || (memoryStores.length === 0 && unknownStores > 0)) {
     // Missing durability facts must never read as green OK.
-    console.log(`${YELLOW}[WARNING] Store durability facts unavailable${RESET}`);
+    line(`${YELLOW}[WARNING] Store durability facts unavailable${RESET}`);
     return;
   }
 
   if (memoryStores.length > 0) {
-    console.log(`${RED}[WARNING] Memory defaults in use!${RESET}`);
+    line(`${RED}[WARNING] Memory defaults in use!${RESET}`);
     for (const store of memoryStores) {
       const role = sanitizeField(store.role ?? 'store');
       const id = sanitizeField(store.id ?? store.name ?? 'unknown');
-      console.log(`  - ${YELLOW}${role}: ${id}${RESET}`);
+      line(`  - ${YELLOW}${role}: ${id}${RESET}`);
     }
     if (durableStores.length > 0) {
       for (const store of durableStores) {
         const role = sanitizeField(store.role ?? 'store');
         const id = sanitizeField(store.id ?? store.name ?? 'unknown');
-        console.log(`  - ${MUTED}${role}: ${id} (durable)${RESET}`);
+        line(`  - ${MUTED}${role}: ${id} (durable)${RESET}`);
       }
     }
     return;
   }
 
-  console.log(`${GREEN}[OK] Durable Stores Configured${RESET}`);
+  line(`${GREEN}[OK] Durable Stores Configured${RESET}`);
   for (const store of durableStores) {
     const role = sanitizeField(store.role ?? 'store');
     const id = sanitizeField(store.id ?? store.name ?? 'unknown');
-    console.log(`  - ${MUTED}${role}: ${id}${RESET}`);
+    line(`  - ${MUTED}${role}: ${id}${RESET}`);
   }
 }
 
 async function render() {
-  if (!once) process.stdout.write('\x1b[2J\x1b[H');
-  console.log(`ArkGate Observability Dashboard`);
-  console.log(`Time: ${sanitizeField(new Date().toISOString())}`);
-  console.log(`Endpoint: ${sanitizeField(targetUrl)}\n`);
-
   const outboxUrl = dashboardSiblingUrl(targetUrl, '/outbox');
   const workflowsUrl = dashboardSiblingUrl(targetUrl, '/workflows');
   const [snapshotResult, outboxResult, workflowsResult] = await Promise.all([
@@ -391,6 +413,10 @@ async function render() {
     fetchJsonResult(workflowsUrl),
   ]);
 
+  frame = [];
+  line(`ArkGate Observability Dashboard`);
+  line(`Time: ${new Date().toISOString()}`);
+  line(`Endpoint: ${sanitizeField(targetUrl)}\n`);
   renderHardening(snapshotResult);
 
   const snapshot = snapshotResult.ok ? snapshotResult.data : null;
@@ -401,6 +427,8 @@ async function render() {
     snapshot?.outbox,
     snapshot?.workflows,
   );
+  // Clear only when the next frame is ready: a slow inspector must not blank the screen.
+  process.stdout.write(`${once ? '' : '\x1b[2J\x1b[H'}${frame.join('\n')}\n`);
   return snapshotResult.ok;
 }
 
@@ -419,6 +447,12 @@ async function startDashboard() {
     await new Promise((resolve) => setTimeout(resolve, interval));
   }
 }
+
+// The reader of a pipe (`| head`) went away: nothing is left to draw for.
+process.stdout.on('error', (error) => {
+  if (error.code === 'EPIPE') process.exit();
+  throw error;
+});
 
 startDashboard().catch((err) => {
   console.error(err);

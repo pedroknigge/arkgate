@@ -30,7 +30,7 @@ import {
 } from '../domain/capabilities';
 import { createArkRunEslintRules } from './arkRunRules';
 import { createArkOrderEslintRules } from './arkOrderRules';
-import { createArkRulesStructureRule } from './arkRulesRules';
+import { arkRulesStructure } from './arkRulesRules';
 import {
   declarationIsTypeOnly,
   isLocallyBound,
@@ -38,20 +38,16 @@ import {
   stringValue,
 } from './astHelpers';
 import {
-  configForRule,
-  contractErrorForFile,
   contractFingerprint,
   findConfigPath,
-  lintedFileInScope,
+  lintTarget,
   loadArkConfig,
-  sourceIsInAnalysisScope,
   withContractGuard,
 } from './contractLoad';
 import { noForbiddenGlobals as noForbiddenGlobalsRule } from './globalsRule';
 import { noRawEventPublish as noRawEventPublishRule, requirePublishSource as requirePublishSourceRule } from './publishRules';
 import { ADVISORY_MESSAGE, ADVISORY_MESSAGE_ID, createChannelListeners } from './reportChannels';
 import {
-  lintedFilename,
   mergeListeners,
   reportAdapterDiagnostic,
   type ArkRule,
@@ -146,91 +142,80 @@ const layerImportRule: ArkRule = {
     schema: [],
   },
   create(context) {
-    const filename = lintedFilename(context);
-    const configPath = findConfigPath(filename);
-    const config = configForRule(configPath);
-    const root = configPath ? path.dirname(configPath) : null;
+    // No contract means no architecture policy. CI and editor stay equally contract-driven.
+    const { file } = lintTarget(context);
 
     const check = (node: AstNode) => {
       const source = stringValue(node.source);
-      if (!source) return;
+      if (!source || !file?.layer) return;
+      const { config, root, absFile, relFile } = file;
+      const fromLayer = file.layer.name;
 
-      if (config && root && filename) {
-        const absFile = path.isAbsolute(filename) ? filename : path.resolve(filename);
-        const relFile = path.relative(root, absFile).split(path.sep).join('/');
-        if (!sourceIsInAnalysisScope(config, relFile)) return;
-        const fromLayer = layerForRelativePath(relFile, config.layers);
-        if (!fromLayer) return;
+      // P0-C: relative + tsconfig path aliases (`@/*`); bare packages still skip.
+      const targetAbs = resolveImportSpecifier(absFile, source, root);
+      if (!targetAbs) return; // package / unresolved alias — CI resolves via TS
 
-        // P0-C: relative + tsconfig path aliases (`@/*`); bare packages still skip.
-        const targetAbs = resolveImportSpecifier(absFile, source, root);
-        if (!targetAbs) return; // package / unresolved alias — CI resolves via TS
+      const relTarget = path.relative(root, targetAbs).split(path.sep).join('/');
+      // Outside the project, or an alias into an installed package: skip, like ark-check.
+      if (relTarget.startsWith('..') || relTarget.split('/').includes('node_modules')) return;
 
-        const relTarget = path.relative(root, targetAbs).split(path.sep).join('/');
-        // Outside project or up-and-out: skip
-        if (relTarget.startsWith('..')) return;
-
-        const toLayer = layerForRelativePath(relTarget, config.layers);
-        if (!toLayer) return;
-        const edgeOpts = {
-          fromPath: relFile,
-          toPath: relTarget,
-          layers: config.layers,
-        };
-        const decision = findDeniedEdgeDecision(config.rules, fromLayer, toLayer, edgeOpts);
-        const deniedRule = decision?.rule;
-        if (deniedRule) {
-          const edgeKind = node.type?.startsWith('Export') ? 'export' : 'import';
-          const typeOnlyEdge = declarationIsTypeOnly(node);
-          const peerIsolation = Boolean(deniedRule?.peerIsolation);
-          // Align with graphEvaluate: peerIsolation stays hard even for type-only;
-          // pure type-only (non-peer) is placement debt (warning + SharedTypes hint).
-          // sourcePureTypeModule alone never softens a value import.
-          const typePlacementDebt = typeOnlyEdge && !peerIsolation;
-          const verdict = decision?.sliceVerdict;
-          const baseMsg = verdict
-            ? composeSliceDenialMessage({
-                surface: 'import',
-                verdict,
-                fromLayer,
-                toLayer,
-                kind: edgeKind,
-                fromPath: relFile,
-                toPath: relTarget,
-                ruleMessage: deniedRule?.message,
-                childMessage: deniedRule?.childSlices?.message,
-              })
-            : deniedRule?.message ?? `${fromLayer} must not ${edgeKind} ${toLayer}.`;
-          const finalMsg = typePlacementDebt
-            ? `${baseMsg} (type-only — type placement debt; prefer SharedTypes / owning layer; not runtime coupling)`
-            : baseMsg;
-          reportAdapterDiagnostic(
-            context,
-            node,
-            'forbiddenImport',
-            {
-              ruleId: 'LAYER_IMPORT_VIOLATION',
-              file: relFile,
+      const toLayer = layerForRelativePath(relTarget, config.layers);
+      if (!toLayer) return;
+      const edgeOpts = {
+        fromPath: relFile,
+        toPath: relTarget,
+        layers: config.layers,
+      };
+      const decision = findDeniedEdgeDecision(config.rules, fromLayer, toLayer, edgeOpts);
+      const deniedRule = decision?.rule;
+      if (deniedRule) {
+        const edgeKind = node.type?.startsWith('Export') ? 'export' : 'import';
+        const typeOnlyEdge = declarationIsTypeOnly(node);
+        const peerIsolation = Boolean(deniedRule?.peerIsolation);
+        // Align with graphEvaluate: peerIsolation stays hard even for type-only;
+        // pure type-only (non-peer) is placement debt (warning + SharedTypes hint).
+        // sourcePureTypeModule alone never softens a value import.
+        const typePlacementDebt = typeOnlyEdge && !peerIsolation;
+        const verdict = decision?.sliceVerdict;
+        const baseMsg = verdict
+          ? composeSliceDenialMessage({
+              surface: 'import',
+              verdict,
               fromLayer,
               toLayer,
-              target: relTarget,
-              edgeKind,
-              ...(peerIsolation ? { peerIsolation: true } : {}),
-              ...(typeOnlyEdge ? { typeOnly: true } : {}),
-              ...sliceFindingExtras(verdict),
-              ...(typePlacementDebt ? { failsStrict: false, severity: 'warning' as const } : {}),
-              ...(sourceProgramExportsOnlyTypes(node)
-                ? { sourcePureTypeModule: true }
-                : {}),
-              message: finalMsg,
-            },
-            { fromLayer, toLayer, specifier: source, message: finalMsg }
-          );
-        }
-        return;
+              kind: edgeKind,
+              fromPath: relFile,
+              toPath: relTarget,
+              ruleMessage: deniedRule?.message,
+              childMessage: deniedRule?.childSlices?.message,
+            })
+          : deniedRule?.message ?? `${fromLayer} must not ${edgeKind} ${toLayer}.`;
+        const finalMsg = typePlacementDebt
+          ? `${baseMsg} (type-only — type placement debt; prefer SharedTypes / owning layer; not runtime coupling)`
+          : baseMsg;
+        reportAdapterDiagnostic(
+          context,
+          node,
+          'forbiddenImport',
+          {
+            ruleId: 'LAYER_IMPORT_VIOLATION',
+            file: relFile,
+            fromLayer,
+            toLayer,
+            target: relTarget,
+            edgeKind,
+            ...(peerIsolation ? { peerIsolation: true } : {}),
+            ...(typeOnlyEdge ? { typeOnly: true } : {}),
+            ...sliceFindingExtras(verdict),
+            ...(typePlacementDebt ? { failsStrict: false, severity: 'warning' as const } : {}),
+            ...(sourceProgramExportsOnlyTypes(node)
+              ? { sourcePureTypeModule: true }
+              : {}),
+            message: finalMsg,
+          },
+          { fromLayer, toLayer, specifier: source, message: finalMsg }
+        );
       }
-
-      // No contract means no architecture policy. CI and editor stay equally contract-driven.
     };
 
     return {
@@ -255,14 +240,9 @@ const deniedCapabilitiesRule: ArkRule = {
     schema: [],
   },
   create(context) {
-    const filename = lintedFilename(context);
-    const configPath = findConfigPath(filename);
-    const config = configForRule(configPath);
-    const root = configPath ? path.dirname(configPath) : null;
-    if (!config || !root || !filename) return {} as RuleListener;
-    const located = lintedFileInScope(config, root, filename);
-    if (!located?.layer) return {} as RuleListener;
-    const { relFile, layer } = located;
+    const { file } = lintTarget(context);
+    if (!file?.layer) return {} as RuleListener;
+    const { relFile, layer } = file;
     const deny = new Set(effectiveCapabilityDeny(layer));
     if (deny.size === 0) return {} as RuleListener;
 
@@ -298,31 +278,17 @@ const deniedCapabilitiesRule: ArkRule = {
 };
 
 const arkRunRules = createArkRunEslintRules({
-  findConfigPath,
-  loadArkConfig: configForRule,
+  lintTarget,
   resolveImportSpecifier,
-  lintedFilename,
-  sourceIsInAnalysisScope,
   isLocallyBound,
   reportAdapterDiagnostic,
 });
-
-function toProjectRelative(configPath: string, filename: string): string {
-  const root = path.dirname(path.resolve(configPath));
-  return path.relative(root, path.resolve(filename)).split(path.sep).join('/');
-}
 
 const arkOrderRules = createArkOrderEslintRules({
-  findConfigPath,
-  loadArkConfig: configForRule,
-  lintedFilename,
-  sourceIsInAnalysisScope,
+  lintTarget,
   isLocallyBound,
   reportAdapterDiagnostic,
-  toProjectRelative,
 });
-
-const arkRulesStructure = createArkRulesStructureRule(sourceIsInAnalysisScope);
 
 /** Rules whose findings can be non-blocking; the advisory rule replays them. */
 const softCapableRules: ArkRule[] = [
@@ -352,7 +318,7 @@ const architectureAdvisoryRule: ArkRule = {
   },
   create(context: RuleContext): RuleListener {
     // An invalid contract is reported once by the blocking rules; stay silent here.
-    if (contractErrorForFile(lintedFilename(context))) return {};
+    if (lintTarget(context).error) return {};
     // Shares one evaluation per file with the blocking rules (reportChannels.ts): no rule
     // resolves a file's imports twice.
     return mergeListeners(

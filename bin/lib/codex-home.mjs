@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execCommandParts } from '../ark-shared.mjs';
-import { npxArkgatePrefixLength } from './package-manager.mjs';
+import { arkMcpCommandParts, runnerPrefixLength } from './package-manager.mjs';
+import { tomlKeys } from './toml-keys.mjs';
 
 const PREFERRED_CODEX_MCP_BIN = 'arkgate-mcp';
 
@@ -146,9 +146,49 @@ export function upsertCodexMcpTable(tomlText, tableName, block) {
   return `${existing}${sep}${normalized}`;
 }
 
+function tomlString(value) {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+function tomlLaunchLines({ command, args }) {
+  return `command = ${tomlString(command)}\nargs = [${args.map(tomlString).join(', ')}]`;
+}
+
+/** The same MCP table block with another launch command; every other key stays. */
+export function withTomlLaunch(block, { command, args }) {
+  return block
+    .replace(
+      /^([ \t]*command[ \t]*=[ \t]*)(?:"(?:\\.|[^"\\])*"|'[^']*')/m,
+      (_, key) => key + tomlString(command)
+    )
+    .replace(
+      /^([ \t]*args[ \t]*=[ \t]*)\[[^\]\r\n]*\]/m,
+      (_, key) => `${key}[${args.map(tomlString).join(', ')}]`
+    );
+}
+
 /** Primary table entry or null. */
 export function codexPrimaryTable(tomlText) {
   return listCodexArkServerTables(tomlText).find((t) => t.table === 'ark') ?? null;
+}
+
+/** True when the text defines `mcp_servers.ark` in any form, or names both and is not TOML. */
+export function codexNamesArkServer(tomlText) {
+  const keys = tomlKeys(tomlText);
+  if (keys) return keys.some(({ path: [parent, name] }) => parent === 'mcp_servers' && name === 'ark');
+  const live = tomlText.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
+  return /mcp_servers/.test(live) && /\bark\b/.test(live);
+}
+
+/** False when a new `[mcp_servers.ark]` table would define a key twice, which is not valid TOML. */
+export function codexCanAddArkTable(tomlText) {
+  return (
+    !codexNamesArkServer(tomlText) &&
+    !tomlKeys(tomlText)?.some(
+      ({ path: keyPath, form }) =>
+        form !== 'table' && keyPath.length === 1 && keyPath[0] === 'mcp_servers'
+    )
+  );
 }
 
 /** Secondary (non-primary) table whose --root is this project, if any. */
@@ -166,7 +206,7 @@ export function codexScopedTableForRoot(tomlText, absRoot) {
   return null;
 }
 
-function extractCodexCommandFromBlock(block) {
+export function extractCodexCommandFromBlock(block) {
   const matches = [
     ...String(block || '').matchAll(
       /^[ \t]*command[ \t]*=[ \t]*("(?:\\.|[^"\\])*"|'[^']*')[ \t]*(?:#.*)?$/gm
@@ -205,9 +245,9 @@ function codexArkMcpInvocation(command, args) {
   const argv = [command, ...args];
   if (isArkMcpToken(command)) return { binArgs: argv.slice(1) };
   const runner = executableName(command);
-  const npxPrefix = runner === 'npx' ? npxArkgatePrefixLength(args) : 0;
-  if ((runner === 'npx' || runner === 'yarn') && isArkMcpToken(args[npxPrefix])) {
-    return { binArgs: argv.slice(npxPrefix + 2) };
+  const prefix = runnerPrefixLength(runner, args);
+  if ((runner === 'npx' || runner === 'yarn' || runner === 'bunx') && isArkMcpToken(args[prefix])) {
+    return { binArgs: argv.slice(prefix + 2) };
   }
   if (runner === 'node') {
     const script = args[0]?.replace(/\\/g, '/');
@@ -240,7 +280,7 @@ function projectPathFlavor(projectRoot) {
   };
 }
 
-function blockHasWorkingDirectoryOverride(block) {
+export function blockHasWorkingDirectoryOverride(block) {
   return /^[ \t]*(?:cwd|"cwd"|'cwd')[ \t]*=/m.test(String(block || ''));
 }
 
@@ -279,20 +319,24 @@ export function extractCodexArkRootFromToml(tomlText) {
 export function codexArkBlockHasPreferredBin(tomlText) {
   const primary = codexPrimaryTable(tomlText);
   if (!primary) return false;
-  const bins = (extractCodexArgsFromBlock(primary.block) ?? []).filter((value) =>
-    /^(arkgate-mcp|ark-mcp)$/.test(value)
-  );
-  if (bins.length > 1) return false;
+  const args = extractCodexArgsFromBlock(primary.block) ?? [];
+  if (extractCodexCommandFromBlock(primary.block) === 'node') {
+    return Boolean(codexArkMcpInvocation('node', args));
+  }
+  const bins = args.filter((value) => /^(arkgate-mcp|ark-mcp)$/.test(value));
   return bins.length === 1 && bins[0] === PREFERRED_CODEX_MCP_BIN;
 }
 
 /**
  * True when primary is broken (temp root / dual bin) and should rewrite fail-closed.
  * Permanent different project roots are NOT broken — multi-project uses a secondary table.
+ * Args that cannot be read belong to the user, and may serve another project.
  */
 export function codexArkBlockNeedsRewrite(tomlText, absRoot) {
-  if (!codexPrimaryTable(tomlText)) return true;
-  const rootArg = extractCodexArkRootFromToml(tomlText);
+  const primary = codexPrimaryTable(tomlText);
+  if (!primary) return true;
+  if (!extractCodexArgsFromBlock(primary.block)) return false;
+  const rootArg = primary.root;
   if (!rootArg || isTempOrUpgradeRoot(rootArg)) return true;
   try {
     if (path.resolve(rootArg) !== path.resolve(absRoot)) {
@@ -359,17 +403,19 @@ export function assessCodexHomeMcp(tomlText, absRoot) {
       fixArgs: '--install-agent-gates --codex-home --force',
     };
   } else if (multiProject) {
+    const owner = rootArg ? `another project (${rootArg})` : 'a server whose args Ark cannot read';
     gap = {
       id: 'codex-home-multi-project',
-      severity: scopedTable ? 'info' : 'warn',
+      severity: 'info',
       message: scopedTable
-        ? `Codex primary [mcp_servers.ark] is bound to another project (${rootArg}); ` +
+        ? `Codex primary [mcp_servers.ark] is bound to ${owner}; ` +
           `this project is registered as [mcp_servers.${scopedTable}]. ` +
-          `Install the project-scoped binding so ark_identity and ark_manifest match this repo when active.`
-        : `Codex home primary MCP --root is another permanent project ` +
-          `(${rootArg || 'missing'} ≠ ${resolvedRoot}). ` +
-          `Install the project-scoped binding for this repo; the global primary can remain unchanged.`,
-      fixArgs: '--install-agent-gates --tools codex',
+          `With both active, call ark_identity before you use Ark MCP evidence.`
+        : `Codex home primary MCP --root is not this project: it is bound to ${owner}, ` +
+          `not to ${resolvedRoot}. ` +
+          `Do not use its evidence here. The Ark MCP server is optional: the CLI needs none, ` +
+          `and a project-scoped binding leaves the global primary unchanged.`,
+      fixArgs: '--install-agent-gates --tools codex --with-mcp',
     };
   }
 
@@ -386,28 +432,42 @@ export function assessCodexHomeMcp(tomlText, absRoot) {
 }
 
 /**
+ * True when Codex home already holds an Ark server for this project, or a broken primary
+ * one that `--codex-home` repairs. Without either, only `--with-mcp` registers the server.
+ */
+export function codexHomeHasOwnOrBrokenArk(root) {
+  let text;
+  try {
+    text = fs.readFileSync(codexConfigPath(), 'utf8');
+  } catch {
+    return false;
+  }
+  const absRoot = path.resolve(root);
+  const primary = codexPrimaryTable(text);
+  if (codexScopedTableForRoot(text, absRoot)) return true;
+  if (!primary) return false;
+  return (
+    codexArkBlockNeedsRewrite(text, absRoot) ||
+    Boolean(primary.root && path.resolve(primary.root) === absRoot)
+  );
+}
+
+/**
  * Merge [mcp_servers.ark] (or scoped secondary) into Codex home config.toml.
  * Without --force, permanent other-project primary is left alone; this project gets
- * [mcp_servers.ark_<slug>]. Temp/stale roots rewrite fail-closed.
+ * [mcp_servers.ark_<slug>], as it does beside a primary whose args cannot be read.
+ * Temp/stale roots rewrite fail-closed.
  *
  * All mutations go through upsertCodexMcpTable (single table model).
  */
 export function wireCodexMcp(root, force) {
   const file = codexConfigPath();
-  const esc = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const absRoot = path.resolve(root);
   const absConfig = path.join(absRoot, 'ark.config.json');
-  const { command, args } = execCommandParts(root, PREFERRED_CODEX_MCP_BIN, [
-    '--root',
-    esc(absRoot),
-    '--config',
-    esc(absConfig),
-  ]);
-  const argsToml = args.map((value) => `"${value}"`).join(', ');
-  const makeBlock = (table) =>
-    `[mcp_servers.${table}]
-command = "${command}"
-args = [${argsToml}]`;
+  const launch = arkMcpCommandParts(root, ['--root', absRoot, '--config', absConfig], {
+    absolute: true,
+  });
+  const makeBlock = (table) => `[mcp_servers.${table}]\n${tomlLaunchLines(launch)}`;
 
   let existing = '';
   try {
@@ -418,13 +478,8 @@ args = [${argsToml}]`;
 
   const primary = codexPrimaryTable(existing);
   const hasPrimary = Boolean(primary);
-  const existingRoot = primary?.root ?? null;
-  let differentProject = false;
-  try {
-    differentProject = Boolean(existingRoot && path.resolve(existingRoot) !== absRoot);
-  } catch {
-    differentProject = Boolean(existingRoot);
-  }
+  const differentProject =
+    hasPrimary && (!primary.root || path.resolve(primary.root) !== absRoot);
   const mustRewrite = hasPrimary && codexArkBlockNeedsRewrite(existing, absRoot);
 
   const writeToml = (next) => {
@@ -438,19 +493,42 @@ args = [${argsToml}]`;
   };
 
   // Multi-project: leave primary alone; upsert scoped secondary for this root.
-  if (hasPrimary && differentProject && !force && !mustRewrite) {
+  if (differentProject && !force && !mustRewrite) {
     const existingScoped = codexScopedTableForRoot(existing, absRoot);
     const table = existingScoped || `ark_${codexProjectSlug(absRoot)}`;
-    const next = upsertCodexMcpTable(existing, table, makeBlock(table));
+    const scoped = listCodexArkServerTables(existing).find((entry) => entry.table === table)?.block;
+    if (scoped && !(extractCodexArgsFromBlock(scoped) && extractCodexCommandFromBlock(scoped))) {
+      return { status: 'skipped', file, table };
+    }
+    const next = upsertCodexMcpTable(
+      existing,
+      table,
+      scoped ? withTomlLaunch(scoped, launch) : makeBlock(table)
+    );
     const err = writeToml(next);
     if (err) return err;
     return { status: 'written-multi', file, table, primaryUnchanged: true };
   }
 
   if (hasPrimary && !force && !mustRewrite) {
-    return { status: 'skipped', file };
+    // This project's own entry: trade a resident package-manager runner for node, keep user keys.
+    const usesRunner = ['npx', 'pnpm', 'yarn', 'bunx'].includes(
+      extractCodexCommandFromBlock(primary.block)
+    );
+    if (!usesRunner || launch.command !== 'node') return { status: 'skipped', file };
+    const err = writeToml(
+      upsertCodexMcpTable(existing, 'ark', withTomlLaunch(primary.block, launch))
+    );
+    return err ?? { status: 'updated', file };
   }
 
+  if (!hasPrimary && !codexCanAddArkTable(existing)) {
+    return {
+      status: 'failed',
+      file,
+      message: 'cannot add [mcp_servers.ark]: remove the inline or dotted mcp_servers entry first',
+    };
+  }
   const next = upsertCodexMcpTable(existing, 'ark', makeBlock('ark'));
   const err = writeToml(next);
   if (err) return err;

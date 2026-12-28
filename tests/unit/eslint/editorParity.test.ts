@@ -368,6 +368,8 @@ describe('no-forbidden-globals: bracket and destructuring forms', () => {
       'export const t = Date[`now`]();',
       "const k = 'x';",
       'export const d = Date[k];',
+      'export const g = ({ now } = Date) => now();',
+      'export const h = (o) => { const { a: { now } = Date } = o; return now(); };',
       '',
     ].join('\n');
     const root = project('globals', {
@@ -387,7 +389,7 @@ describe('no-forbidden-globals: bracket and destructuring forms', () => {
     const lintLines = lintFile(root, 'src/domain/g.ts')
       .filter((m) => m.ruleId === 'ark/no-forbidden-globals')
       .map((m) => m.line);
-    expect(lintLines).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(lintLines).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 11, 12]);
     expect([...new Set(lintLines)]).toEqual([...new Set(cliLines)].sort((x, y) => x - y));
   });
 });

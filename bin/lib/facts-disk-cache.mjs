@@ -5,20 +5,28 @@
  * `cacheDir` nor `ARK_CACHE_DIR` is set (#447). Explicit empty `ARK_CACHE_DIR=` disables.
  * Override with `ARK_CACHE_DIR` or `cacheDir`. `--no-cache` / `ARK_NO_CACHE=1` bypass.
  *
- * Stores `{ parsed, slices }` records in `facts-v1.json.gz`, keyed globally by
- * `(arkgateVersion, evidenceHash, compilerOptionsHash, tsconfigHash)` and per-file by
- * `(mtimeMs, size)` with `contentHash` fallback (for CI checkouts where git resets mtimes).
+ * Stores `{ parsed, slices }` records in one `facts-v1-<key>.json.gz` per
+ * `(arkgateVersion, evidenceHash, compilerOptionsHash, tsconfigHash, typescriptVersion)`,
+ * so projects and branches with different contracts do not evict each other.
+ * `arkgateVersion` identifies the build, not only the release: two builds of one version
+ * may extract different facts. Records are keyed per file by `(mtimeMs, ctimeMs, size, ino)`
+ * with a `textHash` (SHA-256) fallback for CI checkouts where git resets mtimes. The
+ * public `contentHash` is 32 bits, so it never decides a replay.
  * Never affects semantics or completeness; any corruption or key mismatch falls back to a
  * clean miss.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-const FACTS_CACHE_SCHEMA_VERSION = 1;
+const FACTS_CACHE_SCHEMA_VERSION = 2;
 const FACTS_CACHE_FILENAME = 'facts-v1.json.gz';
+const FACTS_CACHE_FILE = /^facts-v1(?:-[0-9a-f]+)?\.json\.gz$/;
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
+/** Contracts kept per cache directory; the least recently used file goes first. */
+const MAX_CACHE_FILES = 8;
 
 /**
  * Default on-disk facts cache directory (XDG or ~/.cache/ark-facts).
@@ -34,7 +42,8 @@ export function defaultFactsCacheDir(env = process.env, homedir = os.homedir) {
 }
 
 /**
- * Resolve where the persistent per-file facts cache lives.
+ * Resolve where the persistent per-file facts cache lives. The returned file name is the
+ * family; each contract adds its own key to it (`facts-v1-<key>.json.gz`).
  * - Explicit `cacheDir` wins.
  * - `ARK_CACHE_DIR` set to a non-empty path uses that directory.
  * - `ARK_CACHE_DIR` set to empty / whitespace disables the disk cache.
@@ -55,6 +64,34 @@ export function resolveFactsCachePath(_canonicalRoot, cacheDir, env = process.en
   return path.join(defaultFactsCacheDir(env), FACTS_CACHE_FILENAME);
 }
 
+/** The file under `cachePath`'s directory that belongs to one set of invalidation keys. */
+function contractCachePath(cachePath, keys) {
+  const key = createHash('sha256').update(JSON.stringify(keys)).digest('hex').slice(0, 16);
+  return path.join(path.dirname(cachePath), FACTS_CACHE_FILENAME.replace('.', `-${key}.`));
+}
+
+/** Pruning is by last use, and a warm run may never rewrite its file. */
+function markUsed(file) {
+  try {
+    const now = new Date();
+    fs.utimesSync(file, now, now);
+  } catch {
+    // Read-only cache: it still serves hits.
+  }
+}
+
+function pruneFactsCache(directory) {
+  const files = fs
+    .readdirSync(directory)
+    .filter((name) => FACTS_CACHE_FILE.test(name))
+    .map((name) => {
+      const file = path.join(directory, name);
+      return { file, usedAt: fs.statSync(file).mtimeMs };
+    })
+    .sort((left, right) => right.usedAt - left.usedAt);
+  for (const { file } of files.slice(MAX_CACHE_FILES)) fs.unlinkSync(file);
+}
+
 /**
  * Load cached per-file facts when all global invalidation keys match.
  * @param {{
@@ -65,7 +102,7 @@ export function resolveFactsCachePath(_canonicalRoot, cacheDir, env = process.en
  *   tsconfigHash: string,
  *   typescriptVersion?: string,
  * }} opts
- * @returns {Map<string, { mtimeMs: number, size: number, contentHash: string, parsed: object, slices: object }>}
+ * @returns {Map<string, { mtimeMs: number, ctimeMs: number, size: number, ino: number, textHash: string, parsed: object, slices: object }>}
  */
 export function loadFactsDiskCache({
   cachePath,
@@ -77,8 +114,16 @@ export function loadFactsDiskCache({
 }) {
   const empty = new Map();
   try {
-    if (!cachePath || !fs.existsSync(cachePath)) return empty;
-    const raw = gunzipSync(fs.readFileSync(cachePath)).toString('utf8');
+    if (!cachePath) return empty;
+    const file = contractCachePath(cachePath, {
+      arkgateVersion,
+      evidenceHash,
+      compilerOptionsHash,
+      tsconfigHash,
+      typescriptVersion,
+    });
+    if (!fs.existsSync(file)) return empty;
+    const raw = gunzipSync(fs.readFileSync(file)).toString('utf8');
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return empty;
     if (parsed.schemaVersion !== FACTS_CACHE_SCHEMA_VERSION) return empty;
@@ -101,7 +146,7 @@ export function loadFactsDiskCache({
         typeof entry === 'object' &&
         typeof entry.mtimeMs === 'number' &&
         typeof entry.size === 'number' &&
-        typeof entry.contentHash === 'string' &&
+        typeof entry.textHash === 'string' &&
         entry.parsed &&
         typeof entry.parsed === 'object' &&
         entry.slices &&
@@ -110,6 +155,7 @@ export function loadFactsDiskCache({
         out.set(relPath, entry);
       }
     }
+    markUsed(file);
     return out;
   } catch {
     return empty;
@@ -125,7 +171,7 @@ export function loadFactsDiskCache({
  *   compilerOptionsHash: string,
  *   tsconfigHash: string,
  *   typescriptVersion?: string,
- *   records: Map<string, { mtimeMs: number, size: number, contentHash: string, parsed: object, slices: object }>,
+ *   records: Map<string, { mtimeMs: number, ctimeMs: number, size: number, ino: number, textHash: string, parsed: object, slices: object }>,
  * }} opts
  */
 export function saveFactsDiskCache({
@@ -138,9 +184,16 @@ export function saveFactsDiskCache({
   records,
 }) {
   if (!cachePath) return;
-  const tmpPath = `${cachePath}.tmp.${process.pid}.${Date.now()}`;
+  const file = contractCachePath(cachePath, {
+    arkgateVersion,
+    evidenceHash,
+    compilerOptionsHash,
+    tsconfigHash,
+    typescriptVersion,
+  });
+  const tmpPath = `${file}.tmp.${process.pid}.${Date.now()}`;
   try {
-    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const payload = {
       schemaVersion: FACTS_CACHE_SCHEMA_VERSION,
       arkgateVersion,
@@ -153,7 +206,8 @@ export function saveFactsDiskCache({
     const compressed = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'), { level: 1 });
     if (compressed.length > MAX_CACHE_BYTES) return;
     fs.writeFileSync(tmpPath, compressed);
-    fs.renameSync(tmpPath, cachePath);
+    fs.renameSync(tmpPath, file);
+    pruneFactsCache(path.dirname(file));
   } catch {
     try {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);

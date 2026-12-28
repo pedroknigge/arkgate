@@ -2,10 +2,14 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
+import { privateTempDirectory, secureDirectory, userId } from './private-temp-dir.mjs';
 
-export const RESIDENT_HOOK_PROTOCOL_VERSION = 1;
+/** 2: the server acknowledges a request before it evaluates it. */
+export const RESIDENT_HOOK_PROTOCOL_VERSION = 2;
+/** No acknowledgement in this time means a dead or busy server: evaluate one-shot instead. */
+const ACKNOWLEDGE_TIMEOUT_MS = 400;
+const TAKEOVER_ATTEMPTS = 5;
 const RESIDENT_DOCTOR_ENV = [
   'ARK_ACTIVE_HOST',
   'ARK_DOCTOR_GITHUB',
@@ -132,8 +136,7 @@ export function residentInvocationIdentity({ root, config, manifest, tsconfig })
 export function residentHookEndpoint({ root, config, manifest, tsconfig, launcher }) {
   const invocation = residentInvocationIdentity({ root, config, manifest, tsconfig });
   const realLauncher = realpathOrResolve(launcher);
-  const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
-  const directory = path.join(os.tmpdir(), `arkgate-${uid}`);
+  const directory = privateTempDirectory();
   const digest = createHash('sha256').update(JSON.stringify({
     ...invocation,
     launcher: realLauncher,
@@ -144,7 +147,7 @@ export function residentHookEndpoint({ root, config, manifest, tsconfig, launche
   return {
     directory,
     socket: process.platform === 'win32'
-      ? `\\\\.\\pipe\\arkgate-z07-${uid}-${digest}`
+      ? `\\\\.\\pipe\\arkgate-z07-${userId()}-${digest}`
       : path.join(directory, `${digest}.sock`),
   };
 }
@@ -172,7 +175,12 @@ export function residentEnvironmentIdentity(paths, tokens = []) {
 }
 
 function inputState(file) { // Stryker disable StringLiteral: opaque state tags have no public meaning
-  const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  let stat;
+  try {
+    stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  } catch (error) {
+    if (error.code !== 'ENOTDIR') throw error;
+  }
   if (!stat) return 'missing';
   const metadata = [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs]
     .map(String)
@@ -220,87 +228,179 @@ export function createResidentInputLedger(paths) {
   };
 }
 
-export function requestResidentHook({ socket, request, timeoutMs = 75 }) {
+/** Newline-delimited JSON frames, or `onOverflow` when a peer sends more than `limit` characters. */
+function onFrames(socket, limit, onFrame, onOverflow) {
+  let buffered = '';
+  socket.setEncoding('utf8');
+  socket.on('data', (chunk) => {
+    buffered += chunk;
+    if (buffered.length > limit) return onOverflow();
+    for (let end = buffered.indexOf('\n'); end >= 0; end = buffered.indexOf('\n')) {
+      const frame = buffered.slice(0, end);
+      buffered = buffered.slice(end + 1);
+      onFrame(frame);
+    }
+  });
+}
+
+/**
+ * Ask the resident server for one answer, or `null` to evaluate one-shot. The server
+ * acknowledges at once; only an acknowledged request may wait up to `timeoutMs`.
+ */
+export function requestResidentHook({ socket, request, timeoutMs }) {
   return new Promise((resolve) => {
-    let done = false;
-    let buffered = '';
+    let timer;
     const client = net.createConnection(socket);
     const finish = (value) => {
-      if (done) return;
-      done = true;
       clearTimeout(timer);
       client.destroy();
       resolve(value);
     };
-    const timer = setTimeout(() => finish(null), timeoutMs);
-    client.setEncoding('utf8');
+    const giveUpAfter = (limit) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(null), limit);
+    };
+    giveUpAfter(Math.min(ACKNOWLEDGE_TIMEOUT_MS, timeoutMs));
     client.once('connect', () => client.write(`${JSON.stringify(request)}\n`));
-    client.on('data', (chunk) => {
-      buffered += chunk;
-      if (buffered.length > 24 * 1024 * 1024) return finish(null);
-      const newline = buffered.indexOf('\n');
-      if (newline < 0) return;
-      try {
-        const parsed = JSON.parse(buffered.slice(0, newline));
-        finish(parsed?.protocolVersion === RESIDENT_HOOK_PROTOCOL_VERSION ? parsed : null);
-      } catch { finish(null); }
-    });
+    onFrames(client, 24 * 1024 * 1024, (frame) => {
+      let parsed;
+      try { parsed = JSON.parse(frame); } catch { return finish(null); }
+      if (parsed?.protocolVersion !== RESIDENT_HOOK_PROTOCOL_VERSION) return finish(null);
+      if (parsed.accepted === true) giveUpAfter(timeoutMs);
+      else finish(parsed);
+    }, () => finish(null));
     client.once('error', () => finish(null));
     client.once('end', () => finish(null));
   });
 }
 
-function secureDirectory(directory) {
-  if (process.platform === 'win32') return true;
-  try {
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const stat = fs.lstatSync(directory);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
-    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) return false;
-    fs.chmodSync(directory, 0o700);
-    return true;
-  } catch { return false; }
+function serveResidentClient(client, handle, release) {
+  // Clients give up and disconnect; that must never surface as an unhandled socket error.
+  client.on('error', () => client.destroy());
+  client.unref();
+  let handled = false;
+  onFrames(client, 12 * 1024 * 1024, (frame) => {
+    if (handled) return;
+    handled = true;
+    const accepted = { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, accepted: true };
+    // The evaluation blocks the event loop, so it starts only once the acknowledgement left.
+    client.write(`${JSON.stringify(accepted)}\n`, async (writeError) => {
+      if (writeError) return;
+      let response;
+      let retiring = false;
+      const retire = () => { retiring = true; };
+      try { response = await handle(JSON.parse(frame), retire); }
+      catch { response = { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, fallback: true }; }
+      const afterAnswer = () => { if (retiring) release(); };
+      if (client.destroyed) afterAnswer();
+      else client.end(`${JSON.stringify(response)}\n`, afterAnswer);
+    });
+  }, () => client.destroy());
 }
 
+/** Tells two sockets bound to the same path apart; `null` when the path is free or a Windows pipe. */
+function socketIdentity(socket) {
+  if (process.platform === 'win32') return null;
+  const stat = fs.lstatSync(socket, { bigint: true, throwIfNoEntry: false });
+  return stat ? `${stat.dev}:${stat.ino}:${stat.mtimeNs}` : null;
+}
+
+/** Resolves to the listening server, or to the listen error. */
+function listen(socket, onClient) {
+  return new Promise((resolve) => {
+    const server = net.createServer(onClient);
+    server.once('error', resolve);
+    server.listen(socket, () => {
+      server.off('error', resolve);
+      // A failed accept (e.g. too many open files) costs that client a one-shot run, not the server.
+      server.on('error', () => {});
+      server.unref();
+      resolve(server);
+    });
+  });
+}
+
+/** Resolves to an open connection to the endpoint's live owner, or to the connect error. */
+function connectOwner(socket) {
+  return new Promise((resolve) => {
+    const owner = net.createConnection(socket);
+    owner.once('error', resolve);
+    owner.once('connect', () => {
+      owner.off('error', resolve);
+      owner.on('error', () => owner.destroy());
+      owner.unref();
+      resolve(owner);
+    });
+  });
+}
+
+/**
+ * Remove the socket a killed owner left behind, and only that one. The rename is atomic, so
+ * of several servers just one gets a given file; whoever caught a socket bound after
+ * `identity` was read puts it back.
+ */
+function removeDeadSocket(socket, identity) {
+  const grave = `${socket}.${process.pid}`;
+  try {
+    fs.renameSync(socket, grave);
+    if (socketIdentity(grave) === identity) fs.unlinkSync(grave);
+    else fs.renameSync(grave, socket);
+  } catch { /* Another server removed it first. */ }
+}
+
+/**
+ * Serve the endpoint, or stand by while another live server of the same project does. A
+ * standby holds a connection to the owner, so it learns at once when the owner goes away
+ * (even by SIGKILL) and takes the endpoint over. `handle(request, retire)` may call `retire`
+ * to give the endpoint up once its answer has left.
+ */
 export async function startResidentHookServer({ endpoint, handle }) {
   if (!secureDirectory(endpoint.directory)) return null;
-  const server = net.createServer((client) => {
-    client.setEncoding('utf8');
-    let buffered = '';
-    let handled = false;
-    client.on('data', async (chunk) => {
-      if (handled) return;
-      buffered += chunk;
-      if (buffered.length > 12 * 1024 * 1024) return client.destroy();
-      const newline = buffered.indexOf('\n');
-      if (newline < 0) return;
-      handled = true;
-      let response;
-      try { response = await handle(JSON.parse(buffered.slice(0, newline))); }
-      catch { response = { protocolVersion: RESIDENT_HOOK_PROTOCOL_VERSION, fallback: true }; }
-      if (!client.destroyed) client.end(`${JSON.stringify(response)}\n`);
-    });
-  });
-  const listening = await new Promise((resolve) => {
-    const failed = () => resolve(false);
-    server.once('error', failed);
-    server.listen(endpoint.socket, () => {
-      server.off('error', failed);
-      resolve(true);
-    });
-  });
-  if (!listening) {
-    try { server.close(); } catch { /* The endpoint is already owned. */ }
-    return null;
-  }
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    try { server.close(); } catch { /* Already closed. */ }
-    if (process.platform !== 'win32') {
-      try { fs.unlinkSync(endpoint.socket); } catch { /* Exact endpoint already absent. */ }
+  const { socket } = endpoint;
+  const clients = new Set();
+  let server;
+  let ownIdentity;
+  let stopped = false;
+
+  const acquire = async () => {
+    for (let attempt = 0; attempt < TAKEOVER_ATTEMPTS && !stopped; attempt += 1) {
+      const listening = await listen(socket, (client) => {
+        clients.add(client);
+        client.once('close', () => clients.delete(client));
+        serveResidentClient(client, handle, cleanup);
+      });
+      if (listening instanceof net.Server) {
+        server = listening;
+        ownIdentity = socketIdentity(socket);
+        if (stopped) release();
+        return true;
+      }
+      if (listening.code !== 'EADDRINUSE') return false;
+      const seen = socketIdentity(socket);
+      const owner = await connectOwner(socket);
+      if (owner instanceof net.Socket) {
+        owner.once('close', () => { if (!stopped) void acquire(); });
+        return true;
+      }
+      if (owner.code === 'ECONNREFUSED' && seen !== null) removeDeadSocket(socket, seen);
+      else if (owner.code !== 'ENOENT') return false;
     }
+    return false;
   };
+
+  const release = () => {
+    // Closing the server unlinks the path, which by now may belong to a newer owner.
+    if (server && socketIdentity(socket) === ownIdentity) server.close();
+    // Only after the path is free: a standby takes over as soon as its connection drops.
+    for (const client of clients) client.destroy();
+  };
+
+  const cleanup = () => {
+    if (stopped) return;
+    stopped = true;
+    release();
+  };
+
+  if (!(await acquire())) return null;
   return { cleanup };
 }

@@ -65,8 +65,6 @@ import {
 } from '../../../bin/lib/violations.mjs';
 import {
   createImportTargetResolver,
-  readTsconfigAliases,
-  resolveSpecifierToRel,
 } from '../../../bin/lib/import-resolve.mjs';
 import { runArchitectureScan } from '../../../bin/lib/architecture-scan.mjs';
 import { suggestLayerForDir, detectBestFitModel } from '../../../bin/lib/suggestions.mjs';
@@ -168,10 +166,6 @@ describe('ts-resolve + import-resolve (shipped)', () => {
       const resolve = createImportTargetResolver(ts, root, config);
       const hit = resolve('./x', path.join(root, 'src/domain/y.ts'));
       expect(hit?.layer === 'DomainModel' || hit?.relPath).toBeTruthy();
-      const aliases = readTsconfigAliases(ts, root);
-      expect(aliases === undefined || typeof aliases === 'object').toBe(true);
-      const rel = resolveSpecifierToRel('./x.ts', path.join(root, 'src/domain/y.ts'), root, null);
-      expect(rel === undefined || typeof rel === 'string').toBe(true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -673,7 +667,7 @@ describe('html-report render + doctor plan runners (shipped)', () => {
       process.exitCode = 0;
       runInstallAgentGates({ root, tools: ['claude'], force: true });
       expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true);
-      expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true);
+      expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(false);
       expect(fs.existsSync(path.join(root, '.claude/settings.json'))).toBe(true);
       process.exitCode = prev;
     } finally {

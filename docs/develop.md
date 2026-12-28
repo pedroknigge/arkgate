@@ -28,7 +28,7 @@ AI coding agents generate code at unprecedented speeds, but they tend to take th
 
 Traditional linters catch these architectural violations in CI *after* the agent has finished its work, breaking the flow.
 
-ArkGate solves this by shifting the check to the exact moment of writing. By intercepting file writes through IDE hooks or MCP, it ensures that if the agent writes a bad import, the write doesn't land. The agent gets immediate feedback and can self-correct before saving to disk.
+ArkGate solves this by shifting the check to the exact moment of writing. By intercepting file writes through IDE hooks, it ensures that if the agent writes a bad import, the write doesn't land. The agent gets immediate feedback and can self-correct before saving to disk.
 
 ---
 
@@ -39,7 +39,7 @@ npx arkgate start --apply
 npx --package=arkgate arkgate-check --doctor
 ```
 
-`start --apply` pins arkgate with this repo's package manager (`pnpm add -w` / `yarn add -W` at a workspace root). Do not run `npm install -D arkgate` at a `workspace:*` root — npm rejects that protocol. `arkgate-check` is a command in the `arkgate` package. After a local install, `npx arkgate-check --doctor` also works. If pnpm Age (`minimumReleaseAge`) blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
+`start --apply` pins arkgate with this repo's package manager (`pnpm add -w`, or `yarn add -W` with Yarn 1, at a workspace root). Do not run `npm install -D arkgate` at a `workspace:*` root — npm rejects that protocol. `arkgate-check` is a command in the `arkgate` package. After a local install, `npx arkgate-check --doctor` also works. If pnpm Age (`minimumReleaseAge`) blocks a brand-new release, keep using `npx --package=arkgate@<version>` — do not re-run the same add. Put arkgate on `minimumReleaseAgeExclude` in pnpm config or `pnpm-workspace.yaml` (a CLI flag is not enough), or wait until the package is mature.
 
 Make the import-rules check a **required** merge **status context** (GitHub/GitLab/etc.). The CLI
 command is `arkgate-check --strict-merge` / `ark-check --strict-merge` — the hard boundary is
@@ -108,10 +108,10 @@ can show `runtimeObserved: true` even when branch-protection policy is plan-unav
 | Stale MCP/global CLI recovery | `processPackage.processStale` → non-authoritative + `PROCESS_PACKAGE_STALE`; modern outside-tree `ark upgrade` hands off to project-local CLI |
 | Version-matched AGENTS projection | `ark agents-md` · [agent-guide](agent-guide.md) · **non-authoritative** (never enforces) |
 | Stable finding refs (`findingRef` / `targetKey`) | analysis-result schema **1.5** · [agent-guide](agent-guide.md) · [package-surface](package-surface.md) |
-| Agent Skills layout (same 14 names) | `templates/agent-skills/` · [agent-guide](agent-guide.md#install-skills-ark-and-ecosystem) · `npx skills add …` |
-| Where new code goes | MCP `ark_place` · skill `/ark-place` (respects layer **and** structure sensors) |
-| Preflight multi-file change | MCP `ark_prepare_change` · `ark preflight --changes …` |
-| Write snippet preflight | MCP `ark_prepare_write` |
+| Agent Skills layout (same closed catalog) | `templates/agent-skills/` · [agent-guide](agent-guide.md#install-skills-ark-and-ecosystem) · `npx skills add …` |
+| Where new code goes | skill `/ark-place` (respects layer **and** structure sensors) · optional MCP `ark_place` |
+| Preflight a change (one or more files) | `ark preflight --changes …` · optional MCP `ark_prepare_change` |
+| Check one snippet before the write | the write hook · optional MCP `ark_prepare_write` |
 
 Prefer prepare/preflight before the host commits disk. Mechanical-safe patches only for proven kinds; judgment stays explicit (all ArkRules structure/invariant fixes are judgment).
 

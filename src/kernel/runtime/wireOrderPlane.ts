@@ -21,6 +21,7 @@ import type {
 import type { ArkRunDecisionTapeRecord } from '../../domain/arkRunInformationPackage';
 import type { EventMetadata, IntentName } from '../../domain/types';
 import type { EventDispatchControl } from '../event-bus';
+import { throwFailures } from '../event-bus/errors';
 import type { IntentCreator } from '../intent';
 import type { OrderPlane } from '../order/createOrderPlane';
 import type { ArkRunSendOptions, ArkRunSendResult } from './transport';
@@ -31,13 +32,15 @@ export const DEFAULT_MAX_DECISION_TAPE_SIZE = 500;
 export type OrderPlaneTravelAction = 'send' | 'raises' | 'none';
 
 export interface OrderAbsorbDispatch {
-  intent: IntentCreator<IntentName, never>;
+  /** `any`: a typed creator does not fit a fixed payload type. The contract checks it. */
+  intent: IntentCreator<IntentName, any>;
   payload: unknown;
   options?: Omit<ArkRunSendOptions, 'source'>;
 }
 
 export interface OrderEscalateDispatch {
-  intent: IntentCreator<IntentName, never>;
+  /** `any` for the same reason as `OrderAbsorbDispatch.intent`. */
+  intent: IntentCreator<IntentName, any>;
   payload: unknown;
   metadata?: Partial<EventMetadata>;
   control?: EventDispatchControl;
@@ -56,6 +59,8 @@ export interface WireOrderPlaneOptions {
   /**
    * Handle an `absorb` residual. Either call the provided `send(...)` helper or
    * return `{ intent, payload, options? }` to send via `kernel.publisher(source).send(...)`.
+   * `ingest()` waits for each send that the callback started, awaited or not, and
+   * rejects when a send fails and the callback does not handle its promise.
    */
   onAbsorb?: (
     result: IngestAbsorb,
@@ -68,7 +73,7 @@ export interface WireOrderPlaneOptions {
   /**
    * Handle an `escalate_up` (`target: 'human'`) residual. Either call the provided
    * `raise(...)` helper or return `{ intent, payload, metadata? }` to raise via
-   * `kernel.publisher(source).publish(...)`.
+   * `kernel.publisher(source).publish(...)`. `ingest()` waits as for `onAbsorb`.
    */
   onEscalate?: (
     result: IngestEscalateUp,
@@ -150,6 +155,43 @@ function isEscalateDispatch(value: unknown): value is OrderEscalateDispatch {
   );
 }
 
+interface StartedDispatch {
+  /** Never rejects, so a dispatch that nobody awaits is not an unhandled rejection. */
+  readonly outcome: Promise<{ error: unknown } | undefined>;
+  /** The callback read the promise, so its failure is the callback's to handle. */
+  observed: boolean;
+}
+
+function trackDispatch<T>(started: StartedDispatch[], dispatch: Promise<T>): Promise<T> {
+  const entry: StartedDispatch = {
+    outcome: dispatch.then(
+      () => undefined,
+      (error: unknown) => ({ error })
+    ),
+    observed: false,
+  };
+  started.push(entry);
+  // `await` calls an own `then` only when `constructor` is not the native Promise.
+  return Object.defineProperties(dispatch, {
+    constructor: { value: undefined },
+    then: {
+      value: (...handlers: Parameters<Promise<T>['then']>) => {
+        entry.observed = true;
+        return Promise.prototype.then.apply(dispatch, handlers);
+      },
+    },
+  });
+}
+
+async function settleDispatches(started: readonly StartedDispatch[]): Promise<void> {
+  const failures: unknown[] = [];
+  for (const entry of started) {
+    const failed = await entry.outcome;
+    if (failed && !entry.observed) failures.push(failed.error);
+  }
+  throwFailures(failures, `${failures.length} ArkOrder dispatches failed.`);
+}
+
 function toTapeRecord(result: IngestResult): ArkRunDecisionTapeRecord {
   const payload =
     result.event.payload &&
@@ -173,16 +215,8 @@ function toTapeRecord(result: IngestResult): ArkRunDecisionTapeRecord {
 }
 
 function buildRestoreDelta(currentXi: XiRecord, targetXi: XiRecord): Record<string, unknown> {
-  const delta: Record<string, unknown> = {};
-  for (const key of Object.keys(currentXi)) {
-    if (!Object.prototype.hasOwnProperty.call(targetXi, key)) {
-      delta[key] = undefined;
-    }
-  }
-  for (const [key, value] of Object.entries(targetXi)) {
-    delta[key] = value;
-  }
-  return delta;
+  const removed = Object.keys(currentXi).map((key) => [key, undefined]);
+  return { ...Object.fromEntries(removed), ...targetXi };
 }
 
 /**
@@ -224,22 +258,21 @@ export function wireOrderPlane(
 
       let sendResult: ArkRunSendResult | undefined;
       let raised = false;
+      const started: StartedDispatch[] = [];
 
       if (travelAction === 'send' && result.kind === 'absorb' && options.onAbsorb) {
-        const trackedSend: ArkRunPublisher['send'] = async (
-          intent,
-          payload,
-          sendOptions
-        ) => {
+        const deliver: ArkRunPublisher['send'] = async (intent, payload, sendOptions) => {
           const outcome = await publisher.send(intent, payload, sendOptions);
           sendResult = outcome;
           return outcome;
         };
+        const trackedSend: ArkRunPublisher['send'] = (...args) =>
+          trackDispatch(started, deliver(...args));
         const returned = await options.onAbsorb(result, trackedSend);
         if (isAbsorbDispatch(returned)) {
           sendResult = await trackedSend(
             returned.intent,
-            returned.payload as never,
+            returned.payload,
             returned.options
           );
         } else if (isSendResult(returned)) {
@@ -250,25 +283,23 @@ export function wireOrderPlane(
         result.kind === 'escalate_up' &&
         options.onEscalate
       ) {
-        const trackedRaise: OrderPlaneRaiseFn = async (
-          intent,
-          payload,
-          metadata,
-          control
-        ) => {
+        const deliver: OrderPlaneRaiseFn = async (intent, payload, metadata, control) => {
           await publisher.publish(intent, payload, metadata, control);
           raised = true;
         };
+        const trackedRaise: OrderPlaneRaiseFn = (...args) =>
+          trackDispatch(started, deliver(...args));
         const returned = await options.onEscalate(result, trackedRaise);
         if (isEscalateDispatch(returned)) {
           await trackedRaise(
             returned.intent,
-            returned.payload as never,
+            returned.payload,
             returned.metadata,
             returned.control
           );
         }
       }
+      await settleDispatches(started);
 
       return {
         result,
@@ -289,22 +320,8 @@ export function wireOrderPlane(
       const previousXiHash = before!.xiHash;
       const previousVersion = before!.version;
 
-      await kernel.auditTrail.record({
-        type: 'order.restored',
-        source: options.source,
-        actor: restoreOptions?.actor,
-        subject: release.xiHash,
-        details: {
-          previousXiHash,
-          previousVersion,
-          nextXiHash: release.xiHash,
-          nextVersion: release.version,
-          blastRadius: [...proposal.blastRadius],
-          invalidations: [...proposal.invalidations],
-          ...(restoreOptions?.reason ? { reason: restoreOptions.reason } : {}),
-        },
-      });
-
+      // Same turn as apply(): a decision taken while the audit store is awaited, or an
+      // audit store that rejects, must not displace the restore on the tape.
       kernel.recordDecisionTape(
         {
           xiHash: release.xiHash,
@@ -326,6 +343,22 @@ export function wireOrderPlane(
         },
         maxDecisionTapeSize
       );
+
+      await kernel.auditTrail.record({
+        type: 'order.restored',
+        source: options.source,
+        actor: restoreOptions?.actor,
+        subject: release.xiHash,
+        details: {
+          previousXiHash,
+          previousVersion,
+          nextXiHash: release.xiHash,
+          nextVersion: release.version,
+          blastRadius: [...proposal.blastRadius],
+          invalidations: [...proposal.invalidations],
+          ...(restoreOptions?.reason ? { reason: restoreOptions.reason } : {}),
+        },
+      });
 
       return {
         release,

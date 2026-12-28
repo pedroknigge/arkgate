@@ -7,8 +7,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mk, rm, writeTree, loadTypescript } from './helpers/q1Fixtures';
 import {
-  readTsconfigAliases,
-  resolveSpecifierToRel,
   createImportTargetResolver,
 } from '../../../bin/lib/import-resolve.mjs';
 import {
@@ -146,7 +144,6 @@ describe('q1 coverage top-up (dense, non-overlapping)', () => {
     const ts = loadTypescript();
     const root = mk('ark-top-');
     try {
-      expect(readTsconfigAliases(null, root).aliases).toEqual([]);
       writeTree(root, {
         'tsconfig.json': JSON.stringify({
           compilerOptions: {
@@ -158,16 +155,6 @@ describe('q1 coverage top-up (dense, non-overlapping)', () => {
         'src/domain/index.ts': 'export type Z = 1;\n',
         'lib/util.ts': 'export const u = 1;\n',
       });
-      const aliases = readTsconfigAliases(ts, root);
-      expect(aliases.aliases.some((a: { from: string }) => a.from.startsWith('@'))).toBe(true);
-      expect(
-        resolveSpecifierToRel('./x', path.join(root, 'src/domain/y.ts'), root, aliases)
-      ).toMatch(/domain/);
-      expect(resolveSpecifierToRel('lodash', path.join(root, 'src/a.ts'), root, aliases)).toBeUndefined();
-      expect(
-        resolveSpecifierToRel('../../../../etc/passwd', path.join(root, 'src/a.ts'), root, aliases)
-      ).toBeUndefined();
-
       expect(createImportTargetResolver(ts, root, { layers: [] })).toBeUndefined();
       const resolve = createImportTargetResolver(ts, root, {
         layers: [
@@ -177,8 +164,11 @@ describe('q1 coverage top-up (dense, non-overlapping)', () => {
       })!;
       expect(resolve(path.join(root, 'src/domain/x.ts'), '')?.layer).toBe('DomainModel');
       expect(resolve('/tmp/outside.ts', '')).toBeUndefined();
-      expect(resolve('./x', path.join(root, 'src/domain/y.ts'))?.relPath).toBeTruthy();
-      expect(resolve('@/domain/x', path.join(root, 'src/a.ts'))?.relPath).toBeTruthy();
+      const from = path.join(root, 'src/a.ts');
+      expect(resolve('./x', path.join(root, 'src/domain/y.ts'))?.relPath).toBe('src/domain/x.ts');
+      expect(resolve('@/domain/x', from)?.relPath).toBe('src/domain/x.ts');
+      expect(resolve('lodash', from)).toBeUndefined();
+      expect(resolve('../../../../etc/passwd', from)).toBeUndefined();
 
       // pinArkgate edges
       expect(pinArkgateDevDependency(root).reason).toMatch(/no-package|unreadable|already|added/);
@@ -357,7 +347,7 @@ describe('q1 coverage top-up (dense, non-overlapping)', () => {
       expect(agentInstructions(root)).toMatch(/Ark|layer/i);
       expect(mcpJson(root)).toMatch(/mcpServers|ark/i);
       const ciNode = detectCiNode(root) || { kind: 'version', value: '22' };
-      expect(githubWorkflow(pm, ciNode, { hasLintScript: true, hasTypecheckScript: true })).toMatch(
+      expect(githubWorkflow(pm, ciNode, { lintScript: 'lint', typecheckScript: 'typecheck' })).toMatch(
         /jobs|ark-check|node/i
       );
 

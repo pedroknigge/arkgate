@@ -55,13 +55,13 @@ export function detectEnforcement(root) {
     (f) => has(f) && (fileIncludes(f, 'arkgate') || fileIncludes(f, 'ark-runtime-kernel'))
   );
   const writeGateFile =
-    ((fileIncludes('.claude/settings.json', 'arkgate-mcp') ||
-      fileIncludes('.claude/settings.json', 'ark-mcp')) &&
-      '.claude/settings.json') ||
-    (has('.cursor/mcp.json') && '.cursor/mcp.json') ||
-    (fileIncludes('.grok/hooks/ark-write-gate.json', 'arkgate-mcp') &&
-      '.grok/hooks/ark-write-gate.json') ||
-    null;
+    [
+      '.claude/settings.json',
+      '.cursor/hooks.json',
+      '.grok/hooks/ark-write-gate.json',
+      '.codex/hooks.json',
+      '.agents/hooks.json',
+    ].find((file) => fileIncludes(file, 'arkgate-mcp') || fileIncludes(file, 'ark-mcp')) ?? null;
   return [
     { name: 'Write gate', where: writeGateFile, what: 'configured local gate; active blocking depends on observed host/runtime evidence' },
     { name: 'ESLint', where: eslintFile || null, what: 'flags violations in your editor' },
@@ -187,6 +187,9 @@ export function buildReportSnapshot({
     denyRules: rules.filter((r) => r.allowed === false).length,
     allowRules: rules.filter((r) => r.allowed === true).length,
     activeViolations: Array.isArray(violations) ? violations.length : 0,
+    blockingViolations: Array.isArray(violations)
+      ? violations.filter((v) => v.failsStrict !== false).length
+      : 0,
     typeOnlyViolations: Array.isArray(violations)
       ? violations.filter((v) => v.typeOnly).length
       : 0,
@@ -1198,15 +1201,15 @@ export function renderHtmlReport({
   <div class="section card" id="adoption">
     <h2>Adoption</h2>
     <p class="dim" style="margin:.15rem 0 .75rem;font-size:.88rem">
-      Host completeness — separate from the 0–100 fitness score above. Hosts, MCP health, origin snapshot, core optionality, baseline policy.
+      Host completeness — separate from the 0–100 fitness score above. Hosts, origin snapshot, core optionality, baseline policy.
     </p>
     <div class="kpis" style="margin-bottom:.75rem">
       ${metricKpi(
         adoptionView.gaps.length === 0 ? 'OK' : adoptionView.gaps.length,
         adoptionView.gaps.length === 0 ? 'No adoption gaps' : 'Adoption gap(s)',
         adoptionView.gaps.length === 0
-          ? 'Hosts, MCP argv, origin snapshot, and core optionality look complete for agent use.'
-          : 'Install or fix the listed gaps so agents get write hooks, MCP, and honest cores.'
+          ? 'Hosts, origin snapshot, and core optionality look complete for agent use.'
+          : 'Install or fix the listed gaps so agents get write hooks and honest cores.'
       )}
       ${metricKpi(
         adoptionView.originReport.present ? 'yes' : 'no',
@@ -1222,7 +1225,7 @@ export function renderHtmlReport({
         adoptionView.mcp.ok ? 'ok' : 'fix',
         'Repo MCP argv',
         adoptionView.mcp.ok
-          ? 'Repo MCP config points at a single ark/arkgate MCP bin (no dual-bin conflict).'
+          ? 'No broken Ark MCP launch command. The MCP server is optional and advisory.'
           : 'Broken MCP argv: more than one of ark-mcp/arkgate-mcp — migrate with --install-agent-gates --migrate-commands.'
       )}
     </div>
@@ -1236,7 +1239,7 @@ export function renderHtmlReport({
                 }</li>`
             )
             .join('')}</ul>`
-        : '<p class="clean-body">No adoption gaps detected for hosts, MCP, core optionality, or origin.</p>'
+        : '<p class="clean-body">No adoption gaps detected for hosts, core optionality, or origin.</p>'
     }
     ${
       adoptionView.coreOptional.length

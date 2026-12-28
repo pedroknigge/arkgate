@@ -12,6 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDynamicImportCallee } from './ast-scan.mjs';
 import { normalize } from './scan-files.mjs';
 
 const MAX_LIST = 8;
@@ -63,8 +64,7 @@ function collectDynamicBlindEdges(ts, sourceFile, rel, edges) {
     if (ts.isCallExpression(node) && node.expression) {
       const expr = node.expression;
       const isImport =
-        expr.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(expr) && expr.text === 'import');
+        isDynamicImportCallee(ts, expr) || (ts.isIdentifier(expr) && expr.text === 'import');
       const isRequire = ts.isIdentifier(expr) && expr.text === 'require';
       if (isImport || isRequire) {
         const arg = node.arguments?.[0];

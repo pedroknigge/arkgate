@@ -457,12 +457,11 @@ export function printDoctorAdvisories(advisories, io) {
     }
   }
   const arkOrder = advisories.arkOrder;
-  if (arkOrder && arkOrder.notAScore === true) {
+  const arkOrderLines = formatArkOrderDoctorLines(arkOrder);
+  if (arkOrderLines.length > 0) {
     console.log('');
     console.log(io.color.bold('ArkOrder (not a score)'));
     const mark = arkOrder.active && arkOrder.residual?.count > 0 ? io.warn : ' ';
-    for (const text of formatArkOrderDoctorLines(arkOrder)) {
-      io.line(mark, text);
-    }
+    for (const text of arkOrderLines) io.line(mark, text);
   }
 }

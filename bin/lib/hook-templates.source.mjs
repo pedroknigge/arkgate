@@ -3,57 +3,88 @@
  * (Claude, Grok, Codex, Antigravity, Cursor, OpenCode).
  * Kept out of agent-gates.mjs so install orchestration stays scannable (explore gap #5).
  */
-import { execCommandParts, execRunner } from '../ark-shared.mjs';
+import { arkMcpCommandParts, hookCommand, hookRunner } from './package-manager.mjs';
 
 /** Preferred MCP binary name for generated hooks (package dual-bin). */
 export const PREFERRED_MCP_BIN = 'arkgate-mcp';
 
+/** Seconds. The turn-end check runs the whole architecture check on a changed tree. */
+const TURN_END_TIMEOUT = 120;
+const HOOK_TIMEOUT = 30;
+
 /**
- * Parse an existing config file (blank → `{}`) and Ark's generated one for an
- * upsert merge. Null when either is unparsable or not a plain JSON object.
- * @param {string|null|undefined} existingText
- * @param {string} generatedText
- * @returns {{ existing: Record<string, any>, generated: Record<string, any> } | null}
+ * The four commands of a host. `rootEnv` names the variables that hold the project root. Without
+ * one, a direct start searches up from the directory that the host starts the hook in.
  */
-export function parseJsonMergeInputs(existingText, generatedText) {
-  let existing;
-  let generated;
-  try {
-    existing = existingText && existingText.trim() ? JSON.parse(existingText) : {};
-    generated = JSON.parse(generatedText);
-  } catch {
-    return null;
-  }
-  if (!existing || typeof existing !== 'object' || Array.isArray(existing)) return null;
-  if (!generated || typeof generated !== 'object' || Array.isArray(generated)) return null;
-  return { existing, generated };
+function hostHookCommands(root, format, rootEnv = '') {
+  const project = `--root .${rootEnv ? ` --root-env ${rootEnv}` : ''} --config ark.config.json`;
+  const write = `--hook --hook-repair --fail-on-new-smells ${project}`;
+  const variables = rootEnv.split(',').filter(Boolean);
+  const command = (mode) => hookCommand(root, `${mode} --format ${format} ${project}`, variables);
+  return {
+    // Codex trusts a hook by the hash of its text and skips a changed one: its write gate keeps the
+    // text of the installed releases, so an upgrade cannot turn the gate off.
+    write: format === 'codex' ? `${hookRunner(root)} ${PREFERRED_MCP_BIN} ${write}` : hookCommand(root, write, variables),
+    session: command('--session-context'),
+    turnEnd: command('--stop-hook'),
+    shell: command('--shell-hook'),
+  };
+}
+
+/** Current names first; the retired ones serve an older Antigravity. */
+const ANTIGRAVITY_WRITE_TOOLS = [
+  'write_file',
+  'edit_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+];
+
+/** Claude-style groups for the shell tool and the end of the turn. */
+function shellGroup(commands, matcher) {
+  return { matcher, hooks: [{ type: 'command', timeout: HOOK_TIMEOUT, command: commands.shell }] };
+}
+
+function turnEndGroup(commands) {
+  return { hooks: [{ type: 'command', timeout: TURN_END_TIMEOUT, command: commands.turnEnd }] };
 }
 
 /**
  * Cursor project hooks (`.cursor/hooks.json`, schema version 1).
  * Hard write boundary for agent `Write` / `StrReplace` when hooks are trusted.
  * Repair envelope may emit; Cursor Write `updated_input` reinjection is not claimed.
- * Shell / Tab / human edits remain CI-backed (same residual as other hard hosts).
+ * Shell / Tab / human edits remain CI-backed (same residual as other hard hosts): the shell
+ * and turn-end entries help, and they do not fail closed.
  */
 export function cursorHooks(root) {
-  const runner = execRunner(root);
+  const commands = hostHookCommands(root, 'cursor', 'CURSOR_PROJECT_DIR');
   return `${JSON.stringify({
     version: 1,
     hooks: {
+      sessionStart: [{ command: commands.session, timeout: HOOK_TIMEOUT }],
       preToolUse: [
         {
-          command: `${runner} ${PREFERRED_MCP_BIN} --hook --hook-repair --fail-on-new-smells --root . --root-env CURSOR_PROJECT_DIR --config ark.config.json`,
+          command: commands.write,
           matcher: 'Write|StrReplace',
           failClosed: true,
           timeout: 30,
         },
       ],
+      beforeShellExecution: [
+        {
+          command: commands.shell,
+          // Cursor tests this on the command text, so a plain command starts no process.
+          matcher: '>|sed|perl|tee|patch|apply|cp |mv ',
+          timeout: HOOK_TIMEOUT,
+        },
+      ],
+      stop: [{ command: commands.turnEnd, timeout: TURN_END_TIMEOUT, loop_limit: 3 }],
     },
   }, null, 2)}\n`;
 }
 
 export function claudeSettings(root) {
-  const runner = execRunner(root);
+  const commands = hostHookCommands(root, 'claude', 'CLAUDE_PROJECT_DIR');
   return `${JSON.stringify({
     hooks: {
       // Inject the contract at session start so the agent knows the architecture from
@@ -64,7 +95,7 @@ export function claudeSettings(root) {
           hooks: [
             {
               type: 'command',
-              command: `${runner} ${PREFERRED_MCP_BIN} --session-context --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json`,
+              command: commands.session,
             },
           ],
         },
@@ -77,17 +108,19 @@ export function claudeSettings(root) {
               type: 'command',
               // W4: --hook-repair emits ARK_REPAIR_JSON / ARK_AUTOPATCH_JSON on deny
               // (still exit 2 — never silent write). Omit --hook-repair for reject-only prose.
-              command: `${runner} ${PREFERRED_MCP_BIN} --hook --hook-repair --fail-on-new-smells --root . --root-env CLAUDE_PROJECT_DIR --config ark.config.json`,
+              command: commands.write,
             },
           ],
         },
+        shellGroup(commands, 'Bash'),
       ],
+      Stop: [turnEndGroup(commands)],
     },
   }, null, 2)}\n`;
 }
 
 export function codexHooks(root) {
-  const runner = execRunner(root);
+  const commands = hostHookCommands(root, 'codex', 'CODEX_PROJECT_DIR');
   return `${JSON.stringify({
     hooks: {
       SessionStart: [
@@ -96,7 +129,7 @@ export function codexHooks(root) {
             {
               type: 'command',
               timeout: 30,
-              command: `${runner} ${PREFERRED_MCP_BIN} --session-context --root . --root-env CODEX_PROJECT_DIR --config ark.config.json`,
+              command: commands.session,
             },
           ],
         },
@@ -108,11 +141,13 @@ export function codexHooks(root) {
             {
               type: 'command',
               timeout: 30,
-              command: `${runner} ${PREFERRED_MCP_BIN} --hook --hook-repair --fail-on-new-smells --root . --root-env CODEX_PROJECT_DIR --config ark.config.json`,
+              command: commands.write,
             },
           ],
         },
+        shellGroup(commands, 'Bash'),
       ],
+      Stop: [turnEndGroup(commands)],
     },
   }, null, 2)}\n`;
 }
@@ -121,7 +156,7 @@ export function codexHooks(root) {
 // project, so the primary `ark` binding can stay local instead of competing in
 // the user's global $CODEX_HOME across every adopted repository.
 export function codexProjectConfig(root) {
-  const { command, args } = execCommandParts(root, PREFERRED_MCP_BIN, [
+  const { command, args } = arkMcpCommandParts(root, [
     '--root',
     '.',
     '--config',
@@ -141,7 +176,7 @@ args = [${argsToml}]
 // Grok Build project config: MCP registration (commit-friendly relative paths — unlike
 // the optional Codex home fallback, Grok loads .grok/config.toml from the project).
 export function grokProjectConfig(root) {
-  const { command, args } = execCommandParts(root, PREFERRED_MCP_BIN, [
+  const { command, args } = arkMcpCommandParts(root, [
     '--root',
     '.',
     '--config',
@@ -156,13 +191,12 @@ args = [${argsToml}]
 `;
 }
 
-// Grok Build hooks: same arkgate-mcp contracts as Claude. Grok sets both
-// GROK_WORKSPACE_ROOT and CLAUDE_PROJECT_DIR (Claude-compatible alias). Prefer
-// GROK_* with fallback so hooks still work if only one is present.
+// Grok Build hooks: same arkgate-mcp contracts as Claude. Grok documents
+// GROK_WORKSPACE_ROOT; CLAUDE_PROJECT_DIR is the fallback for a Claude-compatible host.
 // Matcher keeps Claude names (Write|Edit|MultiEdit) and Grok natives
 // (write|search_replace) — Grok aliases both directions.
 export function grokHooks(root) {
-  const runner = execRunner(root);
+  const commands = hostHookCommands(root, 'grok', 'GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR');
   return `${JSON.stringify({
     hooks: {
       SessionStart: [
@@ -171,7 +205,7 @@ export function grokHooks(root) {
             {
               type: 'command',
               timeout: 30,
-              command: `${runner} ${PREFERRED_MCP_BIN} --session-context --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json`,
+              command: commands.session,
             },
           ],
         },
@@ -187,12 +221,16 @@ export function grokHooks(root) {
             {
               type: 'command',
               timeout: 30,
+              // The Grok documentation sets this on the hook, not on its matcher group.
+              failClosed: true,
               // W4: --hook-repair → structured autoPatch on deny (hard block still).
-              command: `${runner} ${PREFERRED_MCP_BIN} --hook --hook-repair --fail-on-new-smells --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json`,
+              command: commands.write,
             },
           ],
         },
+        shellGroup(commands, 'Bash|run_terminal_command'),
       ],
+      Stop: [turnEndGroup(commands)],
     },
   }, null, 2)}\n`;
 }
@@ -200,24 +238,34 @@ export function grokHooks(root) {
 /**
  * Google Antigravity project hooks (`.agents/hooks.json`).
  * Schema is a map of named hooks (not Claude's outer `{ hooks: … }` wrapper).
- * PreToolUse deny is a documented hard block for matched write tools.
+ * PreToolUse deny is a documented hard block for matched write tools, when the hook exits 0.
+ * Antigravity compares the matcher with the current tool name and does not map retired names.
+ * It starts the hook in the directory of the file (`.agents/`).
  */
 export function antigravityHooks(root) {
-  const runner = execRunner(root);
+  const commands = hostHookCommands(root, 'antigravity');
   return `${JSON.stringify({
     'ark-write-gate': {
       PreToolUse: [
         {
-          matcher: 'write_to_file|replace_file_content|multi_replace_file_content',
+          matcher: ANTIGRAVITY_WRITE_TOOLS.join('|'),
           hooks: [
             {
               type: 'command',
               timeout: 30,
-              command: `${runner} ${PREFERRED_MCP_BIN} --hook --hook-repair --fail-on-new-smells --root . --config ark.config.json`,
+              command: commands.write,
             },
           ],
         },
       ],
+    },
+    // SessionStart and Stop list their handlers directly, without a matcher group.
+    'ark-session-context': {
+      SessionStart: [{ type: 'command', timeout: HOOK_TIMEOUT, command: commands.session }],
+    },
+    'ark-shell-check': { PreToolUse: [shellGroup(commands, 'run_command')] },
+    'ark-turn-end-check': {
+      Stop: [{ type: 'command', timeout: TURN_END_TIMEOUT, command: commands.turnEnd }],
     },
   }, null, 2)}\n`;
 }
@@ -227,7 +275,7 @@ export function antigravityHooks(root) {
  * Advisory only — plugin hooks are not a complete write boundary.
  */
 export function opencodeProjectConfig(root) {
-  const { command, args } = execCommandParts(root, PREFERRED_MCP_BIN, [
+  const { command, args } = arkMcpCommandParts(root, [
     '--root',
     '.',
     '--config',
@@ -243,245 +291,6 @@ export function opencodeProjectConfig(root) {
       },
     },
   }, null, 2)}\n`;
-}
-
-/**
- * Upsert the ArkGate `preToolUse` Write|StrReplace command into an existing Cursor hooks.json.
- * Preserves sibling events and non-Ark preToolUse entries. Returns null if unreadable.
- */
-export function mergeCursorArkHook(existingText, generatedText) {
-  const parsed = parseJsonMergeInputs(existingText, generatedText);
-  if (!parsed) return null;
-  const { existing, generated } = parsed;
-  const generatedHooks = generated.hooks;
-  const generatedPre = Array.isArray(generatedHooks?.preToolUse) ? generatedHooks.preToolUse : [];
-  const arkEntry = generatedPre.find(
-    (entry) =>
-      entry &&
-      typeof entry === 'object' &&
-      typeof entry.command === 'string' &&
-      /arkgate-mcp|ark-mcp/.test(entry.command) &&
-      /\s--hook(?:\s|$)/.test(` ${entry.command} `)
-  );
-  if (!arkEntry) return null;
-
-  const existingHooks =
-    existing.hooks && typeof existing.hooks === 'object' && !Array.isArray(existing.hooks)
-      ? { ...existing.hooks }
-      : {};
-  const currentPre = Array.isArray(existingHooks.preToolUse) ? [...existingHooks.preToolUse] : [];
-  const isArkWriteGate = (entry) =>
-    entry &&
-    typeof entry === 'object' &&
-    typeof entry.command === 'string' &&
-    /arkgate-mcp|ark-mcp/.test(entry.command) &&
-    /\s--hook(?:\s|$)/.test(` ${entry.command} `) &&
-    (typeof entry.matcher !== 'string' ||
-      /Write/.test(entry.matcher) ||
-      /StrReplace/.test(entry.matcher));
-  const kept = currentPre.filter((entry) => !isArkWriteGate(entry));
-  existingHooks.preToolUse = [...kept, arkEntry];
-  const next = {
-    ...existing,
-    version: existing.version ?? generated.version ?? 1,
-    hooks: existingHooks,
-  };
-  return `${JSON.stringify(next, null, 2)}\n`;
-}
-
-const ARK_HOOK_COMMAND = /(?:^|[\s/])(?:arkgate-mcp|ark-mcp)(?:\.mjs)?(?:\s|$)/;
-const ARK_HOOK_MODE = /\s--(?:hook|session-context)(?:\s|$)/;
-
-function isArkHookCommand(entry) {
-  return (
-    Boolean(entry) &&
-    typeof entry === 'object' &&
-    typeof entry.command === 'string' &&
-    ARK_HOOK_COMMAND.test(` ${entry.command} `) &&
-    ARK_HOOK_MODE.test(` ${entry.command} `)
-  );
-}
-
-/**
- * Upsert Ark's SessionStart / PreToolUse groups into an existing Claude-style hooks file
- * (`.claude/settings.json`, `.codex/hooks.json`). Keeps every other top-level key
- * (permissions, env, model, …), every other hook event, and every non-Ark hook entry;
- * replaces only earlier Ark `arkgate-mcp --hook` / `--session-context` commands.
- * Idempotent: merging twice returns the same text. Returns null when unreadable.
- */
-export function mergeClaudeStyleArkHooks(existingText, generatedText) {
-  const parsed = parseJsonMergeInputs(existingText, generatedText);
-  if (!parsed) return null;
-  const { existing, generated } = parsed;
-  const generatedHooks = generated.hooks;
-  if (!generatedHooks || typeof generatedHooks !== 'object') return null;
-  if (
-    existing.hooks !== undefined &&
-    (!existing.hooks || typeof existing.hooks !== 'object' || Array.isArray(existing.hooks))
-  ) {
-    return null;
-  }
-  const hooks = { ...(existing.hooks ?? {}) };
-  for (const [event, arkGroups] of Object.entries(generatedHooks)) {
-    if (!Array.isArray(arkGroups)) continue;
-    const current = hooks[event];
-    if (current !== undefined && !Array.isArray(current)) return null;
-    const kept = [];
-    for (const group of current ?? []) {
-      if (!group || typeof group !== 'object' || !Array.isArray(group.hooks)) {
-        kept.push(group);
-        continue;
-      }
-      const userHooks = group.hooks.filter((entry) => !isArkHookCommand(entry));
-      if (userHooks.length === group.hooks.length) kept.push(group);
-      else if (userHooks.length > 0) kept.push({ ...group, hooks: userHooks });
-    }
-    hooks[event] = [...kept, ...arkGroups];
-  }
-  return `${JSON.stringify({ ...existing, hooks }, null, 2)}\n`;
-}
-
-/** Stable JSON for identity checks; the pinned `arkgate@x.y.z` never counts as an edit. */
-function arkHookIdentity(value) {
-  const normalize = (item) => {
-    if (typeof item === 'string') return item.replace(/arkgate@[^\s"']+/g, 'arkgate@*');
-    if (Array.isArray(item)) return item.map(normalize);
-    if (item && typeof item === 'object') {
-      return Object.fromEntries(
-        Object.keys(item)
-          .sort()
-          .map((key) => [key, normalize(item[key])])
-      );
-    }
-    return item;
-  };
-  return JSON.stringify(normalize(value));
-}
-
-function parseHookObjects(existingText, generatedText) {
-  try {
-    const existing = JSON.parse(existingText);
-    const generated = JSON.parse(generatedText);
-    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) return null;
-    if (!generated || typeof generated !== 'object' || Array.isArray(generated)) return null;
-    return { existing, generated };
-  } catch {
-    return null;
-  }
-}
-
-function removalResult(next) {
-  return {
-    status: 'removed',
-    text: Object.keys(next).length === 0 ? null : `${JSON.stringify(next, null, 2)}\n`,
-  };
-}
-
-/**
- * Inverse of {@link mergeClaudeStyleArkHooks} for host removal: drop only the Ark
- * SessionStart / PreToolUse groups the merge added (same `arkgate-mcp --hook` /
- * `--session-context` identity), keep every user key, event, and hook.
- * `status`: `removed` (`text` null → nothing else remains, delete the file),
- * `absent` (no Ark entry), `customized` (an Ark entry was edited), `unreadable`.
- */
-export function removeClaudeStyleArkHooks(existingText, generatedText) {
-  const parsed = parseHookObjects(existingText, generatedText);
-  if (!parsed) return { status: 'unreadable' };
-  const { existing, generated } = parsed;
-  if (existing.hooks === undefined) return { status: 'absent' };
-  if (!existing.hooks || typeof existing.hooks !== 'object' || Array.isArray(existing.hooks)) {
-    return { status: 'unreadable' };
-  }
-  const hooks = { ...existing.hooks };
-  let removed = 0;
-  for (const [event, arkGroups] of Object.entries(generated.hooks ?? {})) {
-    if (!Array.isArray(arkGroups) || hooks[event] === undefined) continue;
-    if (!Array.isArray(hooks[event])) return { status: 'unreadable' };
-    const arkIds = new Set(arkGroups.map(arkHookIdentity));
-    const kept = [];
-    for (const group of hooks[event]) {
-      const holdsArk =
-        group && typeof group === 'object' && Array.isArray(group.hooks) && group.hooks.some(isArkHookCommand);
-      if (!holdsArk) {
-        kept.push(group);
-        continue;
-      }
-      if (!arkIds.has(arkHookIdentity(group))) return { status: 'customized' };
-      removed += 1;
-    }
-    if (kept.length > 0) hooks[event] = kept;
-    else delete hooks[event];
-  }
-  if (removed === 0) return { status: 'absent' };
-  const next = { ...existing, hooks };
-  if (Object.keys(hooks).length === 0) delete next.hooks;
-  return removalResult(next);
-}
-
-/** Inverse of {@link mergeCursorArkHook}: drop only Ark's `preToolUse` write-gate entry. */
-export function removeCursorArkHook(existingText, generatedText) {
-  const parsed = parseHookObjects(existingText, generatedText);
-  if (!parsed) return { status: 'unreadable' };
-  const { existing, generated } = parsed;
-  const current = existing.hooks?.preToolUse;
-  if (current === undefined) return { status: 'absent' };
-  if (!Array.isArray(current)) return { status: 'unreadable' };
-  const arkIds = new Set(
-    (Array.isArray(generated.hooks?.preToolUse) ? generated.hooks.preToolUse : []).map(arkHookIdentity)
-  );
-  const kept = [];
-  let removed = 0;
-  for (const entry of current) {
-    const isArk =
-      entry &&
-      typeof entry === 'object' &&
-      typeof entry.command === 'string' &&
-      /arkgate-mcp|ark-mcp/.test(entry.command) &&
-      /\s--hook(?:\s|$)/.test(` ${entry.command} `);
-    if (!isArk) {
-      kept.push(entry);
-      continue;
-    }
-    if (!arkIds.has(arkHookIdentity(entry))) return { status: 'customized' };
-    removed += 1;
-  }
-  if (removed === 0) return { status: 'absent' };
-  const hooks = { ...existing.hooks };
-  if (kept.length > 0) hooks.preToolUse = kept;
-  else delete hooks.preToolUse;
-  const next = { ...existing, hooks };
-  if (Object.keys(hooks).length === 0) delete next.hooks;
-  // A bare `version` is the merge's own scaffold, not user content.
-  if (Object.keys(next).length === 1 && next.version === (generated.version ?? 1)) delete next.version;
-  return removalResult(next);
-}
-
-/** Inverse of {@link mergeAntigravityArkHook}: drop only the `ark-write-gate` named hook. */
-export function removeAntigravityArkHook(existingText, generatedText) {
-  const parsed = parseHookObjects(existingText, generatedText);
-  if (!parsed) return { status: 'unreadable' };
-  const { existing, generated } = parsed;
-  if (!Object.prototype.hasOwnProperty.call(existing, 'ark-write-gate')) return { status: 'absent' };
-  if (arkHookIdentity(existing['ark-write-gate']) !== arkHookIdentity(generated['ark-write-gate'])) {
-    return { status: 'customized' };
-  }
-  const next = { ...existing };
-  delete next['ark-write-gate'];
-  return removalResult(next);
-}
-
-/**
- * Upsert only the `ark-write-gate` named hook into an existing Antigravity hooks map.
- * Preserves sibling named hooks and unknown top-level keys. Returns null if unreadable.
- */
-export function mergeAntigravityArkHook(existingText, generatedText) {
-  const parsed = parseJsonMergeInputs(existingText, generatedText);
-  if (!parsed) return null;
-  const { existing, generated } = parsed;
-  const arkGate = generated['ark-write-gate'];
-  if (!arkGate || typeof arkGate !== 'object') return null;
-  const next = { ...existing, 'ark-write-gate': arkGate };
-  return `${JSON.stringify(next, null, 2)}\n`;
 }
 
 /**

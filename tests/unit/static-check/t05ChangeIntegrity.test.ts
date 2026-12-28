@@ -211,7 +211,7 @@ describe('T05 context-independent enforcement proof', () => {
     });
   });
 
-  it('never labels a partially reconstructed ApplyPatch as complete enforcement', () => {
+  it('judges the readable part of a partial ApplyPatch and never labels it complete enforcement', () => {
     const root = setupRoot();
     const patch = [
       '*** Begin Patch',
@@ -226,8 +226,13 @@ describe('T05 context-independent enforcement proof', () => {
     ].join('\n');
     const run = runHook(root, { tool_name: 'ApplyPatch', tool_input: { patch } });
 
-    expect(run.status, run.stderr).toBe(0);
-    expect(run.stderr).not.toContain('ARK_REPAIR_JSON:');
+    // The section that Ark can read is judged; the verdict stays partial.
+    expect(run.status, run.stderr).toBe(2);
+    expect(repairPayload(run.stderr)).toMatchObject({
+      completeness: 'partial',
+      diagnostics: [{ ruleId: 'LAYER_IMPORT_VIOLATION', location: { file: 'src/domain/order.ts' } }],
+      enforcement: { localWrite: { completePatch: false } },
+    });
     expect(run.stderr).not.toContain('complete ApplyPatch');
     expect(fs.readFileSync(path.join(root, 'src/domain/existing.ts'), 'utf8')).toBe(
       'export const existing = true;\n'

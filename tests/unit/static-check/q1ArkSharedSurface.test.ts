@@ -98,8 +98,6 @@ import {
 } from '../../../bin/lib/ts-resolve.mjs';
 import {
   createImportTargetResolver,
-  readTsconfigAliases,
-  resolveSpecifierToRel,
 } from '../../../bin/lib/import-resolve.mjs';
 import {
   intentLayersFromManifest,

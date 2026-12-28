@@ -104,6 +104,39 @@ describe('invariant tests path helper', () => {
   });
 });
 
+describe('testGlobs start on disk', () => {
+  it.each([
+    ['tests/{unit,int}/**/*.test.ts', true],
+    ['{tests,e2e}/**/*.test.ts', true],
+    ['{e2e,{x,tests}}/**', true],
+    ['tests/un*/**', true],
+    ['tes*/**', true],
+    ['tests\\unit\\**', true],
+    ['tests/\\{old\\}/**', true],
+    ['**/*.test.ts', true],
+    ['{nope,nada}/**', false],
+    ['tests/{nope,nada}/**', false],
+    ['tests/nope*/**', false],
+    ['nope*/**', false],
+    ['nope\\**', false],
+    ['tests/un/**', false],
+    ['tests/{unit/**', false],
+  ])('%s: %s', (glob, present) => {
+    const root = mk('ark-itp-glob-');
+    writeFile(root, 'tests/unit/value.test.ts', '');
+    writeFile(root, 'tests/{old}/value.test.ts', '');
+    expect(declaredInvariantTestsPathPresent(root, { testGlobs: [glob] })).toBe(present);
+  });
+
+  it('coverageRoots stay plain folders', () => {
+    const root = mk('ark-itp-roots-');
+    writeFile(root, 'tests/unit/value.test.ts', '');
+    for (const entry of ['tests/{unit,int}', 'tests/un*']) {
+      expect(declaredInvariantTestsPathPresent(root, { coverageRoots: [entry] })).toBe(false);
+    }
+  });
+});
+
 describe('doctor residual', () => {
   it('omits invariantTestsPath unless adopted or require-gates is on', () => {
     const root = mk('ark-itp-doc-');

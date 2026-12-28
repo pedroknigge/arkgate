@@ -14,7 +14,7 @@ import {
   managedUpgradeJson,
   planManagedUpgrade,
 } from '../../../bin/lib/managed-upgrade.mjs';
-import { buildUpgradeNextCommand } from '../../../bin/lib/upgrade-command.mjs';
+import { pasteArk } from '../../helpers/pasteArk';
 
 const ARK = path.resolve('bin/ark.mjs');
 const ARK_CHECK = path.resolve('bin/ark-check.mjs');
@@ -109,118 +109,73 @@ afterEach(() => {
 });
 
 describe('UP-001 blocked apply JSON', () => {
-  it('emits reasonCode and digest-bound nextCommand with --accept-conflicts; keeps atomic apply', () => {
+  const DELETED = '.github/workflows/ark-check.yml';
+  const SKILL = '.agents/skills/ark-upgrade/SKILL.md';
+  const FLAGS = (root: string) => ['upgrade', '--root', root, '--tools', 'claude', '--no-install', '--no-strict', '--json'];
+  type Report = {
+    planDigest: string;
+    blocked: boolean;
+    applied: boolean;
+    outcome?: string;
+    reasonCode?: string;
+    nextCommand?: string;
+    summary: { blocked: number; wouldWrite: number };
+    assets: PublicAsset[];
+  };
+
+  /** A deleted file waits for consent; a stale skill does not. */
+  function deletedFileAndStaleSkill() {
     const root = fixture();
     adopt(root);
+    const current = fs.readFileSync(path.join(root, SKILL), 'utf8');
+    recordSkillAsStale(root, SKILL, LEGACY_UPGRADE_SKILL);
+    fs.rmSync(path.join(root, DELETED));
+    return { root, current };
+  }
 
-    const skillPath = '.agents/skills/ark-upgrade/SKILL.md';
-    const skill = path.join(root, skillPath);
-    const skillBefore = fs.readFileSync(skill, 'utf8');
-    recordSkillAsStale(root, skillPath, LEGACY_UPGRADE_SKILL);
-    const deleted = path.join(root, '.github/workflows/ark-check.yml');
-    const deletedBefore = fs.readFileSync(deleted);
-    fs.rmSync(deleted);
-
-    const preview = run(ARK, [
-      'upgrade',
-      '--root',
-      root,
-      '--tools',
-      'claude',
-      '--no-install',
-      '--no-strict',
-      '--json',
-    ]);
+  it('writes the files that need no consent, and prints a command that shows and restores the deleted one', () => {
+    const { root, current } = deletedFileAndStaleSkill();
+    const preview = run(ARK, FLAGS(root));
     expect(preview.status, preview.stderr || preview.stdout).toBe(0);
-    const previewReport = JSON.parse(preview.stdout) as {
-      planDigest: string;
-      nextCommand?: string;
-      summary: { blocked: number; wouldWrite: number };
-      assets: PublicAsset[];
-    };
-    expect(previewReport.summary.blocked).toBeGreaterThan(0);
-    expect(previewReport.summary.wouldWrite).toBeGreaterThan(0);
+    const previewReport = JSON.parse(preview.stdout) as Report;
+    expect(previewReport.summary).toMatchObject({ blocked: 1, wouldWrite: 1 });
     expect(previewReport.assets).toContainEqual(
-      expect.objectContaining({
-        path: '.github/workflows/ark-check.yml',
-        state: 'missing',
-        blocked: true,
-        willApply: false,
-      })
+      expect.objectContaining({ path: DELETED, state: 'missing', blocked: true, willApply: false })
     );
     expect(previewReport.assets).toContainEqual(
-      expect.objectContaining({
-        path: '.agents/skills/ark-upgrade/SKILL.md',
-        state: 'stale',
-        willApply: true,
-      })
+      expect.objectContaining({ path: SKILL, state: 'stale', willApply: true })
     );
 
-    const applied = run(ARK, [
-      'upgrade',
-      '--root',
-      root,
-      '--tools',
-      'claude',
-      '--no-install',
-      '--no-strict',
-      '--apply',
-      '--plan-digest',
-      previewReport.planDigest,
-      '--json',
-    ]);
+    const applied = pasteArk(root, previewReport.nextCommand ?? '');
     expect(applied.status).toBe(2);
-    const report = JSON.parse(applied.stdout) as {
-      blocked: boolean;
-      applied: boolean;
-      reasonCode?: string;
-      nextCommand?: string;
-      planDigest: string;
-      assets: PublicAsset[];
-    };
-    expect(report.blocked).toBe(true);
-    expect(report.applied).toBe(false);
-    expect(report.reasonCode).toBe('managed-consent-required');
-    expect(report.nextCommand).toEqual(
-      buildUpgradeNextCommand(
-        {
-          root,
-          install: false,
-          tools: 'claude',
-          acceptConflicts: true,
-          strict: false,
-          json: true,
-        },
-        report.planDigest
-      )
-    );
-    expect(report.nextCommand).toMatch(/--accept-conflicts/);
-    expect(report.nextCommand).toContain(`--plan-digest ${report.planDigest}`);
-    expect(report.nextCommand).toMatch(/--apply/);
+    const report = JSON.parse(applied.stdout) as Report;
+    expect(report).toMatchObject({ applied: true, outcome: 'applied-partial' });
+    expect(fs.existsSync(path.join(root, DELETED))).toBe(false);
+    expect(fs.readFileSync(path.join(root, SKILL), 'utf8')).toBe(current);
 
-    expect(fs.existsSync(deleted)).toBe(false);
-    expect(fs.readFileSync(skill, 'utf8')).toBe(LEGACY_UPGRADE_SKILL);
-    expect(fs.readFileSync(skill, 'utf8')).not.toBe(skillBefore);
-    expect(deletedBefore.byteLength).toBeGreaterThan(0);
+    // Nothing else is left: the next apply is refused, and its command is a preview.
+    const digest = (JSON.parse(run(ARK, FLAGS(root)).stdout) as Report).planDigest;
+    const refused = run(ARK, [...FLAGS(root), '--apply', '--plan-digest', digest]);
+    expect(refused.status).toBe(2);
+    const refusal = JSON.parse(refused.stdout) as Report;
+    expect(refusal).toMatchObject({ applied: false, blocked: true, reasonCode: 'managed-consent-required' });
+    expect(refusal.nextCommand).toContain(`--accept-path ${DELETED}`);
+
+    const shown = pasteArk(root, report.nextCommand ?? '');
+    expect(shown.status, shown.stderr).toBe(0);
+    expect(fs.existsSync(path.join(root, DELETED))).toBe(false);
+    const restored = pasteArk(root, /^Next: .*? with: (.*)$/m.exec(shown.stdout)?.[1] ?? '');
+    expect(restored.status, restored.stderr).toBe(0);
+    expect(fs.existsSync(path.join(root, DELETED))).toBe(true);
   });
 
-  it('programmatic blocked apply sets reasonCode and writes nothing', () => {
-    const root = fixture();
-    adopt(root);
-    const skillPath = '.agents/skills/ark-upgrade/SKILL.md';
-    recordSkillAsStale(root, skillPath, LEGACY_UPGRADE_SKILL);
-    fs.rmSync(path.join(root, '.github/workflows/ark-check.yml'));
-    const skill = path.join(root, skillPath);
-    const beforeSkill = fs.readFileSync(skill, 'utf8');
-
+  it('programmatic apply without a digest refuses a plan that waits for consent and writes nothing', () => {
+    const { root } = deletedFileAndStaleSkill();
     const plan = planManagedUpgrade(root, { tools: 'claude' });
-    expect(plan.summary.blocked).toBeGreaterThan(0);
-    const applied = applyManagedUpgrade(root, plan, plan.planDigest);
-    expect(applied.blocked).toBe(true);
-    expect(applied.applied).toBe(false);
-    expect(applied.reasonCode).toBe('managed-consent-required');
-    expect(fs.existsSync(path.join(root, '.github/workflows/ark-check.yml'))).toBe(false);
-    expect(fs.readFileSync(skill, 'utf8')).toBe(beforeSkill);
+    const refused = applyManagedUpgrade(root, plan);
+    expect(refused).toMatchObject({ blocked: true, applied: false, reasonCode: 'managed-consent-required' });
+    expect(fs.existsSync(path.join(root, DELETED))).toBe(false);
+    expect(fs.readFileSync(path.join(root, SKILL), 'utf8')).toBe(LEGACY_UPGRADE_SKILL);
   });
 });
 

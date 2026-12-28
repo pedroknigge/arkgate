@@ -12,6 +12,7 @@
     // shipped bin/lib/{design-delta,enforcement-state,hook-templates}.mjs.
     "bin/lib/*.source.mjs",
     // Standalone scripts spawned by path (not imported, not an npm script).
+    "bin/lib/turn-end-head.mjs",
     "scripts/ark-scale-worker.mjs",
     "scripts/local-check-dx-proof.mjs",
     "eval/causal/accept-task.mjs"
@@ -79,13 +80,19 @@
     "bin/lib/schema-validation.mjs": ["exports", "types"],
     "bin/lib/sensor-promotion.mjs": ["exports", "types"],
     "bin/lib/source-policy.mjs": ["exports", "types"],
+    "bin/lib/source-text.mjs": ["exports", "types"],
     "bin/lib/status-manifest.mjs": ["exports", "types"],
-    "bin/lib/team-parliament.mjs": ["exports", "types"]
+    "bin/lib/team-parliament.mjs": ["exports", "types"],
+    "bin/lib/test-titles.mjs": ["exports", "types"]
   },
   // A src/domain export that only the generated CLI mirror consumes (bin code imports the
   // mirror, never the .ts) is tagged `@cliMirror` in its JSDoc; knip cannot follow
   // canonical -> mirror, so the tag records that edge instead of silencing the whole module.
   "tags": ["-cliMirror"],
-  // Plain OS tools spawned by tests (rg has an in-test fallback; mkfifo is POSIX).
-  "ignoreBinaries": ["mkfifo"]
+  "ignoreDependencies": [
+    // Loaded by name through createRequire (bin/lib/typescript-host.mjs, src/eslint/arkRulesRules.ts).
+    "typescript-ark-host",
+    // Linked by path into the packed CommonJS consumer (tests/publish/pack-restore.test.ts).
+    "nestjs-common-11"
+  ]
 }

@@ -1,8 +1,8 @@
 # Reference: commands and artifacts
 
 Product: **ArkGate** (`arkgate`). Prefer `arkgate` / `arkgate-check` / `arkgate-mcp`; aliases
-`ark` / `ark-check` / `ark-mcp` work for one major. **arkgate@3.8.0+** supports packed project
-TypeScript 5.9/6.0/7.0 with a physically distinct TypeScript 6 analysis host; published 3.7.0
+`ark` / `ark-check` / `ark-mcp` also work. **arkgate@3.8.0+** supports project
+TypeScript 5, 6, and 7 with a physically distinct TypeScript 6 analysis host; published 3.7.0
 predates that correction: [typescript-support.md](../typescript-support.md).
 
 ## Recommendation
@@ -12,7 +12,7 @@ arkgate-check --recommend [--json] [--write-plan]
 # alias: ark-check …
 ```
 
-MCP: `ark_recommend` — same JSON body.
+Optional MCP server: `ark_recommend` — same JSON body.
 
 ## Adoption plan artifact
 
@@ -53,11 +53,11 @@ arkgate-check --watch
 ```
 
 In 3.1+, strict merge protects policy changes; preflight checks one complete batch without writing
-(`--change-map` adds structural convergence). MCP: `ark_policy_delta`, `ark_prepare_change`.
+(`--change-map` adds structural convergence). Optional MCP server: `ark_policy_delta`, `ark_prepare_change`.
 
 ## Analysis completeness
 
-Current check envelopes use schema `1.3` and require `mode`, `completeness`, and
+Current check envelopes (schema `1.5`) require `mode`, `completeness`, and
 `completenessReasons`:
 
 | Value | Meaning | Agent rule |

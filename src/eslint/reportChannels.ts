@@ -46,7 +46,7 @@ function ownsSourceCode(candidate: object): boolean {
 }
 
 /** Per-run object shared by every rule context of one file lint, or null. */
-function runKey(context: RuleContext): object | null {
+export function runKey(context: RuleContext): object | null {
   let current: object | null = context;
   for (let depth = 0; current && current !== Object.prototype && depth < 8; depth += 1) {
     if (ownsSourceCode(current)) {

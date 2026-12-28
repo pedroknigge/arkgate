@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   analyzePolicyDelta,
   POLICY_DELTA_SCHEMA_VERSION,
@@ -23,8 +23,8 @@ const nonEmptyReason = fc
   .filter((s) => s.trim().length > 0);
 
 describe('policy delta properties', () => {
-  it('classifies safety thresholds monotonically', () => {
-    runFuzz(
+  it('classifies safety thresholds monotonically', async () => {
+    await runFuzz(
       'policy-delta-safety-monotonicity',
       fc.property(
         fc.integer({ min: 0, max: 100 }),
@@ -46,8 +46,8 @@ describe('policy delta properties', () => {
     );
   });
 
-  it('is invariant to ordering and descriptive metadata', () => {
-    runFuzz(
+  it('is invariant to ordering and descriptive metadata', async () => {
+    await runFuzz(
       'policy-delta-order-invariance',
       fc.property(fc.string({ minLength: 1, maxLength: 60 }), (description) => {
         const base = config(0);
@@ -92,8 +92,8 @@ describe('policy delta properties', () => {
    * sorted-unique finding id set (order-insensitive). Empty reason / wrong schema /
    * missing fields always fail closed.
    */
-  it('matches acknowledgements only on exact hashes and finding-id sets', () => {
-    runFuzz(
+  it('matches acknowledgements only on exact hashes and finding-id sets', async () => {
+    await runFuzz(
       'policy-delta-ack-match',
       fc.property(
         hashToken,

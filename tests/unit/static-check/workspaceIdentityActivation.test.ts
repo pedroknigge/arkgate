@@ -19,7 +19,7 @@ function fixture(prefix: string) {
 function install(root: string) {
   return spawnSync(
     process.execPath,
-    [ARK_CHECK, '--install-agent-gates', '--root', root, '--tools', 'codex'],
+    [ARK_CHECK, '--install-agent-gates', '--root', root, '--tools', 'codex', '--with-mcp'],
     {
       encoding: 'utf8',
       env: { ...process.env, CODEX_HOME: path.join(root, '.codex-home') },
@@ -92,6 +92,7 @@ describe('WI01 Codex runtime activation truth', () => {
         ['--config.verify-deps-before-run=false', 'exec', 'arkgate-mcp', ...flags],
       ],
       ['node', ['bin/ark-mcp.mjs', ...flags]],
+      ['node', ['node_modules/arkgate/bin/ark-mcp.mjs', ...flags]],
     ] as const;
     for (const [command, args] of valid) {
       expect(codexProjectMcpIsValid(codexToml(command, [...args]), root)).toBe(true);
@@ -228,7 +229,7 @@ describe('WI01 Codex runtime activation truth', () => {
       log.mockRestore();
     }
     const output = lines.join('\n');
-    expect(output).toContain('Host: Codex is configured but not verified yet');
+    expect(output).toContain('Host: the Codex MCP server is configured but not verified yet');
     expect(output).not.toMatch(/ark_identity|Runtime activation|MCP CONFIGURED/i);
   });
 

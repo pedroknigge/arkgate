@@ -59,7 +59,7 @@ If violations are widespread but **concentrated on one false edge**, fix the con
 first (see playbook §3). When the remainder is real legacy debt:
 
 ```bash
-node /path/to/ark/bin/ark-check.mjs --root . --update-baseline
+node /path/to/ark/bin/ark-check.mjs --root . --update-baseline --contract-session
 ```
 
 New files must still pass without suppression.

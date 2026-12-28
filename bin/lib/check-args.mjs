@@ -3,16 +3,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { discoverLocalBaseRef, normalizePolicyBaseRef } from './policy-delta-io.mjs';
+import { policyBaseRefFromEnv } from './team-base-ref.mjs';
+import { discoverLocalBaseRef } from './policy-delta-io.mjs';
 
 export function resolveDesignDeltaBaseRef(root, explicit, env = process.env) {
   const flag = typeof explicit === 'string' ? explicit.trim() : '';
   if (flag) return flag;
-  const envRef = normalizePolicyBaseRef(env.ARK_POLICY_BASE_REF);
-  if (envRef) return envRef;
-  const githubBase = typeof env.GITHUB_BASE_REF === 'string' ? env.GITHUB_BASE_REF.trim() : '';
-  if (githubBase) return `origin/${githubBase}`;
-  return discoverLocalBaseRef(root) || undefined;
+  return policyBaseRefFromEnv(env) || discoverLocalBaseRef(root) || undefined;
 }
 
 /** Opt-in local / multi-worktree cheap check. Ignored values: empty, 0, false, no, off. */
@@ -57,7 +54,7 @@ export function localCheckEnvelope(args, root) {
 const BOOL_FLAGS = new Map([
   ['--json', 'json'], ['--strict-config', 'strictConfig'], ['--init', 'init'],
   ['--install-agent-gates', 'installAgentGates'], ['--compact', 'compact'],
-  ['--force', 'force'], ['--follow-config-root', 'followConfigRoot'],
+  ['--with-mcp', 'withMcp'], ['--force', 'force'], ['--follow-config-root', 'followConfigRoot'],
   ['--skills-only', 'skillsOnly'], ['--coverage', 'coverage'], ['--doctor', 'doctor'],
   ['--plan', 'plan'], ['--rules-inventory', 'rulesInventory'], ['--path-drift', 'pathDrift'],
   ['--sensors', 'sensors'], ['--apply', 'apply'], ['--recommend', 'recommend'],
@@ -87,7 +84,7 @@ const VALUE_FLAGS = new Map([
 
 const DEFAULT_FALSE_KEYS = [
   'json', 'strictConfig', 'strictMerge', 'requireGates', 'init', 'installAgentGates',
-  'compact', 'force', 'skillsOnly', 'failOnNewSmells', 'contractSession', 'contractDiff',
+  'compact', 'withMcp', 'force', 'skillsOnly', 'failOnNewSmells', 'contractSession', 'contractDiff',
   'changed', 'local', 'failUngoverned', 'updateBaseline', 'noCache', 'resident',
   'coverage', 'migrateCommands', 'doctor', 'plan', 'pathDrift', 'sensors', 'apply',
   'recommend', 'writePlan', 'listPolicyPacks', 'watch', 'beginner', 'openReport',

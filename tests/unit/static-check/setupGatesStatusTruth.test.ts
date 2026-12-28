@@ -12,17 +12,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { antigravityHooks, claudeSettings, cursorHooks } from '../../../bin/lib/hook-templates.mjs';
 import {
-  antigravityHooks,
-  claudeSettings,
-  cursorHooks,
   mergeAntigravityArkHook,
   mergeClaudeStyleArkHooks,
   mergeCursorArkHook,
   removeAntigravityArkHook,
   removeClaudeStyleArkHooks,
   removeCursorArkHook,
-} from '../../../bin/lib/hook-templates.mjs';
+} from '../../../bin/lib/hook-merge.mjs';
 import { validateHardWriteRequest } from '../../../bin/lib/enforcement-profiles.mjs';
 import { setupUsageAll } from '../../../bin/lib/first-run-help.mjs';
 import { KNOWN_TOOLS } from '../../../bin/lib/skill-install.mjs';
@@ -94,7 +92,11 @@ describe('Claude-style hook merge', () => {
     expectUserKeysAndArkHooks(JSON.parse(once!));
     expect(mergeClaudeStyleArkHooks(once!, generated)).toBe(once);
     const parsed = JSON.parse(once!);
-    expect(parsed.hooks.PreToolUse.filter((g: any) => /arkgate-mcp/.test(JSON.stringify(g)))).toHaveLength(1);
+    for (const mode of ['--hook', '--shell-hook']) {
+      expect(
+        parsed.hooks.PreToolUse.filter((g: any) => JSON.stringify(g).includes(`arkgate-mcp ${mode} `))
+      ).toHaveLength(1);
+    }
     expect(mergeClaudeStyleArkHooks('{ nope', generated)).toBeNull();
     expect(mergeClaudeStyleArkHooks('[]', generated)).toBeNull();
     expect(mergeClaudeStyleArkHooks('{"hooks":[]}', generated)).toBeNull();

@@ -431,16 +431,53 @@ function isPendingWorkflowStatus(status: string): boolean {
   return status === 'idle' || status === 'waiting';
 }
 
+const ACTIVE_WORKFLOW_ORDER = ['compensating', 'running'];
+
+function activeWorkflowRank(row: ArkRunInspectorWorkflowSummary): number {
+  const rank = ACTIVE_WORKFLOW_ORDER.indexOf(row.status);
+  return rank < 0 ? ACTIVE_WORKFLOW_ORDER.length : rank;
+}
+
+/**
+ * Failed workflows first, then active, then completed. Failed and active workflows each
+ * keep at least half of the sample, so one group never hides the other. Sampling a
+ * sample again changes nothing.
+ */
+function sampleWorkflows(
+  rows: ArkRunInspectorWorkflowSummary[],
+  limit: number
+): ArkRunInspectorWorkflowSummary[] {
+  const failed = rows.filter((row) => row.status === 'failed');
+  const completed = rows.filter((row) => row.status === 'completed');
+  const active = rows
+    .filter((row) => row.status !== 'failed' && row.status !== 'completed')
+    .sort((left, right) => activeWorkflowRank(left) - activeWorkflowRank(right));
+  const failedShare = Math.max(limit - active.length, Math.ceil(limit / 2));
+  return [...failed.slice(0, failedShare), ...active, ...completed].slice(0, limit);
+}
+
+function workflowUpdatedAt(value: unknown): string {
+  const updatedAt = asRecord(value)?.updatedAt;
+  return typeof updatedAt === 'string' ? updatedAt : '';
+}
+
+/** Newest change first. Rows without a time keep their order. */
+function byNewestUpdate(left: unknown, right: unknown): number {
+  const [a, b] = [workflowUpdatedAt(left), workflowUpdatedAt(right)];
+  return a === b ? 0 : a < b ? 1 : -1;
+}
+
 /**
  * Sanitize WorkflowEngine.list rows into monitor facts (id/name/status/step/error only).
- * Counts cover the full input; the workflows sample is capped at sampleLimit (≤32).
+ * Counts cover the full input; the workflows sample is capped at sampleLimit (≤32) and
+ * names failed workflows first, then active, then completed, the newest change first.
  */
 export function buildArkRunInspectorWorkflowsMonitor(
   snapshots: unknown = [],
   options: ArkRunInspectorMonitorBuildOptions = {}
 ): ArkRunInspectorWorkflowsMonitor {
   const sampleLimit = closedSampleLimit(options.sampleLimit);
-  const list = Array.isArray(snapshots) ? snapshots : [];
+  const list = Array.isArray(snapshots) ? [...snapshots].sort(byNewestUpdate) : [];
   const workflows: ArkRunInspectorWorkflowSummary[] = [];
   let runningCount = 0;
   let compensatingCount = 0;
@@ -462,7 +499,7 @@ export function buildArkRunInspectorWorkflowsMonitor(
     compensatingCount,
     failedCount,
     pendingCount,
-    workflows: workflows.slice(0, sampleLimit),
+    workflows: sampleWorkflows(workflows, sampleLimit),
     sampleLimit,
   };
 }

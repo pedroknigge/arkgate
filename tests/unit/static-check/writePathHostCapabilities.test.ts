@@ -65,7 +65,7 @@ function writeHook(root: string, host: 'claude' | 'grok' | 'antigravity', repair
         'ark-write-gate': {
           PreToolUse: [
             {
-              matcher: 'write_to_file|replace_file_content|multi_replace_file_content',
+              matcher: 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content',
               hooks: [
                 {
                   type: 'command',
@@ -474,7 +474,7 @@ describe('active-host write capability model', () => {
         id: 'write-path-none',
         severity: 'warn',
         message:
-          'Active host codex has no hard write boundary or advisory Ark MCP. ' +
+          'Active host codex has no hard write boundary. ' +
           'The CI check remains separate and does not block local writes.',
         fix: `${UNPINNED_RUNNER} ark-check --install-agent-gates --tools codex`,
       });
@@ -895,9 +895,8 @@ describe('active-host write capability model', () => {
   });
 
   it('merges ark-write-gate into existing Antigravity hooks without wiping siblings', async () => {
-    const { mergeAntigravityArkHook, antigravityHooks } = await import(
-      '../../../bin/lib/hook-templates.mjs'
-    );
+    const { antigravityHooks } = await import('../../../bin/lib/hook-templates.mjs');
+    const { mergeAntigravityArkHook } = await import('../../../bin/lib/hook-merge.mjs');
     const existing = JSON.stringify({
       'user-linter': {
         PostToolUse: [{ matcher: 'run_command', hooks: [{ command: './lint.sh' }] }],
@@ -907,6 +906,6 @@ describe('active-host write capability model', () => {
     expect(merged).toBeTruthy();
     const parsed = JSON.parse(merged!);
     expect(parsed['user-linter']).toBeTruthy();
-    expect(parsed['ark-write-gate'].PreToolUse[0].matcher).toMatch(/write_to_file/);
+    expect(parsed['ark-write-gate'].PreToolUse[0].matcher).toMatch(/^write_file\|edit_file\|write_to_file\|/);
   });
 });

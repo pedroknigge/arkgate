@@ -343,7 +343,6 @@ describe('githubWorkflow quality scripts', () => {
       }),
     });
     const deploy = detectDeployPathQuality(root);
-    // next eng detection may need more files; force quality flags from scripts
     const yaml = githubWorkflow(
       {
         name: 'npm',
@@ -353,14 +352,7 @@ describe('githubWorkflow quality scripts', () => {
         setup: [],
       },
       { kind: 'default', value: '22' },
-      {
-        hasLintScript: Boolean(
-          JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts?.lint
-        ),
-        hasTypecheckScript: Boolean(
-          JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts?.typecheck
-        ),
-      }
+      deploy
     );
     expect(yaml).toMatch(/name: Typecheck/);
     expect(yaml).toMatch(/npm run typecheck/);

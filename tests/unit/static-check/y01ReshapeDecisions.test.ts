@@ -401,6 +401,8 @@ describe('Y01 doctor/report/golden integration', () => {
     expect(human).toContain('Reshape decisions');
     expect(human).toContain('[projects] rejected');
     expect(human).not.toContain('next pilot: projects');
+    // The extra is off here: a section title without a line below it says nothing.
+    expect(human).not.toContain('ArkOrder (not a score)');
 
     const html = renderAdvisorySections(advisories, String);
     expect(html).toContain('data-advisory="physicalCohesion"');

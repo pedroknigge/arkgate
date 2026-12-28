@@ -17,9 +17,10 @@ semantics of your app still come from **your** project `typescript` + `tsconfig`
 |-------|--------|
 | **TypeScript 5.x** | Supported; packed compatibility cell uses **5.9.3** |
 | **TypeScript 6.x** | Supported; packed compatibility cell uses **6.0.3** |
-| **TypeScript 7.x** | Supported through the project's own compiler plus ArkGate's physically distinct TypeScript 6 analysis host; packed compatibility cell uses **7.0.2** |
+| **TypeScript 7.x** | Supported through the project's own compiler plus ArkGate's physically distinct TypeScript 6 analysis host; packed compatibility cell uses **7.1.2** |
 
-These support claims passed the complete 36-cell packed matrix on source `228dd893` in
+The original support claims (TypeScript 7 cell at 7.0.2) passed the complete 36-cell packed matrix
+on source `228dd893` in
 [CI run 29655190747](https://github.com/pedroknigge/arkgate/actions/runs/29655190747) and ship in
 published **arkgate@3.8.0**.
 
@@ -98,9 +99,9 @@ completeness, reasons, and identities explicitly.
 
 TypeScript 7 is the **native (Go) compiler** generation. Important for tools like ArkGate:
 
-- **`require('typescript')` on 7.0.x** exports only `{ version, versionMajorMinor }` — not `sys`, `createSourceFile`, or `resolveModuleName`.  
-- Unstable programmatic surfaces live under `typescript/unstable/*` (sync/async API, AST). They are **not** the classic TS 5/6 host ArkGate uses today.
-- Stable **programmatic JS API** maturity continues over the 7.x line (Microsoft: full story into **7.1+**).  
+- **`require('typescript')` on 7.0.x and 7.1.x** exports only `{ version, versionMajorMinor }` — not `sys`, `createSourceFile`, or `resolveModuleName`.  
+- TypeScript 7.1 publishes programmatic surfaces as `typescript/sync`, `typescript/async` and `typescript/ast` (7.0 had `typescript/unstable/*`). They are clients of the native compiler process, **not** the classic TS 5/6 host ArkGate uses today: there is no `sys` and no `isInTypeQuery`.
+- This repository typechecks with TypeScript 7 through the `@typescript/native` alias. `typescript` stays at 6.0.3 for the tools that need the JS API: the declaration build, the generators and the tests.
 - When the project’s TypeScript is not API-compatible, **arkgate@3.8.0+** loads the exact,
   separately named `typescript-ark-host` dependency. Published 3.7.0 does not have that fix.
 - TypeScript 7 syntax that TypeScript 6.0.3 cannot parse is reported as `partial`, never clean.
@@ -157,7 +158,7 @@ direct project `typescript` dependency wins in the packed npm, pnpm, and Yarn ce
 The supported Yarn 4.17.1 matrix names its linker mode explicitly:
 
 - TypeScript 5.9/6.0 cells use **strict PnP** with no root `node_modules`.
-- TypeScript 7.0 cells use Yarn's **`node-modules` linker**, so the native compiler resolves normal
+- TypeScript 7 cells use Yarn's **`node-modules` linker**, so the native compiler resolves normal
   package imports without an internal-path or unplugged-package bridge.
 
 Yarn supports PnP for JS TypeScript releases by applying a compatibility patch to TypeScript's
@@ -174,7 +175,7 @@ The release compatibility workflow packs the candidate first, then tests clean c
 
 - Node **18 / 20 / 22 / 24**;
 - **npm / pnpm / Yarn**;
-- project TypeScript **5.9.3 / 6.0.3 / 7.0.2**.
+- project TypeScript **5.9.3 / 6.0.3 / 7.1.2**.
 
 That is **36** installed-artifact cells on the **full matrix** path (`push` to `main`, or an
 explicit `full-matrix` label). Ordinary PRs run a
@@ -200,7 +201,7 @@ npm run test:ts-compat
 | Project `tsc` remains the selected project version | Yes; the analysis alias does not replace it |
 | TS7-only syntax outside the TS6 parser envelope reports clean | No; completeness becomes `partial` and strict merge fails |
 | Missing analysis host can satisfy a plan | No; completeness is `unavailable`, goal is false, exit is `2` |
-| Gate uses native Go typechecker API exclusively | Not required; future if 7.1+ exposes a stable Node API we adopt |
+| Gate uses the native TypeScript 7 API | No; measured on 7.1.2, no CPU gain for this work ([why](#why-the-analyzer-stays-on-the-typescript-6-api)) |
 | User tsconfigs with removed options still “just work” | User must migrate tsconfig (TS6/7); Ark reports resolve/parse failures clearly |
 
 ## Static-analysis soundness envelope
@@ -213,15 +214,19 @@ Dependency forms enforced when their module specifier is a string literal:
 - ESM `import`, `import type`, side-effect imports, and `export ... from` / `export type ... from`;
 - TypeScript `import x = require("...")`;
 - unshadowed CommonJS `require("...")`;
-- dynamic `import("...")`.
+- dynamic `import("...")`, `import.defer("...")`, and `import.source("...")`.
 
 Non-literal `import(expr)` and unshadowed `require(expr)` are reported as unresolved. They are
 advisory by default, fail with `--strict-config`, and may be reviewed at file granularity through
 `dynamicImportAllowlist`. A locally declared `require` function is not treated as CommonJS.
 
 Forbidden capabilities are resolved with single-file TypeScript symbols. Local variables,
-parameters, and imports shadow ambient names; aliases such as `const Clock = Date`, explicit
-`globalThis`, static bracket access, and object destructuring remain detectable. Resolution of
+parameters, and imports shadow ambient names. Declarations with no runtime value (`declare ...`,
+`interface`, `type`, `import type`) do not. Aliases such as `const Clock = Date`, in any scope,
+explicit `globalThis`, static bracket access, and object destructuring remain detectable. The
+ESLint rule does not follow aliases. A `require` that the file only declares counts as the real
+one. A default or namespace binding next to `type` bindings (`import Db, { type Row }`) is a
+runtime import on every path. Resolution of
 module paths then uses the nearest tsconfig/jsconfig compiler options, including path aliases,
 project-local packages, workspaces, and symlinked workspace entries.
 
@@ -235,17 +240,35 @@ compiler-free pure IR retains its documented conservative treatment of those lis
 imports.
 
 ArkGate intentionally does not claim soundness for runtime-generated module names, `eval`, custom
-loader functions, proxy-based globals, dynamically computed property keys, or aliases mutated
-after declaration. Those constructs must remain absent from governed pure layers or be handled by
+loader functions, proxy-based globals, or aliases mutated after declaration. A property key that
+is computed at runtime ends the known path: `process.env[name]` is a use of `process.env`, and it
+is reported when `process.env` or `process` is listed. What the key itself names is not known, so
+`Date[name]` with only `Date.now` listed, and `globalThis[name]`, give no finding. Those constructs must remain absent from governed pure layers or be handled by
 an explicit project policy. Every newly discovered bypass is minimized into the adversarial corpus.
 
-## Future (7.1+ programmatic API)
+## Why the analyzer stays on the TypeScript 6 API
 
-When Microsoft ships a stable Node API for native TypeScript 7.1+:
+TypeScript 7.1 has a Node API for the native compiler (`typescript/sync`). We measured it against
+6.0.3 on 3,000 files of a large private TypeScript repo. The machine was loaded, so compare the
+CPU time (user + system, all processes):
 
-1. Extend `usableTypescript` for the new export shape.  
-2. Keep the multi-version matrix green.  
-3. Optionally prefer project TS 7 for resolution without fallback.
+| Work | 6.0.3 | 7.1.2 native API |
+|------|-------|------------------|
+| Parse 3,000 files | 4.62 s | 4.27 s |
+| Parse and visit each node | 5.2 s | 5.8–6.1 s |
+| Parse and resolve each import | 5.6 s | 10.9 s |
+| One file, as in the write hook | 0.24 s; 0.14 s with the Node compile cache | 0.16 s |
+
+Both gave the same 3,059,412 nodes and the same 19,156 module resolutions. The native compiler is
+much faster at type checking, but ArkGate does not type check. It reads syntax and resolves
+imports, and the native API must send each tree from the Go process to JavaScript. That transfer
+costs what the faster parser saves. The resolver was used without a tuned cache.
+
+Type checking does gain. `npm run typecheck` of this repository went from 4.58 s to 0.90 s of CPU
+when it moved from 5.9.3 to 7.1.2.
+
+We will measure again when a release makes the transfer cheaper or resolves imports in one batch.
+A change must keep the multi-version matrix green and must give the same facts.
 
 Until then, the exact TypeScript 6 analysis alias is the compatibility bridge. Any `partial` or
 `unavailable` result is a hard stop for accepting the analysis, not permission to trust a

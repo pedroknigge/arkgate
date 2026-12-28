@@ -67,7 +67,7 @@ describe('unpinned project: generated commands name arkgate@<exact>', () => {
     expect(arkgateIsProjectDependency(root)).toBe(false);
     expect(execRunner(root)).toBe(PINNED);
 
-    const result = installGates(root, ['--tools', 'claude']);
+    const result = installGates(root, ['--tools', 'claude', '--with-mcp']);
     expect(result.status, result.stderr).toBe(0);
 
     const settings = read(root, '.claude/settings.json');

@@ -181,7 +181,12 @@ describe('buildWritePathHonesty', () => {
   it('soft/hard classification includes nativeFailClosed policy from the matrix', () => {
     expect(HOST_SUPPORT_MATRIX.cursor.nativeFailClosed).toBe('required');
     expect(HOST_SUPPORT_MATRIX.opencode.nativeFailClosed).toBe('none');
-    for (const host of ['claude', 'grok', 'antigravity', 'codex'] as const) {
+    // Claude Code documents `onFailure`, Grok `failClosed`; the other two document no such flag.
+    for (const host of ['claude', 'grok'] as const) {
+      expect(HOST_SUPPORT_MATRIX[host].nativeFailClosed).toBe('optional');
+      expect(buildWritePathHonesty(host, false).nativeFailClosedPolicy).toBe('optional');
+    }
+    for (const host of ['antigravity', 'codex'] as const) {
       expect(HOST_SUPPORT_MATRIX[host].nativeFailClosed).toBe('unsupported');
     }
   });

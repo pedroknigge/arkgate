@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,8 +66,8 @@ describe('facts cache config invariance', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('warm facts after any config equal the no-cache facts of the target config', () => {
-    runFuzz(
+  it('warm facts after any config equal the no-cache facts of the target config', async () => {
+    await runFuzz(
       'facts-cache-config-invariance',
       fc.property(
         fc.integer({ min: 0, max: configs.length - 1 }),

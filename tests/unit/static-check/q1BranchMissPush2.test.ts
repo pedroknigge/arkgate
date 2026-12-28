@@ -57,8 +57,6 @@ import {
   resolveImport,
 } from '../../../bin/lib/ts-resolve.mjs';
 import {
-  readTsconfigAliases,
-  resolveSpecifierToRel,
   createImportTargetResolver,
 } from '../../../bin/lib/import-resolve.mjs';
 import { loadTypeScript } from '../../../bin/lib/typescript-host.mjs';
@@ -335,14 +333,14 @@ describe('gate-files + ci-and-commands templates', () => {
       detectNodeMajorFromWorkflows(root);
       const pmObj = packageManager(root);
       const wf1 = githubWorkflow(pmObj, ciNode || { kind: 'version', value: '22' }, {
-        hasLintScript: true,
-        hasTypecheckScript: true,
+        lintScript: 'lint',
+        typecheckScript: 'typecheck',
       });
       expect(wf1).toMatch(/ark-check|node|jobs/i);
       const wf2 = githubWorkflow(
         { cache: 'pnpm', setup: ['corepack enable'], install: 'pnpm install', run: 'pnpm exec ark-check' },
         { kind: 'file', value: '.nvmrc' },
-        { hasLintScript: false, hasTypecheckScript: false }
+        { lintScript: null, typecheckScript: null }
       );
       expect(wf2).toMatch(/pnpm|node-version-file|jobs/i);
       const wf3 = githubWorkflow(
@@ -485,12 +483,6 @@ publish('Domain.Event', { source: 'x' });
       const lodashImp = resolveImport(ts, 'lodash', files[0], opts, host, root);
       expect(lodashImp == null || typeof lodashImp === 'object' || typeof lodashImp === 'string').toBe(true);
       expect(resolveImport(ts, '../infra/db', files[0], opts, host, root)).toBeTruthy();
-      const aliases = readTsconfigAliases(ts, root);
-      resolveSpecifierToRel('./types', files[0], root, aliases);
-      resolveSpecifierToRel('@/domain/types', files[0], root, aliases);
-      resolveSpecifierToRel('@domain/types', files[0], root, aliases);
-      resolveSpecifierToRel('lodash', files[0], root, aliases);
-      resolveSpecifierToRel('../infra/db', files[0], root, null);
       const resolve = createImportTargetResolver(ts, root, config);
       resolve('./types', files[0]);
       resolve('../infra/db', files[0]);

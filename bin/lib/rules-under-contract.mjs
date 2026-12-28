@@ -9,6 +9,7 @@ import path from 'node:path';
 import { loadEffectiveArkRulesFromDisk } from './effective-contract-load.mjs';
 import { buildRulesInventory, inventoryToExtractionCard } from './rules-inventory.mjs';
 import { collectGovernedFiles } from './scan-files.mjs';
+import { openSourceEvidence } from './source-evidence.mjs';
 import { readBaseline } from './violations.mjs';
 import { evaluateInvariantCoverage, formatCoverageDiscards } from './invariant-coverage.mjs';
 import {
@@ -199,11 +200,20 @@ export function summarizeRulesUnderContract(root, config, facts, classification,
     }
     const structureRules = loaded.arkRules.structure?.length ?? 0;
     const invariants = loaded.arkRules.invariants?.length ?? 0;
+    const invariantIds = invariantIdsFromCatalog(loaded.arkRules);
     const coverageInputs =
       invariants > 0
         ? loadInvariantCoverageInputs(root, facts ?? { files: [] }, {
-            invariantIds: invariantIdsFromCatalog(loaded.arkRules),
+            invariantIds,
             ...coverageOptionsFromConfig(config),
+            // Holds only the text that names something declared, not the whole tree.
+            evidence: openSourceEvidence({
+              root,
+              arkRules: loaded.arkRules,
+              invariantIds,
+              withHints: false,
+              cachePath: null,
+            }),
           })
         : { fileContents: {}, testFiles: [], testGlobsMissing: false };
     const coverage = evaluateInvariantCoverage({

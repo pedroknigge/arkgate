@@ -19,6 +19,10 @@ import { evaluateInvariantCoverage } from './invariant-coverage.mjs';
 import { attachProbeEvidence } from './invariant-probe-io.mjs';
 import { attachPolicyAdrNote } from './adr-path.mjs';
 import { collectGovernedFiles } from './scan-files.mjs';
+import { GIT_MAX_BUFFER } from './git-change-scope.mjs';
+import { policyBaseRefFromEnv } from './team-base-ref.mjs';
+
+export { normalizePolicyBaseRef } from './team-base-ref.mjs';
 
 function readJsonFile(filePath, label) {
   if (!fs.existsSync(filePath)) throw new Error(`${label} not found: ${filePath}`);
@@ -31,15 +35,27 @@ function readJsonFile(filePath, label) {
   }
 }
 
-/** Kill hung git instead of stalling CI. */
-export const SPAWN_TIMEOUT_MS = 8000;
+/** Kill hung git. No answer fails the gate, so a loaded machine gets time to answer. */
+export const SPAWN_TIMEOUT_MS = 30_000;
 
+/**
+ * A timed-out, killed, or truncated git call gives no answer. Reading it as "no such ref" or
+ * "no such file" would skip the policy comparison or shrink the base catalog, so it throws.
+ * Git that is not installed (ENOENT) stays a failed result, the same as "not a repository".
+ */
 function runGit(cwd, args) {
-  return spawnSync('git', ['-C', cwd, ...args], {
+  const result = spawnSync('git', ['-C', cwd, ...args], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: SPAWN_TIMEOUT_MS,
+    maxBuffer: GIT_MAX_BUFFER,
   });
+  if (result.status === null && result.error?.code !== 'ENOENT') {
+    throw new Error(
+      `git ${args[0]} did not complete for the policy base: ${result.error?.code ?? result.signal}`
+    );
+  }
+  return result;
 }
 
 function safeRef(value) {
@@ -50,17 +66,12 @@ function safeRef(value) {
   );
 }
 
-export function normalizePolicyBaseRef(value) {
-  const ref = typeof value === 'string' ? value.trim() : '';
-  return /^0{40,64}$/.test(ref) ? '' : ref;
-}
-
 function repositoryRoot(root) {
   const result = runGit(root, ['rev-parse', '--show-toplevel']);
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-export function discoverLocalBaseRef(root) {
+function findLocalBaseRef(root) {
   const top = repositoryRoot(root);
   if (!top) return null;
   const remoteHead = runGit(top, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
@@ -83,6 +94,18 @@ export function discoverLocalBaseRef(root) {
   return null;
 }
 
+/**
+ * Optional default base for callers that also run without one. Git that gives no answer
+ * reads as "no base" here; the policy comparison below uses the throwing form.
+ */
+export function discoverLocalBaseRef(root) {
+  try {
+    return findLocalBaseRef(root);
+  } catch {
+    return null;
+  }
+}
+
 function configPathInRepository(root, configPath, top) {
   const requested = path.isAbsolute(configPath) ? configPath : path.resolve(root, configPath);
   const absolute = fs.realpathSync(requested);
@@ -99,11 +122,13 @@ function configPathInRepository(root, configPath, top) {
  * A path absent at the ref (added by the candidate) reads as `missing`.
  */
 function baseRefSourceFiles(top, ref, prefix) {
-  const shown = runGit(top, ['ls-tree', '-r', '--name-only', ref]);
-  if (shown.status !== 0) return [];
+  const shown = runGit(top, ['ls-tree', '-r', '--name-only', '-z', ref]);
+  if (shown.status !== 0) {
+    throw new Error(`Cannot list policy base ${ref}: ${shown.stderr?.trim() || 'git ls-tree failed'}`);
+  }
   const rootPrefix = prefix ? `${prefix}/` : '';
   const files = [];
-  for (const line of shown.stdout.split('\n')) {
+  for (const line of shown.stdout.split('\0')) {
     if (!line) continue;
     if (rootPrefix && !line.startsWith(rootPrefix)) continue;
     const rel = rootPrefix ? line.slice(rootPrefix.length) : line;
@@ -162,10 +187,8 @@ export function resolvePolicyBaseConfig({
     };
   }
 
-  const envRef = normalizePolicyBaseRef(env.ARK_POLICY_BASE_REF);
-  const githubBase = typeof env.GITHUB_BASE_REF === 'string' ? env.GITHUB_BASE_REF.trim() : '';
-  const requestedRef = baseRef || envRef || (githubBase ? `origin/${githubBase}` : '');
-  const ref = requestedRef || discoverLocalBaseRef(root);
+  const requestedRef = baseRef || policyBaseRefFromEnv(env);
+  const ref = requestedRef || findLocalBaseRef(root);
   if (!ref) return null;
   if (!safeRef(ref)) throw new Error(`Unsafe policy base ref: ${ref}`);
 

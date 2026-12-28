@@ -6,39 +6,20 @@ import type { DomainEvent, EventMetadata } from '../../domain/types';
 import type { AuditRecordType, AuditTrail } from '../audit';
 import type { EventContractIssue } from '../event-contracts';
 import type { EventBufferRecord, EventBufferStore } from '../outbox';
+import type { BoundedLog } from '../boundedLog';
 import type { PublishedEventRecord, TraceRecord, TraceSink } from './types';
 
 export type RecordingBuffers = {
-  history: PublishedEventRecord[];
-  trace: TraceRecord[];
-  maxHistorySize?: number;
+  history: BoundedLog<PublishedEventRecord>;
+  trace: BoundedLog<TraceRecord>;
   traceSinks: TraceSink[];
   auditTrail?: AuditTrail;
   eventBuffer?: EventBufferStore;
   instanceId?: string;
 };
 
-function appendHistory(
-  buffers: RecordingBuffers,
-  record: PublishedEventRecord
-): void {
-  buffers.history.push(record);
-  if (
-    buffers.maxHistorySize !== undefined &&
-    buffers.history.length > buffers.maxHistorySize
-  ) {
-    buffers.history.splice(0, buffers.history.length - buffers.maxHistorySize);
-  }
-}
-
 export function appendTrace(buffers: RecordingBuffers, record: TraceRecord): void {
   buffers.trace.push(record);
-  if (
-    buffers.maxHistorySize !== undefined &&
-    buffers.trace.length > buffers.maxHistorySize
-  ) {
-    buffers.trace.splice(0, buffers.trace.length - buffers.maxHistorySize);
-  }
   for (const sink of buffers.traceSinks) {
     try {
       sink(record);
@@ -123,7 +104,7 @@ export async function recordSuccessfulPublish(
     publishedAt: new Date().toISOString(),
     subscribersNotified,
   };
-  appendHistory(buffers, record);
+  buffers.history.push(record);
   const bufferRecord = await buffers.eventBuffer?.enqueue(event, tx);
 
   appendTrace(buffers, {

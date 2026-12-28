@@ -60,9 +60,9 @@ export const MANAGED_UPGRADE_CHECKS = Object.freeze([
 
 const HOST_PRIMARY_ASSET = Object.freeze({
   claude: '.claude/settings.json',
-  cursor: '.cursor/mcp.json',
+  cursor: '.cursor/hooks.json',
   codex: '.codex/hooks.json',
-  grok: '.grok/config.toml',
+  grok: '.grok/hooks/ark-write-gate.json',
   windsurf: '.windsurf/rules/ark.md',
   cline: '.clinerules/ark.md',
   copilot: '.github/copilot-instructions.md',

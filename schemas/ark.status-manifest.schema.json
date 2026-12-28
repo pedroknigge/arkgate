@@ -161,6 +161,10 @@
             }
           ]
         },
+        "nonBlockingDebt": {
+          "type": "integer",
+          "minimum": 1
+        },
         "frozenResidual": {
           "anyOf": [
             {

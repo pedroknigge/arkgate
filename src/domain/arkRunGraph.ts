@@ -229,17 +229,21 @@ function nameList(value: unknown, option: 'nodeIds' | 'include' | 'exclude'): st
   return uniqueSorted(names);
 }
 
+/** Linear `*` glob. A RegExp of repeated `.*` backtracks for ever on a hostile query. */
 function globMatch(value: string, pattern: string): boolean {
   if (pattern === '*') return value.length > 0;
   if (!pattern.includes('*')) return value === pattern;
-  let out = '^';
-  for (const ch of pattern) {
-    if (ch === '*') out += '.*';
-    else if (/[.*+?^${}()|[\]\\]/.test(ch)) out += `\\${ch}`;
-    else out += ch;
+  const [head, ...middle] = pattern.split('*');
+  const tail = middle.pop() ?? '';
+  const end = value.length - tail.length;
+  if (end < head.length || !value.startsWith(head) || !value.endsWith(tail)) return false;
+  let at = head.length;
+  for (const part of middle) {
+    const found = value.indexOf(part, at);
+    if (found < 0 || found + part.length > end) return false;
+    at = found + part.length;
   }
-  out += '$';
-  return new RegExp(out).test(value);
+  return true;
 }
 
 function anyGlob(value: string | undefined, patterns: readonly string[]): boolean {
@@ -667,28 +671,25 @@ function mermaidLabel(text: string): string {
     .replace(/]/g, '#93;');
 }
 
-function allocateMermaidId(raw: string, used: Set<string>): string {
-  const base = mermaidSafeId(raw);
-  let candidate = base;
-  let n = 2;
-  while (used.has(candidate)) {
-    candidate = `${base}_${n}`;
-    n += 1;
-  }
-  used.add(candidate);
-  return candidate;
-}
-
-function uniqueMermaidIds(ids: readonly string[]): {
-  map: Map<string, string>;
-  used: Set<string>;
-} {
+/**
+ * Unique Mermaid ids: `base`, then `base_2`, `base_3`, … The next suffix per base is
+ * remembered, because ids without ASCII letters all collapse to a few bases.
+ */
+function createMermaidIdAllocator(): (raw: string) => string {
   const used = new Set<string>();
-  const map = new Map<string, string>();
-  for (const id of ids) {
-    map.set(id, allocateMermaidId(id, used));
-  }
-  return { map, used };
+  const nextSuffix = new Map<string, number>();
+  return (raw) => {
+    const base = mermaidSafeId(raw);
+    let candidate = base;
+    let suffix = nextSuffix.get(base) ?? 2;
+    while (used.has(candidate)) {
+      candidate = `${base}_${suffix}`;
+      suffix += 1;
+    }
+    nextSuffix.set(base, suffix);
+    used.add(candidate);
+    return candidate;
+  };
 }
 
 function mermaidEdgeArrow(origin: ArkRunGraphEdgeOrigin): '-->' | '-.->' | '==>' {
@@ -706,23 +707,25 @@ export function formatArkRunGraphMermaid(
   graph: Pick<ArkRunGraph, 'slice' | 'nodes' | 'edges'>
 ): string {
   const direction = graph.slice === 'technical' ? 'TD' : 'LR';
-  const ids = graph.nodes.map((node) => node.id);
-  const { map: mermaidIds, used } = uniqueMermaidIds(ids);
-  const groups = uniqueSorted(
-    graph.nodes.map((node) => node.group).filter((group): group is string => Boolean(group))
-  );
+  const allocateId = createMermaidIdAllocator();
+  const mermaidIds = new Map(graph.nodes.map((node) => [node.id, allocateId(node.id)]));
+  const groups = new Map<string, ArkRunGraphNode[]>();
+  for (const node of graph.nodes) {
+    if (!node.group) continue;
+    const members = groups.get(node.group);
+    if (members) members.push(node);
+    else groups.set(node.group, [node]);
+  }
   const lines = [`flowchart ${direction}`];
   const emitNode = (node: ArkRunGraphNode, indent: string) => {
     const id = mermaidIds.get(node.id) ?? mermaidSafeId(node.id);
     const label = mermaidLabel(node.label ?? node.id);
     lines.push(`${indent}${id}["${label}"]`);
   };
-  for (const group of groups) {
-    const groupId = allocateMermaidId(`group_${group}`, used);
+  for (const group of [...groups.keys()].sort(compare)) {
+    const groupId = allocateId(`group_${group}`);
     lines.push(`  subgraph ${groupId}["${mermaidLabel(group)}"]`);
-    for (const node of graph.nodes) {
-      if (node.group === group) emitNode(node, '    ');
-    }
+    for (const node of groups.get(group) ?? []) emitNode(node, '    ');
     lines.push('  end');
   }
   for (const node of graph.nodes) {

@@ -14,6 +14,8 @@ import {
   objectLiteralMemberNames,
   scanClassMembers,
 } from './classSourceScan';
+import { blankText, commentEnd, readSourceText, stringEnd } from './sourceText';
+import { readTestTitles } from './testTitles';
 import { probeRefusalReason, verdictRefusesPromotion } from './invariantProbe';
 import type { InvariantProbeSummary } from './invariantProbe';
 // Type-only import erased for CLI generation.
@@ -210,6 +212,8 @@ export type InvariantCoverageStats = {
   filesLoaded: number;
   /** Test files retained (subset of filesLoaded). */
   testFilesRetained: number;
+  /** Test files opened, with or without an invariant id in them. */
+  testFilesRead?: number;
   /** The file budget in force for this scan (config `coverage.maxFiles` or the default). */
   maxFiles: number;
   discarded: {
@@ -289,122 +293,111 @@ function normalizePath(file: string): string {
  * `//` and `/*` inside a string are not comments.
  */
 function maskNonCode(content: string, blankStrings: boolean): string {
-  const out: string[] = [];
+  let out = '';
+  let copied = 0;
   let i = 0;
-  const n = content.length;
-  while (i < n) {
-    const c = content[i]!;
-    const next = content[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < n && content[i] !== '\n') {
-        out.push(' ');
-        i += 1;
-      }
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      out.push(' ', ' ');
-      i += 2;
-      while (i < n && !(content[i] === '*' && content[i + 1] === '/')) {
-        out.push(content[i] === '\n' ? '\n' : ' ');
-        i += 1;
-      }
-      if (i < n) {
-        out.push(' ', ' ');
-        i += 2;
-      }
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      const quote = c;
-      out.push(blankStrings ? ' ' : c);
+  while (i < content.length) {
+    const comment = commentEnd(content, i);
+    const string = comment === i ? stringEnd(content, i) : i;
+    if (comment === i && string === i) {
       i += 1;
-      while (i < n) {
-        const ch = content[i]!;
-        if (ch === '\\') {
-          const escaped = content[i + 1];
-          if (blankStrings) {
-            out.push(' ', escaped === undefined ? '' : ' ');
-          } else {
-            out.push('\\');
-            if (escaped !== undefined) out.push(escaped);
-          }
-          i += escaped === undefined ? 1 : 2;
-          continue;
-        }
-        if (ch === quote) {
-          out.push(blankStrings ? ' ' : ch);
-          i += 1;
-          break;
-        }
-        out.push(blankStrings && ch !== '\n' ? ' ' : ch);
-        i += 1;
-      }
       continue;
     }
-    out.push(c);
-    i += 1;
+    // An unclosed comment or string runs to the end of the file.
+    const close = comment === i ? string : comment;
+    const end = close === -1 ? content.length : close;
+    if (comment !== i || blankStrings) {
+      const token = content.slice(i, end);
+      out +=
+        content.slice(copied, i) +
+        blankText(comment === i ? token.replace(/\\[\s\S]/g, '  ') : token);
+      copied = end;
+    }
+    i = end;
   }
-  return out.join('');
-}
-
-/** Title string when `id` sits inside a describe/it/test/context title. Comments do not count. */
-function matchTestTitle(content: string, id: string): string | undefined {
-  if (!id) return undefined;
-  const escaped = escapeRegExp(id);
-  const re = new RegExp(
-    `(?:describe|it|test|context)\\s*\\(\\s*(['"\`])((?:(?!\\1)[^\\\\]|\\\\.)*?${escaped}(?:(?!\\1)[^\\\\]|\\\\.)*?)\\1`,
-    'i'
-  );
-  const match = re.exec(maskNonCode(content, false));
-  const title = match?.[2];
-  return title === undefined ? undefined : title;
+  return out + content.slice(copied);
 }
 
 /**
- * Declaration shape of `name`, or undefined. Imports and calls do not count.
+ * The whole id, in any letter case: `INV-TOTAL` is not in `INV-TOTAL-CAP`, and `order.total`
+ * is not in `order.total.cap`.
+ */
+function wholeIdExpression(id: string, flags = 'i'): RegExp {
+  return new RegExp(
+    `(?<![A-Za-z0-9_-])(?<![A-Za-z0-9_]\\.)${escapeRegExp(id)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_])`,
+    flags
+  );
+}
+
+type FileTitles = Map<string, { content: string; titles: readonly string[] }>;
+/** Titles per scan: every invariant asks for the same files. */
+const titleCache = new WeakMap<object, FileTitles>();
+
+function testTitles(files: CoverageFiles, file: string): readonly string[] {
+  const content = files.fileContents[file];
+  if (!content) return [];
+  let cache = titleCache.get(files.fileContents);
+  if (!cache) titleCache.set(files.fileContents, (cache = new Map()));
+  let entry = cache.get(file);
+  if (entry?.content !== content) {
+    entry = { content, titles: readTestTitles(file, content) };
+    cache.set(file, entry);
+  }
+  return entry.titles;
+}
+
+/** Title that names the whole `id` in a test that `file` declares and does not disable. */
+function matchTestTitle(files: CoverageFiles, file: string, id: string): string | undefined {
+  if (!id) return undefined;
+  const named = wholeIdExpression(id);
+  return testTitles(files, file).find((title) => named.test(title));
+}
+
+/**
+ * Finds the declaration shape of `name` in a file, or undefined. Imports and calls do not count.
  * `export const name =` is the binding shape sensors already treat as a
  * declaration (arrow or function). Comments and strings are masked first so
  * `// type Name` is not a declaration.
  */
-function declarationShape(content: string, name: string): DeclarationShape | undefined {
-  if (!name || !content.includes(name)) return undefined;
+function declarationMatcher(
+  name: string
+): (content: string) => DeclarationShape | undefined {
+  if (!name) return () => undefined;
   const n = escapeRegExp(name);
-  const code = maskNonCode(content, true);
-  const shapes: ReadonlyArray<{ shape: DeclarationShape; source: string }> = [
+  // Every pattern starts with the name and looks behind it for the keyword, so the
+  // engine scans for the literal name.
+  const declared = (before: string, after: string) =>
+    new RegExp(`${n}(?<=${before}${n})${after}`);
+  const keyword = (word: string) => declared(`(?:^|[\\s;{}])${word}\\s+`, '\\b');
+  const shapes: ReadonlyArray<{ shape: DeclarationShape; expression: RegExp }> = [
     {
       shape: 'function',
-      source: `(?:^|[\\s;{}])(?:export\\s+(?:default\\s+)?)?(?:declare\\s+)?(?:async\\s+)?function\\s*\\*?\\s*${n}\\s*[(<]`,
+      expression: declared('(?:^|[\\s;{}])function\\s*\\*?\\s*', '\\s*[(<]'),
     },
-    {
-      shape: 'class',
-      source: `(?:^|[\\s;{}])(?:export\\s+(?:default\\s+)?)?(?:abstract\\s+)?class\\s+${n}\\b`,
-    },
+    { shape: 'class', expression: keyword('class') },
     {
       shape: 'const',
-      source: `(?:^|[\\s;{}])export\\s+(?:const|let|var)\\s+${n}(?:\\s*:(?:[^=]|=>)+?)?\\s*=(?!>)`,
+      expression: declared(
+        '(?:^|[\\s;{}])export\\s+(?:const|let|var)\\s+',
+        '(?:\\s*:(?:[^=]|=>)+?)?\\s*=(?!>)'
+      ),
     },
-    {
-      shape: 'type',
-      source: `(?:^|[\\s;{}])(?:export\\s+)?(?:declare\\s+)?type\\s+${n}\\b`,
-    },
-    {
-      shape: 'interface',
-      source: `(?:^|[\\s;{}])(?:export\\s+)?(?:declare\\s+)?interface\\s+${n}\\b`,
-    },
-    {
-      shape: 'enum',
-      source: `(?:^|[\\s;{}])(?:export\\s+)?(?:declare\\s+)?(?:const\\s+)?enum\\s+${n}\\b`,
-    },
+    { shape: 'type', expression: keyword('type') },
+    { shape: 'interface', expression: keyword('interface') },
+    { shape: 'enum', expression: keyword('enum') },
     {
       shape: 'method',
-      source: `(?:^|[\\n;{}])\\s*(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set|declare)\\s+)*${n}\\s*(?:<[^>\\n]*>)?\\s*\\([^;{}]*\\)\\s*(?::\\s*[^;{]+)?\\s*\\{`,
+      expression: declared(
+        '(?:^|[\\n;{}])\\s*(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set|declare)\\s+)*',
+        '\\s*(?:<[^>\\n]*>)?\\s*\\([^;{}]*\\)\\s*(?::\\s*[^;{]+)?\\s*\\{'
+      ),
     },
   ];
-  for (const entry of shapes) {
-    if (new RegExp(entry.source).test(code)) return entry.shape;
-  }
-  return undefined;
+  return (content) => {
+    if (!content.includes(name)) return undefined;
+    const code = maskNonCode(content, true);
+    return shapes.find(({ expression }) => expression.test(code))?.shape;
+  };
 }
 
 /**
@@ -424,7 +417,9 @@ function classMemberShape(
     return undefined;
   }
   const hasClassMethod = (body: string) =>
-    scanClassMembers(body).members.some((m) => m.kind === 'method' && m.name === member);
+    scanClassMembers(body).members.some(
+      (m) => m.kind === 'method' && (m.name === member || m.name === `#${member}`)
+    );
   for (const decl of findClassDeclarations(content)) {
     if (decl.name !== className || decl.bodyStart == null) continue;
     if (hasClassMethod(content.slice(decl.bodyStart, decl.bodyEnd ?? content.length))) {
@@ -438,7 +433,7 @@ function classMemberShape(
       return 'method';
     }
     if (container.kind === 'namespace') {
-      const shape = declarationShape(body, member);
+      const shape = declarationMatcher(member)(body);
       if (shape === 'function' || shape === 'const') return shape;
     }
   }
@@ -466,85 +461,21 @@ function isImportLine(line: string): boolean {
  * then import.
  */
 function mentionContext(
+  file: string,
   content: string,
-  needle: string,
+  needle: RegExp,
   isTest: boolean
 ): MentionContext | undefined {
-  if (!needle || !content.includes(needle)) return undefined;
+  if (!needle.test(content)) return undefined;
+  const { code, bare } = readSourceText(file, content);
   const found = new Set<MentionContext>();
-  let i = 0;
-  const n = content.length;
-  const note = (index: number, zone: 'comment' | 'string' | 'code') => {
-    if (!content.startsWith(needle, index)) return;
-    if (zone === 'comment') {
-      found.add('comment');
-      return;
-    }
-    if (zone === 'string') {
-      found.add('string');
-      return;
-    }
-    if (isImportLine(lineAt(content, index))) {
-      found.add('import');
-      return;
-    }
-    if (isTest) found.add('test-body');
-  };
-  while (i < n) {
-    const c = content[i]!;
-    const next = content[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < n && content[i] !== '\n') {
-        note(i, 'comment');
-        i += 1;
-      }
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      note(i, 'comment');
-      note(i + 1, 'comment');
-      i += 2;
-      while (i < n && !(content[i] === '*' && content[i + 1] === '/')) {
-        note(i, 'comment');
-        i += 1;
-      }
-      if (i < n) {
-        note(i, 'comment');
-        note(i + 1, 'comment');
-        i += 2;
-      }
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      const quote = c;
-      note(i, 'string');
-      i += 1;
-      while (i < n) {
-        const ch = content[i]!;
-        if (ch === '\\') {
-          note(i, 'string');
-          if (content[i + 1] !== undefined) note(i + 1, 'string');
-          i += content[i + 1] === undefined ? 1 : 2;
-          continue;
-        }
-        if (ch === quote) {
-          note(i, 'string');
-          i += 1;
-          break;
-        }
-        note(i, 'string');
-        i += 1;
-      }
-      continue;
-    }
-    note(i, 'code');
-    i += 1;
+  for (const { index } of content.matchAll(new RegExp(needle, 'gi'))) {
+    if (code[index] !== content[index]) found.add('comment');
+    else if (bare[index] !== content[index]) found.add('string');
+    else if (isImportLine(lineAt(content, index))) found.add('import');
+    else if (isTest) found.add('test-body');
   }
-  if (found.has('comment')) return 'comment';
-  if (found.has('string')) return 'string';
-  if (found.has('test-body')) return 'test-body';
-  if (found.has('import')) return 'import';
-  return undefined;
+  return (['comment', 'string', 'test-body', 'import'] as const).find((it) => found.has(it));
 }
 
 type SymbolNeedle = { className: string | null; name: string };
@@ -570,8 +501,24 @@ type RankedCoverage = {
   declaration?: { file: string; shape: DeclarationShape };
 };
 
-function sortedContentFiles(fileContents: Readonly<Record<string, string>>): string[] {
-  return Object.keys(fileContents).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+type SourceFile = { file: string; content: string };
+
+/**
+ * Non-test files that hold one of the `names`, in path order. Every symbol scan needs
+ * its name in the text, so one pass here replaces a pass per invariant.
+ */
+function sourceFilesNaming(files: CoverageFiles, names: readonly string[]): SourceFile[] {
+  if (names.length === 0) return [];
+  const tests = new Set((files.testFiles ?? []).map(normalizePath));
+  const named = new RegExp(names.map(escapeRegExp).join('|'));
+  return Object.keys(files.fileContents)
+    .map((file) => ({ file, content: files.fileContents[file] ?? '' }))
+    .filter(({ file, content }) => named.test(content) && !tests.has(normalizePath(file)))
+    .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
+
+function declaredSymbolNames(invariants: readonly CoverageInvariant[]): string[] {
+  return invariants.flatMap((invariant) => symbolNeedle(invariant.coverage?.symbol)?.name ?? []);
 }
 
 /**
@@ -582,10 +529,10 @@ function sortedContentFiles(fileContents: Readonly<Record<string, string>>): str
 function rankCoverage(
   invariant: CoverageInvariant,
   files: CoverageFiles,
+  sources: readonly SourceFile[],
   scanTests = true
 ): RankedCoverage {
   const testFiles = files.testFiles ?? [];
-  const tests = new Set(testFiles.map((file) => normalizePath(file)));
   const roots = (files.coverageRoots ?? []).filter(
     (root) => typeof root === 'string' && root.length > 0
   );
@@ -596,9 +543,7 @@ function rankCoverage(
   let outsideTitle: { file: string; title: string } | undefined;
   if (wantsTest) {
     for (const file of testFiles) {
-      const content = files.fileContents[file];
-      if (!content) continue;
-      const title = matchTestTitle(content, invariant.id);
+      const title = matchTestTitle(files, file, invariant.id);
       if (title === undefined) continue;
       if (roots.length === 0 || isUnderCoverageRoot(file, roots)) {
         testTitle = { file, title };
@@ -611,13 +556,11 @@ function rankCoverage(
 
   let declaration: { file: string; shape: DeclarationShape } | undefined;
   if (needle) {
-    for (const file of sortedContentFiles(files.fileContents)) {
-      if (tests.has(normalizePath(file))) continue;
-      const content = files.fileContents[file];
-      if (!content) continue;
-      const shape = needle.className
-        ? classMemberShape(content, needle.className, needle.name)
-        : declarationShape(content, needle.name);
+    const shapeOf = needle.className ? undefined : declarationMatcher(needle.name);
+    for (const { file, content } of sources) {
+      const shape = shapeOf
+        ? shapeOf(content)
+        : classMemberShape(content, needle.className ?? '', needle.name);
       if (!shape) continue;
       declaration = { file, shape };
       break;
@@ -627,21 +570,20 @@ function rankCoverage(
   let mention: { file: string; context: MentionContext } | undefined;
   if (!testTitle && !declaration) {
     if (wantsTest) {
+      const id = wholeIdExpression(invariant.id);
       for (const file of testFiles) {
         const content = files.fileContents[file];
         if (!content) continue;
-        const context = mentionContext(content, invariant.id, true);
+        const context = mentionContext(file, content, id, true);
         if (!context) continue;
         mention = { file, context };
         break;
       }
     }
     if (!mention && needle) {
-      for (const file of sortedContentFiles(files.fileContents)) {
-        if (tests.has(normalizePath(file))) continue;
-        const content = files.fileContents[file];
-        if (!content) continue;
-        const context = mentionContext(content, needle.name, false);
+      const name = new RegExp(escapeRegExp(needle.name));
+      for (const { file, content } of sources) {
+        const context = mentionContext(file, content, name, false);
         if (!context) continue;
         mention = { file, context };
         break;
@@ -660,29 +602,27 @@ function rankCoverage(
     best.kind === 'mention-only' &&
     best.context === 'comment' &&
     needle &&
-    symbolInCodeElsewhere(files.fileContents, tests, needle.name, best.file)
+    symbolInCodeElsewhere(sources, needle.name, best.file)
   ) {
     best = { kind: 'declaration-miss', symbol: needle.name };
   }
   return { best, ...(testTitle ? { testTitle } : {}), ...(declaration ? { declaration } : {}) };
 }
 
-/** True when `name` survives comment/string masking in some non-test file other than `mentionFile`. */
+/** True when `name` survives comment/string masking in a source file other than `mentionFile`. */
 function symbolInCodeElsewhere(
-  fileContents: Readonly<Record<string, string>>,
-  tests: ReadonlySet<string>,
+  sources: readonly SourceFile[],
   name: string,
   mentionFile: string
 ): boolean {
   const needle = new RegExp(`(?:^|[^A-Za-z0-9_$])${escapeRegExp(name)}(?=$|[^A-Za-z0-9_$])`);
   const mention = normalizePath(mentionFile);
-  for (const file of Object.keys(fileContents)) {
-    if (tests.has(normalizePath(file)) || normalizePath(file) === mention) continue;
-    const content = fileContents[file];
-    if (!content) continue;
-    if (needle.test(maskNonCode(content, true))) return true;
-  }
-  return false;
+  return sources.some(
+    ({ file, content }) =>
+      content.includes(name) &&
+      normalizePath(file) !== mention &&
+      needle.test(maskNonCode(content, true))
+  );
 }
 
 /**
@@ -694,7 +634,8 @@ export function classifyCoverage(
   invariant: CoverageInvariant,
   files: CoverageFiles
 ): CoverageEvidence {
-  return rankCoverage(invariant, files).best;
+  return rankCoverage(invariant, files, sourceFilesNaming(files, declaredSymbolNames([invariant])))
+    .best;
 }
 
 /**
@@ -755,7 +696,10 @@ export function evaluateInvariantCoverage(
   }
 
   const testFiles = input.testFiles ?? [];
-  const testGlobsMissing = input.testGlobsMissing === true || testFiles.length === 0;
+  // Test files that name no invariant are not loaded, but the suite exists.
+  const testGlobsMissing =
+    input.testGlobsMissing === true ||
+    (testFiles.length === 0 && !((input.coverageStats?.testFilesRead ?? 0) > 0));
   const coverageBudgetExhausted = input.coverageBudgetExhausted === true;
   const stats = input.coverageStats;
   const discardTail = formatCoverageDiscards(stats);
@@ -777,16 +721,15 @@ export function evaluateInvariantCoverage(
   const coverage: InvariantCoverageEvidence[] = [];
   const violations: InvariantCoverageViolation[] = [];
 
+  const files: CoverageFiles = { fileContents: input.fileContents, testFiles, coverageRoots };
+  const sources = sourceFilesNaming(files, declaredSymbolNames(invariants));
+
   for (const inv of invariants as EffectiveInvariantRule[]) {
     const wantsTest = inv.coverage?.test !== false; // default: prefer test evidence when catalogued
     const symbol = inv.coverage?.symbol;
     // Missing globs: do not let a loaded title prove a walk we did not claim.
     const scanTests = !testGlobsMissing && wantsTest;
-    const ranked = rankCoverage(
-      inv,
-      { fileContents: input.fileContents, testFiles, coverageRoots },
-      scanTests
-    );
+    const ranked = rankCoverage(inv, files, sources, scanTests);
     const ev = ranked.best;
     // Legacy `evidence` is derivable from the same scan: counting kinds only.
     // A test title and a declaration can both be present; mention-only is absent.
@@ -862,7 +805,7 @@ export function evaluateInvariantCoverage(
             // Enforced + proven uncovered → failsStrict; partial always advisory (never fake green).
             const failsStrict = inv.mode === 'enforced' && !partial;
             const kind: InvariantUncoveredKind =
-              testGlobsMissing || testFiles.length === 0 ? 'never-had-tests' : 'tests-disappeared';
+              testGlobsMissing ? 'never-had-tests' : 'tests-disappeared';
             violations.push({
                 ruleId: 'INVARIANT_UNCOVERED',
                 message:
@@ -1130,9 +1073,7 @@ export function testFilesNamingInvariant(
 ): string[] {
   const out = new Set<string>();
   for (const file of files.testFiles ?? []) {
-    const content = files.fileContents[file];
-    if (!content) continue;
-    if (matchTestTitle(content, invariant.id) !== undefined) out.add(normalizePath(file));
+    if (matchTestTitle(files, file, invariant.id) !== undefined) out.add(normalizePath(file));
   }
   return [...out].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }

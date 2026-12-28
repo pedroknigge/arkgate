@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseJsonc } from '../../../src/eslint/jsonc';
 import {
-  clearTsconfigAliasCache,
   readTsconfigPathAliases,
   resolveImportSpecifier,
 } from '../../../src/eslint/tsconfigAliases';
@@ -81,7 +80,6 @@ describe('readTsconfigPathAliases / resolveImportSpecifier', () => {
       'src/x.ts': 'export {};\n',
       'src/y.ts': 'export {};\n',
     });
-    clearTsconfigAliasCache();
     const from = path.join(root, 'src/a.ts');
     const tsconfig = path.join(root, 'tsconfig.json');
     const spy = vi.spyOn(fs, 'readFileSync');

@@ -30,9 +30,9 @@ import {
 import { emptyEffectiveArkRules } from '../domain/arkRulesContract';
 import { structureFreezeTarget } from '../domain/baselineKey';
 import {
-  buildArkRuleFileHints,
   collectEmptyAppliesToFindings,
   collectEmptyInvariantCatalogFindings,
+  completeArkRuleFileHints,
   evaluateArkRuleSensors,
   type ArkRuleSensorViolation,
 } from '../domain/arkRuleSensors';
@@ -235,10 +235,14 @@ function evaluateSafety(
   return { report, warnings };
 }
 
-function ambientForbiddenGlobal(symbol: string, entries: readonly string[]): string | undefined {
-  return [...entries]
-    .filter((entry) => symbol === entry || symbol.startsWith(`${entry}.`))
-    .sort((left, right) => right.length - left.length)[0];
+/**
+ * The symbol to report, if the layer forbids it. `globalThis.process.env` answers to `process`
+ * first and then to `globalThis`.
+ */
+function forbiddenAmbientSymbol(symbol: string, entries: readonly string[]): string | undefined {
+  const name = symbol.replace(/^globalThis\./, '');
+  if (entries.some((entry) => name === entry || name.startsWith(`${entry}.`))) return name;
+  return name !== symbol && entries.includes('globalThis') ? 'globalThis' : undefined;
 }
 
 function intentLayer(intent: string, contract: AnalysisContract): string | undefined {
@@ -269,25 +273,29 @@ function contentViolations(
   for (const use of facts.ambientUses) {
     const fromLayer = layerByFile.get(use.file);
     if (!fromLayer) continue;
-    const forbiddenGlobal = ambientForbiddenGlobal(
+    const symbol = forbiddenAmbientSymbol(
       use.symbol,
       policyByLayer.get(fromLayer)?.forbiddenGlobals ?? []
     );
-    if (!forbiddenGlobal) continue;
+    if (!symbol) continue;
     violations.push({
       ruleId: 'FORBIDDEN_GLOBAL',
       file: use.file,
       line: use.line,
       fromLayer,
-      target: use.symbol,
-      message: `${fromLayer} must not use the ambient global "${use.symbol}".`,
+      target: symbol,
+      message: `${fromLayer} must not use the ambient global "${symbol}".`,
     });
   }
 
+  const importUsers = new Set(
+    facts.capabilityUses.filter((use) => use.source === 'import-based').map((use) => use.file)
+  );
   let dependencyKindByUse: Map<string, (typeof facts.dependencies)[number]['kind']> | null = null;
-  if (facts.capabilityUses.some((use) => use.source === 'import-based')) {
+  if (importUsers.size > 0) {
     dependencyKindByUse = new Map();
     for (const dependency of facts.dependencies) {
+      if (!importUsers.has(dependency.from)) continue;
       if (dependency.typeOnly || !dependency.specifier) continue;
       const key = `${dependency.from}\0${dependency.line}\0${dependency.specifier}`;
       if (!dependencyKindByUse.has(key)) dependencyKindByUse.set(key, dependency.kind);
@@ -503,31 +511,23 @@ export function analyzeCanonicalResolvedProject(
       ? (layerByFile.get(dependency.target) ??
         layerForRelativePath(dependency.target, input.contract.config.layers))
       : undefined;
-    return {
+    // Assignments, not conditional spreads: this runs for every import of the project.
+    const edge = {
       from: dependency.from,
       fromLayer: layerByFile.get(dependency.from) ?? null,
-      ...(dependency.resolution === 'resolved-project' && dependency.target
-        ? {
-            to: dependency.target,
-            ...(toLayer ? { toLayer } : {}),
-          }
-        : {}),
-      line: dependency.line,
-      kind: dependency.kind,
-      typeOnly: dependency.typeOnly,
-      ...(dependency.targetTypeOnlyExports
-        ? { targetTypeOnlyExports: dependency.targetTypeOnlyExports }
-        : {}),
-      ...(dependency.sourcePureTypeModule
-        ? { sourcePureTypeModule: dependency.sourcePureTypeModule }
-        : {}),
-      ...(dependency.namedBindingsTypeOnly
-        ? { namedBindingsTypeOnly: dependency.namedBindingsTypeOnly }
-        : {}),
-      ...(dependency.portProofEligible
-        ? { portProofEligible: dependency.portProofEligible }
-        : {}),
-    };
+    } as ArchitectureEngineEdge;
+    if (dependency.resolution === 'resolved-project' && dependency.target) {
+      edge.to = dependency.target;
+      if (toLayer) edge.toLayer = toLayer;
+    }
+    edge.line = dependency.line;
+    edge.kind = dependency.kind;
+    edge.typeOnly = dependency.typeOnly;
+    if (dependency.targetTypeOnlyExports) edge.targetTypeOnlyExports = true;
+    if (dependency.sourcePureTypeModule) edge.sourcePureTypeModule = true;
+    if (dependency.namedBindingsTypeOnly) edge.namedBindingsTypeOnly = true;
+    if (dependency.portProofEligible) edge.portProofEligible = true;
+    return edge;
   });
   const configFindings = collectAnalysisConfigWarnings({
     config: input.contract.config,
@@ -552,37 +552,19 @@ export function analyzeCanonicalResolvedProject(
   const safety = evaluateSafety(input, facts);
   const arkRules = input.contract.arkRules ?? emptyEffectiveArkRules();
   const filePaths = files.map((file) => file.path);
-  // Prefer explicit Tooling fileHints; derive only for coverage files not already hinted.
-  let derivedHints: ReturnType<typeof buildArkRuleFileHints> = {};
-  const coverageContents = input.coverageInputs?.fileContents;
-  if (coverageContents) {
-    const existingHints = input.fileHints;
-    if (!existingHints) {
-      if (Object.keys(coverageContents).length > 0) {
-        derivedHints = buildArkRuleFileHints(coverageContents);
-      }
-    } else {
-      const missing: Record<string, string> = {};
-      let missingCount = 0;
-      for (const [rel, text] of Object.entries(coverageContents)) {
-        if (!(rel in existingHints)) {
-          missing[rel] = text;
-          missingCount += 1;
-        }
-      }
-      if (missingCount > 0) derivedHints = buildArkRuleFileHints(missing);
-    }
-  }
-  const fileHints = { ...derivedHints, ...(input.fileHints ?? {}) };
   const resolveLayer = (path: string) =>
     layerByFile.get(path) ?? layerForRelativePath(path, input.contract.config.layers);
+  const sensorInput = {
+    arkRules,
+    classShapes: input.contract.classShapes ?? facts.classShapes ?? [],
+    files: filePaths,
+    layerForFile: resolveLayer,
+    fileHints: input.fileHints,
+  };
   const arkRuleFindings = [
     ...evaluateArkRuleSensors({
-      arkRules,
-      classShapes: input.contract.classShapes ?? facts.classShapes ?? [],
-      files: filePaths,
-      layerForFile: resolveLayer,
-      fileHints,
+      ...sensorInput,
+      fileHints: completeArkRuleFileHints(sensorInput, input.coverageInputs?.fileContents ?? {}),
     }),
     ...collectEmptyAppliesToFindings(arkRules, filePaths),
     ...collectEmptyInvariantCatalogFindings({
@@ -648,9 +630,7 @@ export function analyzeCanonicalResolvedProject(
         fileContents: input.coverageInputs?.fileContents ?? {},
         testFiles: input.coverageInputs?.testFiles ?? [],
         testGlobsMissing:
-          input.coverageInputs?.testGlobsMissing === true ||
-          input.coverageInputs === undefined ||
-          (input.coverageInputs.testFiles?.length ?? 0) === 0,
+          input.coverageInputs === undefined || input.coverageInputs.testGlobsMissing === true,
         coverageBudgetExhausted: input.coverageInputs?.coverageBudgetExhausted === true,
         ...(input.coverageInputs?.stats ? { coverageStats: input.coverageInputs.stats } : {}),
         ...(input.coverageInputs?.coverageRoots

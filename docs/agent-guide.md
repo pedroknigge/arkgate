@@ -21,7 +21,7 @@ This guide is the **develop** reference for agents and codegen: write hooks, adv
 
 ```text
 ark start → ark start --apply → ark-check --doctor
-  day to day: compact router / MCP place + validate + check
+  day to day: compact router / write hook + ark-check
   guided work: install skill pack → /ark-autopilot
 ```
 
@@ -35,14 +35,14 @@ After the pin moves, a stale `.agents/skills` catalog is fine — doctor warns a
 
 ### Write-path honesty
 
-Claude/Grok/Antigravity/Cursor can hard-block listed PreToolUse ops when installed and trusted; Codex CLI/Desktop can hard-block a complete `apply_patch` via a trusted `.codex/hooks.json`. Hosted tools, shell/direct writes, incomplete patch reconstruction, and OpenCode remain CI-backed or advisory. Write-gate order: host pre-hook first; MCP `ark_prepare_write` is the fallback. For every host the repository-wide hard boundary is a **required GitHub status context** running `arkgate-check --strict-merge`. Details: [ai-gates.md](ai-gates.md). Pair **`ark status --json`** with **`ark-check --doctor`** (`doctor.writePath`).
+Claude/Grok/Antigravity/Cursor can hard-block listed PreToolUse ops when installed and trusted; Codex CLI/Desktop can hard-block a complete `apply_patch` via a trusted `.codex/hooks.json`. Hosted tools, shell/direct writes, incomplete patch reconstruction, and OpenCode remain CI-backed or advisory. Write-gate order: host pre-hook first; then the CLI (`ark preflight`, `ark-check --strict`). The Ark MCP server is [optional](ai-gates.md#optional-mcp-server) and not registered by default. A turn-end hook checks the work tree against the start of the session, and a best-effort pre-shell hook warns about shell writes; neither is a write boundary ([details](ai-gates.md#session-start-turn-end-and-shell-writes-every-host)). For every host the repository-wide hard boundary is a **required GitHub status context** running `arkgate-check --strict-merge`. Details: [ai-gates.md](ai-gates.md). Pair **`ark status --json`** with **`ark-check --doctor`** (`doctor.writePath`).
 
-**MCP project identity (4.2.0):** before trusting project-specific MCP evidence, call `ark_identity` with `project.expectedRoot` = the exact absolute project root; reuse root + returned `projectIdentity.projectId` on every later call. Only `binding.status: "matched"` with `authoritative: true` is authoritative.
+**MCP project identity (4.2.0):** when the optional MCP server is registered, before trusting project-specific MCP evidence, call `ark_identity` with `project.expectedRoot` = the exact absolute project root; reuse root + returned `projectIdentity.projectId` on every later call. Only `binding.status: "matched"` with `authoritative: true` is authoritative.
 
 ### Session recipe (agent turn) {#session-recipe-agent-turn}
 
-1. **Bind identity** — `ark_identity` with `project.expectedRoot` = exact absolute root. Only `matched` + `authoritative` counts.
-2. **Read status** — `ark status --json` / MCP `ark_status`: identity, activation, last check, next action.
+1. **Bind identity** — `ark status --json --expected-root <exact absolute root>`. If the optional MCP server is registered, call `ark_identity` with that root first. Only `matched` + `authoritative` counts.
+2. **Read status** — `ark status --json` (or MCP `ark_status`): identity, activation, last check, next action.
 3. **Act** — address residual / next action / stable `findingRef`. Never invent green residual lenses.
 4. **Doctor when compass mode is not `full`** — run `ark-check --doctor --json` before treating residual as complete.
 5. **Report ArkGate defects upstream (human confirms first)** — `arkgate report` drafts an issue for `pedroknigge/arkgate`; submit only with `--submit --i-confirm-submit` or a TTY confirmation. Never auto-file; never file on the consumer repo.
@@ -57,14 +57,33 @@ npx ark report                     # draft only
 
 ### Multi-project MCP and upgrade honesty (4.5.6)
 
-One checkout = one `project.expectedRoot`. After `npm install arkgate@…` restart Ark MCP — stale processes return `PROCESS_PACKAGE_STALE` / `processPackageMismatch` until restart. Upgrade each package that pins arkgate. Skills: `skillDrift` + optional `--refresh-skills`; customized bodies are never silently overwritten.
+One checkout = one `project.expectedRoot`. If you registered the optional MCP server, restart it after `npm install arkgate@…` — stale processes return `PROCESS_PACKAGE_STALE` / `processPackageMismatch` until restart. Upgrade each package that pins arkgate. Skills: `skillDrift` + optional `--refresh-skills`; customized bodies are never silently overwritten. `start`, `init`, and `--install-agent-gates` write `ark.managed.json` (`"origin": "install"`): the hashes of the files that Ark wrote. Commit it. A file that still has its hash updates with no flag; a file that you changed stays, and the preview prints `ark upgrade --accept-path <file>` to replace that one file. A recorded file that you deleted is not created again without your consent. Installs of 4.8.24 to 4.10.2 (with Bun: 4.9.5 to 4.10.2) have no record: the upgrade knows the files that these releases wrote, and updates them when they have no edit. For any other file without a record it says that it cannot prove that the file has no edits, and the file stays.
 
 ```bash
 npx arkgate upgrade --json          # skillDrift, whatsNew, hostSelection
-npx arkgate upgrade --apply         # exit 0 applied+green · 3 applied+red · 2 consent needed · 1 error
+npx arkgate upgrade --apply         # package and files in one command
 ```
 
-If `postUpgrade.verdict` is `red`, stop: report `failing` and `behaviorChanges`; do not edit tests, titles, or config in that turn.
+| Exit | Meaning of `ark upgrade --apply` |
+|------|----------------------------------|
+| `0` | Applied and green, or nothing to do |
+| `1` | Error, or the check gave no verdict |
+| `2` | A deleted file, or a hook file that still starts an older version, waits for your consent. The other files are written |
+| `3` | Applied, and the architecture check is red |
+| `4` | The package is updated, the project files are not: a file that an earlier upgrade recorded has your edits and a new template. Read the preview, then run the printed `Next:` command |
+| `5` | Nothing else is wrong, but a hook command of the project fails. The managed files are up to date |
+
+- A file that you edited stays, and the output names it. It does not stop the other files, and the exit is still `0`. The preview command that replaces it is printed too.
+- In an `AGENTS.md` that ArkGate generated, your own lines stay. When a release changes only the Ark block or the version there, the upgrade writes the block and asks nothing.
+- A host file that is not JSON (for example, it has a comment) stays, and the output says which line is the problem. No option replaces it, because your other settings are in it. A byte order mark is no problem, and it stays.
+- In an instruction file of the project (`AGENTS.md`, `CLAUDE.md`), only the Ark block is brought up to date. A block with your edits stays.
+- **Your own hook launcher stays.** A hook command with an Ark mode flag (`--hook`, `--session-context`, `--shell-hook`, `--stop-hook`) is an Ark hook when `arkgate-mcp` starts it, or when it also has `--config …ark.config.json`, `--hook-repair`, `--fail-on-new-smells`, or `--root-env`. Then it does not matter what starts it. A hook with only `--hook --root .` is a hook of yours: Ark leaves it alone. The upgrade keeps your launch text byte for byte and adds only a missing `--format`. A new session hook starts in the same way; a new shell or turn-end hook uses the generated launcher, because it must not block when it cannot start. Each host file can have its own launcher. An install, also with `--force`, keeps the gate of each other package or contract in the file. A launch text that ArkGate generated (the `node -e "…" arkgate-mcp` direct start, `npx`, `npm exec`, `pnpm exec`, `yarn`, `bunx`, or `node …/node_modules/arkgate/bin/ark-mcp.mjs`) moves to the newest generated one.
+- After the files are written, the upgrade starts each different hook launcher one time in `--session-context` mode, in the directory and with the variables that its host gives it (Antigravity starts in `.agents/`). If one fails, it prints the command, the exit code, the error line, and what this does in each host: the write gate is off (`writeGateOff` in `hookLaunchers`), or the host denies each write (`writesDenied`: `failClosed` in Cursor and Grok Build, or exit 2). If the contract does not parse, the output says so and does not blame the launcher. The doctor and a preview do not run project code.
+- With `--json`, an error is JSON too: `{ "outcome": "error", "applied": false, "error", "nextCommand" }`.
+- The result and the next action are the last lines. Suggestions list only what is new since your previous version; `--verbose` or `--json` lists all.
+- The CLI that you have now runs the first step. When you start from 4.10.2 or older, it stops after the package step with a preview (exit `0`): run the command in its last line.
+
+If `postUpgrade.verdict` is `red`, stop: report `failing` and `behaviorChanges`; do not edit tests, titles, or config in that turn. If it is `error`, the check itself did not finish (`postUpgrade.error` says why): that is a tool error, not a rule failure. Run `arkgate-check --strict-merge` to get the verdict.
 
 ### Two-axis done recipe
 
@@ -72,7 +91,9 @@ Architecture residual (`ark status` / doctor / compass) and feature/ticket resid
 
 ### Improvement compass (doctor + status)
 
-Doctor projects residual architecture work as a closed set of **lenses** (`doctor.improvementCompass`). Always `notAScore: true`; never feeds `valid`, strict-merge exit, or plan `goal.met`. Status projects a thin copy with honest **`improvementCompass.mode`**: `full` | `subset` | `unavailable` — incomplete facts never render as green residual.### Unified status snapshot (4.3+)
+Doctor projects residual architecture work as a closed set of **lenses** (`doctor.improvementCompass`). Always `notAScore: true`; never feeds `valid`, strict-merge exit, or plan `goal.met`. Status projects a thin copy with honest **`improvementCompass.mode`**: `full` | `subset` | `unavailable` — incomplete facts never render as green residual.
+
+### Unified status snapshot (4.3+)
 
 ```bash
 npx ark status --json [--expected-root /abs/project/root]
@@ -82,7 +103,7 @@ Invalid config → `contract: { valid: false, errors }` + next action `fix-confi
 
 **Stable finding refs (4.3):** every factory-emitted diagnostic carries `findingRef`, `targetKey` (baseline-compatible freeze identity), and `docsCodePath` (`docs/diagnostics.md#RULE_ID`). Schema: `arkgate/schema/analysis-result` **1.5**.
 
-**Version-matched agent projection:** `npx ark agents-md [--write|--check|--stdout]` embeds a managed, non-authoritative AGENTS.md block stamped with the installed version. **Agent Skills packaging:** the same closed catalog ships under `templates/agent-skills/<name>/SKILL.md` for the `npx skills` channel — see [Install skills](#install-skills-ark-and-ecosystem).
+**Version-matched agent projection:** `npx ark agents-md [--write|--check|--stdout]` embeds a managed, non-authoritative AGENTS.md block stamped with the installed version, and points `CLAUDE.md` at it. The compact router keeps its selected host. **Agent Skills packaging:** the same closed catalog ships under `templates/agent-skills/<name>/SKILL.md` for the `npx skills` channel — see [Install skills](#install-skills-ark-and-ecosystem).
 
 ## Architecture playbook and `ark-check --recommend`
 
@@ -107,7 +128,7 @@ npx ark-check --doctor            # what is wrong + what to do first
 
 Non-interactive shape: `npx ark init --archetype crud-product --yes`; also `--watch`, `--ratchet-cores`, `--report beginner.html --beginner`.
 
-**Package pin:** `start`/`init` pin `arkgate` in `devDependencies` before writing CI and hooks; without a pin, generated commands run `npx -y -p arkgate@<exact version> <bin>` and `--doctor` leads with `PACKAGE_PIN_ABSENT`. `--report` applies the committed baseline by default (never under `--strict`/`--strict-merge`). `--ratchet-cores` flips populated core layers to `optional: false` once the raw graph is clean and governed coverage ≥ 50%. `ark start --remove-host <host>` previews removal of exact compact artifacts only.
+**Package pin:** `start`/`init` pin `arkgate` in `devDependencies` before writing CI and hooks; without a pin, generated commands run `npx -y -p arkgate@<exact version> <bin>` and `--doctor` leads with `PACKAGE_PIN_ABSENT`. `--report` applies the committed baseline by default (never under `--strict`/`--strict-merge`). `--ratchet-cores` flips populated core layers to `optional: false` once the raw graph is clean and governed coverage ≥ 50%. `ark start --remove-host <host>` previews removal of the Ark files and Ark hook entries of that host, and takes the host out of the compact `AGENTS.md`; your text and edited files stay. A second `ark start --apply` without `--force` also keeps your text in `AGENTS.md`: it changes only the Ark block and the lines that name the host. Without `--tools` and without a detected host it keeps the host that `AGENTS.md` names.
 
 **Five doors:** `/ark-adopt` (session 0) · `/ark-place` (place **and write**) · `/ark-autopilot` (plan A + one Shape refactor) · `/ark-explore` (map, no apply) · `/ark-upgrade` (preview then apply). Extras: `/ark-runtime` (ArkRun), **`/ark-order`** (ArkOrder). The old redirect names are retired.
 
@@ -183,13 +204,13 @@ A copy is listed only when its two files sit on two sides of an enforced wall (t
 
 ### Presets, cycles, generated files
 
-- Presets: `hexagonal` / `layered` / `feature-sliced` / `monorepo` / `ui-surface` / `vertical-slice` / `ddd-bounded-contexts`.
+- Presets: `hexagonal` / `layered` / `feature-sliced` / `monorepo` / `ui-surface` / `vertical-slice` / `ddd-bounded-contexts` / `vite-vercel-spa`.
 - `cyclePolicy`: `strict` (default; value cycles fail) · `soft`/`framework-soft` (warnings) · `off`. Type-only edges never form cycles.
 - Codegen paths `**/*.gen.ts(x)` / `**/*.generated.ts(x)` are not scanned (`excludeGenerated: false` overrides).
 
 ### MCP `ark_recommend` and `/ark-adopt` (Phase C)
 
-`ark-mcp` exposes **`ark_recommend`** — same JSON as `ark-check --recommend --json`. Call it (or `/ark-adopt`) before generating structure on greenfield or early-adoption repos. `--session-context` appends a one-line enthusiast hint when coverage is low.
+`ark-mcp` exposes **`ark_recommend`** — same JSON as `ark-check --recommend --json`. Run that command (or `/ark-adopt`; or the tool, when the optional server is registered) before generating structure on greenfield or early-adoption repos. `--session-context` appends a one-line enthusiast hint when coverage is low.
 
 ### Adoption plan artifact, policy packs, enthusiast track
 
@@ -216,8 +237,8 @@ Optional `.ark/golden-pattern.json` (`name`, `norm`, `newCodeHome`, `examplePath
 | MCP **`ark_prepare_write`** | Place + constrain + validate + optional `autoPatch` + `judgmentBrief` in one call |
 | MCP **`ark_prepare_change`** / CLI **`ark preflight --changes <file> --json`** | Atomic verdict for one complete batch; never writes |
 | Write-gate **`autoPatch`** | Mechanical-safe **import type** rewrites only; discarded unless post-patch lexical validation passes |
-| PreToolUse **`--hook-repair`** | On deny: `ARK_REPAIR_JSON` on stderr, still exit 2 |
-| Design delta | `--fail-on-new-smells --base-ref <ref>` blocks only new/worsened supported smells; missing base fails closed |
+| PreToolUse **`--hook-repair`** | On deny: `ARK_REPAIR_JSON` on stderr; the write stays denied |
+| Design delta | `--fail-on-new-smells --base-ref <ref>` blocks only new/worsened supported smells; a base file that no scan reads (a test, an excluded path, a path outside `include`) does not count as the old place of a rule; missing base fails closed; a base commit without a contract (adoption) is skipped with a note |
 
 Single-file surfaces are named **lexical compatibility surfaces**: `lexicalValid` yes, `valid:false` until complete-candidate preflight. The strict gate remains the merge boundary. Do not invent layers outside the 11-layer profile or named presets — classify `utils/`, `lib/` via `/ark-adopt`. Brownfield: `/ark-adopt` + [brownfield-adoption.md](brownfield-adoption.md).
 
@@ -229,14 +250,14 @@ Day zero is the compact path from `ark start` — router + write path + CI plan,
 npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode
 ```
 
-| Host | Hook + MCP paths | Skills path |
+| Host | Hook paths (+ registration with `--with-mcp`) | Skills path |
 |------|------------------|-------------|
-| Claude Code | `.claude/settings.json` + `.mcp.json` | Repo `.claude/skills/`; home `$CLAUDE_HOME/skills` |
-| Cursor | `.cursor/mcp.json` + `.cursor/rules/ark.mdc` | Repo `.agents/skills/` |
-| OpenAI Codex | `.codex/config.toml` (not runtime-active until restart + identity match) | Repo `.agents/skills/`; home `$CODEX_HOME/skills` |
-| Grok Build | `.grok/hooks/ark-write-gate.json` + `.grok/config.toml` | Repo `.grok/skills/`; home `$GROK_HOME/skills` |
-| Antigravity | `.agents/hooks.json` + `.agents/mcp_config.json` | Repo `.agents/skills/`; home `$ANTIGRAVITY_HOME/skills` |
-| OpenCode | `opencode.json` MCP (advisory) | `.opencode/skills/` |
+| Claude Code | `.claude/settings.json` (+ `.mcp.json`) | Repo `.claude/skills/`; home `$CLAUDE_HOME/skills` |
+| Cursor | `.cursor/hooks.json`, `.cursor/rules/ark.mdc` (+ `.cursor/mcp.json`) | Repo `.agents/skills/` |
+| OpenAI Codex | `.codex/hooks.json` (+ `.codex/config.toml`, not runtime-active until restart + identity match) | Repo `.agents/skills/`; home `$CODEX_HOME/skills` |
+| Grok Build | `.grok/hooks/ark-write-gate.json` (+ `.grok/config.toml`) | Repo `.grok/skills/`; home `$GROK_HOME/skills` |
+| Antigravity | `.agents/hooks.json` (+ `.agents/mcp_config.json`) | Repo `.agents/skills/`; home `$ANTIGRAVITY_HOME/skills` |
+| OpenCode | No hook: CLI + CI (+ `opencode.json`, advisory) | `.opencode/skills/` |
 
 A path reference, not a guarantee table — full setups: [ai-gates.md](ai-gates.md). Repo catalogs stay pinned and isolated; shared **home** catalogs are the machine floor (latest additive, never downgrade). Absent home trees are normal — doctor stays quiet.
 
@@ -244,7 +265,7 @@ A path reference, not a guarantee table — full setups: [ai-gates.md](ai-gates.
 
 **Closed catalog** (`ARK_SKILL_NAMES`): first-class doors only. The *set* must exercise Layers + ArkRules + ArkRun + ArkOrder and route (when / not when / handoff). First-class **`/ark-order`**; the ACS05 freeze was opened for that door ([ADR 0036](adr/0036-skill-catalog-product-capacity.md)); Domain still closes the list — add a name only with a live ROADMAP item. Filter: **Contener · Guiar · Ordenar**. Skills never decide pass/fail.
 
-Two channels: **Ark install** (`--install-agent-gates`: catalogs + optional hooks/MCP/CI) and the **Agent Skills ecosystem** (`npx skills add`). Authoring source: flat `templates/skills/<name>.md`; generated 1:1 package root `templates/agent-skills/<name>/SKILL.md`; drift guard `npm run check:agent-skills`.
+Two channels: **Ark install** (`--install-agent-gates`: catalogs + hooks/CI, MCP only with `--with-mcp`) and the **Agent Skills ecosystem** (`npx skills add`). Authoring source: flat `templates/skills/<name>.md`; generated 1:1 package root `templates/agent-skills/<name>/SKILL.md`; drift guard `npm run check:agent-skills`.
 
 ```bash
 npx ark-check --install-agent-gates --skills-only --force      # Ark expert pack
@@ -313,7 +334,7 @@ const trace = bus.getTrace();   // event.published, policy.hardViolation, handle
 
 ## Extension Points (External Layers)
 
-Implement in **external** packages, not the Ark core: `AIGateExtension` (AST analyzers), `Policy` / `LayerFlowRule`, `WorkflowStore`, `ReadModelStore`, `AuditStore`, `OutboxStore` (durable stores), `EventInterceptor` (add-only enrichment).
+Implement in **external** packages, not the Ark core: `AIGateExtension` (AST analyzers), `Policy` / `LayerFlowRule`, `WorkflowStore`, `ReadModelStore`, `AuditStore`, `EventBufferStore` (durable stores), `EventInterceptor` (add-only enrichment).
 
 ## Ports and Adapters
 
@@ -331,7 +352,7 @@ createAdapter(PaymentGateway, stripeAdapter, { layer: 'IntegrationAdapters', req
 
 ## Write-Path Gate (MCP) {#write-path-gate-mcp}
 
-`arkgate-mcp` / `ark-mcp` exposes ArkGate over MCP (JSON-RPC over stdio; prefers a usable project TypeScript API, else exact `typescript-ark-host@6.0.3`) so a host can gate the write path. `arkgate mcp` starts the same server. Without `--config` it reads `ark.config.json` when present and still starts in a fresh project; an explicit missing `--config` exits 1.
+`arkgate-mcp` / `ark-mcp` exposes ArkGate over MCP (JSON-RPC over stdio; prefers a usable project TypeScript API, else exact `typescript-ark-host@6.0.3`) so an agent can ask for the contract and a verdict. The server is optional: installs register it only with [`--with-mcp`](ai-gates.md#optional-mcp-server), and the CLI gives the same answers. `arkgate mcp` starts the same server. Without `--config` it reads `ark.config.json` when present and still starts in a fresh project; an explicit missing `--config` exits 1.
 
 1. **Identity handshake** — call `ark_identity` with `{ project: { expectedRoot: "/absolute/exact-project-root" } }`; reuse root + returned `projectIdentity.projectId` as `project.expectedProjectId` on later calls.
 2. **`ark_manifest`** — authoritative contract discovery after the handshake. The `ark://manifest` resource is compatibility only — always `unverified`, never a verdict input.
@@ -340,7 +361,7 @@ Thirteen tools, every one accepting additive `project: { expectedRoot, expectedP
 
 Every project-bound response carries the identity envelope (`projectId` stable across restarts). The contract is loaded once at startup: after it changes on disk, every tool except `ark_identity` returns `CONTRACT_STALE` until restart. Binding states: `matched` (authoritative), `unverified`, `mismatch`. `verdict.overallOk` is true only when binding is matched, analysis complete, graph valid, coverage complete, and both write and merge gates active.
 
-For hook enforcement, `ark-mcp --hook` reads a PreToolUse payload from stdin and exits `2` with violations on stderr to block the write (`0` to allow). MCP registration alone is advisory on every host — the agent must call the tool. Decision rationale: [ADR 0017](adr/0017-mcp-project-identity-binding.md).
+For hook enforcement, `ark-mcp --hook` reads a PreToolUse payload from stdin and exits `2` with violations on stderr to block the write (`0` to allow). For an Antigravity payload the deny is JSON on stdout with exit `0`, because that host ignores the decision of a hook that fails. `--session-context`, `--stop-hook`, and `--shell-hook` take `--format <host>` and answer in the shape of that host. When the turn-end hook holds you, do its one next step; do not weaken the contract. MCP registration alone is advisory on every host — the agent must call the tool. Decision rationale: [ADR 0017](adr/0017-mcp-project-identity-binding.md).
 
 ## ArkRun kernel workflow (not the default path)
 
@@ -358,6 +379,6 @@ For adopters who **opt into** the experimental kernel. Default remains `ark star
 
 ### Dev inspector queue endpoints and dashboard bins
 
-`startInspector()` binds loopback only, refuses production, and serves `GET /snapshot` (also `/`), `GET /events` (SSE), `GET /graph`, `GET /outbox` (row summaries, **no event payloads**), `GET /workflows`. Dual bins **`ark-dashboard` / `arkgate-dashboard`** poll `--url` on `--interval`; the inspector binds a random port unless `{ port }` is passed — set `ARK_DASHBOARD_URL`.
+`startInspector()` binds loopback only, answers only loopback `Host` names, refuses production, and serves `GET /snapshot` (also `/`), `GET /events` (SSE), `GET /graph`, `GET /outbox` (row summaries, **no event payloads**), `GET /workflows`. Dual bins **`ark-dashboard` / `arkgate-dashboard`** poll `--url` on `--interval`; the inspector binds a random port unless `{ port }` is passed — set `ARK_DASHBOARD_URL`.
 
 The in-memory event buffer is capped at `maxHistorySize` (default 1000); local deliveries are marked `dispatched`, so `/outbox` shows real backlog only. A failed broker handoff records `event.handoffFailed`; an injected `eventBuffer` stays relay-owned. Presentation stays in Tooling (`bin/`); do not couple a TUI into `src/kernel`.

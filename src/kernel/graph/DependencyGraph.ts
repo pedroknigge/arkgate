@@ -16,6 +16,7 @@ import type { ArchitectureProfile } from '../layers';
 class DependencyGraphImpl implements DependencyGraph {
   private nodes = new Map<string, GraphNode>();
   private edges: GraphEdge[] = [];
+  private edgeKeys = new Set<string>();
 
   registerDependency(
     from: string,
@@ -137,12 +138,10 @@ class DependencyGraphImpl implements DependencyGraph {
 
   private addEdge(edge: GraphEdge) {
     // Avoid exact duplicates
-    const exists = this.edges.some(
-      (e) => e.from === edge.from && e.to === edge.to && e.kind === edge.kind
-    );
-    if (!exists) {
-      this.edges.push(edge);
-    }
+    const key = JSON.stringify([edge.from, edge.to, edge.kind]);
+    if (this.edgeKeys.has(key)) return;
+    this.edgeKeys.add(key);
+    this.edges.push(edge);
   }
 
   // Very naive cycle detection for small graphs

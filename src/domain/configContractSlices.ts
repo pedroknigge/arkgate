@@ -482,7 +482,7 @@ function segmentsArePrefix(prefix: readonly string[], full: readonly string[]): 
 }
 
 function anchoredSlicePrefix(entry: string): string[] | null {
-  const segments = entry.split(/[/\\]/).filter(Boolean).map((part) => part.toLowerCase());
+  const segments = lowerSegments(entry);
   if (segments.length < 2 || segments[0] === '*' || segments[0] === '**') return null;
   if (!segments.some((part) => part === '*')) return null;
   const prefix: string[] = [];
@@ -523,7 +523,7 @@ function globOverlapsBare(glob: readonly string[], name: string): boolean {
 }
 
 function globOverlapsSliceEntry(glob: readonly string[], entry: string): boolean {
-  const segments = entry.split(/[/\\]/).filter(Boolean).map((part) => part.toLowerCase());
+  const segments = lowerSegments(entry);
   if (segments.length === 1 && segments[0] && !segments[0].includes('*')) {
     return globOverlapsBare(glob, segments[0]);
   }
@@ -547,6 +547,10 @@ function aliasGlobIssue(raw: string): string | null {
   return null;
 }
 
+function lowerSegments(value: string): string[] {
+  return value.split(/[/\\]/).filter(Boolean).map((part) => part.toLowerCase());
+}
+
 type UniverseShape = {
   literals: (string | null)[];
   /** Stars identity only: the 4.8.23 id shape (star bindings before the last literal dropped). */
@@ -559,7 +563,7 @@ function universeShapes(folders: unknown, identity: unknown): UniverseShape[] {
   const stars = identity === 'stars';
   for (const raw of folders) {
     if (typeof raw !== 'string' || raw.length === 0) continue;
-    const segments = raw.split(/[/\\]/).filter(Boolean).map((part) => part.toLowerCase());
+    const segments = lowerSegments(raw);
     if (segments.length === 1 && segments[0] && !segments[0].includes('*')) {
       shapes.push({ literals: [segments[0], null] });
       continue;

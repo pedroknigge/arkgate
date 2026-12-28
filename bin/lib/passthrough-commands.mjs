@@ -10,7 +10,7 @@
  * entries already published: each pins the arkgate version it was published with, and
  * versions through 4.8.23 have no passthrough. Only a republished descriptor fixes those.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,21 +50,14 @@ export function withDashboardHelp(text, detailed) {
   );
 }
 
-export function runDashboard(passthroughArgs) {
-  const result = spawnSync(process.execPath, [arkDashboard, ...passthroughArgs], {
-    stdio: 'inherit',
-    encoding: 'utf8',
-  });
-  return result.status ?? 1;
-}
-
 /**
- * Run bin/ark-mcp.mjs with the caller's stdio. Nothing is written to stdout here: stdout is
- * the JSON-RPC channel. Termination signals are forwarded so the host can stop the server.
+ * Run a sibling bin with the caller's stdio. Nothing is written to stdout here: for the MCP
+ * server stdout is the JSON-RPC channel. Termination signals are forwarded, so a stopped
+ * parent does not leave the child behind.
  */
-export function runMcp(passthroughArgs) {
+function runBin(bin, label, passthroughArgs) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [arkMcp, ...passthroughArgs], { stdio: 'inherit' });
+    const child = spawn(process.execPath, [bin, ...passthroughArgs], { stdio: 'inherit' });
     const forward = (signal) => {
       if (child.exitCode === null) child.kill(signal);
     };
@@ -75,9 +68,12 @@ export function runMcp(passthroughArgs) {
       resolve(code);
     };
     child.on('error', (error) => {
-      process.stderr.write(`arkgate mcp: ${error.message}\n`);
+      process.stderr.write(`arkgate ${label}: ${error.message}\n`);
       done(1);
     });
     child.on('exit', (code, signal) => done(code ?? (signal ? 1 : 0)));
   });
 }
+
+export const runDashboard = (passthroughArgs) => runBin(arkDashboard, 'dashboard', passthroughArgs);
+export const runMcp = (passthroughArgs) => runBin(arkMcp, 'mcp', passthroughArgs);

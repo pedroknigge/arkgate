@@ -502,7 +502,7 @@ export function typescriptUsabilityHint(mod) {
   if (!mod) return 'module is null/undefined';
   const ts = mod.default && mod.sys == null ? mod.default : mod;
   if (!ts || typeof ts !== 'object') return 'not an object export';
-  // TS 7.0.x main export is only { version, versionMajorMinor }; classic JS host is not there.
+  // TS 7.x main export is only { version, versionMajorMinor }; classic JS host is not there.
   if (
     typeof ts.version === 'string' &&
     !ts.sys &&

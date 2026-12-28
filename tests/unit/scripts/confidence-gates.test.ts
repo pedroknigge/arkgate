@@ -186,7 +186,9 @@ describe('confidence gate wiring', () => {
     expect(ci).toContain('--shard=${{ matrix.shard }}/8');
     expect(ci).toContain('--reporter=blob');
     expect(ci).toContain('--coverage');
-    expect(ci).toContain('--mergeReports .vitest-reports');
+    // The blob reporter writes here; upload, download and merge must name the same directory.
+    expect(ci.match(/path: \.vitest\/blob$/gm)).toHaveLength(2);
+    expect(ci).toContain('--mergeReports .vitest/blob');
     expect(ci).not.toContain('run: npm run test:coverage');
     expect(ci).toContain('needs: [ci-profile, test-suite]');
     expect(ci).toContain("needs.test-suite.result != 'success'");

@@ -66,7 +66,8 @@ function initGit(root: string) {
 function runCheck(root: string, extra: string[], env: NodeJS.ProcessEnv = {}) {
   return spawnSync(process.execPath, [arkCheck, '--root', root, ...extra], {
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    // --local is the check on a work machine, so the CI job that runs this test must not show.
+    env: { ...process.env, CI: '', GITHUB_ACTIONS: '', GITHUB_BASE_REF: '', ARK_POLICY_BASE_REF: '', ...env },
   });
 }
 

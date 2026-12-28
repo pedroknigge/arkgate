@@ -103,7 +103,7 @@ import {
   loadScanCache,
   isFile,
 } from '../../../bin/lib/ts-resolve.mjs';
-import { createImportTargetResolver, readTsconfigAliases } from '../../../bin/lib/import-resolve.mjs';
+import { createImportTargetResolver } from '../../../bin/lib/import-resolve.mjs';
 import {
   sourceFileExportsOnlyTypes,
   sourceFileHasTopLevelSideEffects,
@@ -354,8 +354,8 @@ command = "echo"
       expect(ciNode && typeof ciNode === 'object').toBe(true);
       expect(
         githubWorkflow(pm, ciNode || { kind: 'version', value: '22' }, {
-          hasLintScript: true,
-          hasTypecheckScript: true,
+          lintScript: 'lint',
+          typecheckScript: 'typecheck',
         })
       ).toMatch(/jobs|node/i);
       expect(
@@ -369,7 +369,7 @@ command = "echo"
         githubWorkflow(
           { cache: 'yarn', setup: ['corepack enable'], install: 'yarn', run: 'yarn ark-check' },
           { kind: 'default', value: '20' },
-          { hasLintScript: false }
+          { lintScript: null }
         )
       ).toMatch(/yarn|jobs/i);
 
@@ -470,7 +470,6 @@ command = "echo"
       expect(isFile(files[0])).toBe(true);
       expect(resolveRelativeFallback(files[1], './x')).toBeTruthy();
       expect(resolveImport(ts, './x', files[1], {}, host, root)).toBeTruthy();
-      readTsconfigAliases(ts, root);
       const resolve = createImportTargetResolver(ts, root, archConfig);
       expect(resolve?.('./x', files[1])).toBeTruthy();
       const key = scanCacheKey(root, { config: path.join(root, 'ark.config.json') });

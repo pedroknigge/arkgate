@@ -70,7 +70,7 @@ If you did not open source files, the skill is **not complete**.
 Full recon + pattern planning: `/ark-explore`.
 
 
-## MCP workspace binding (mandatory)
+## MCP workspace binding (only when the optional Ark MCP is registered)
 
 Before any `ark_*` MCP tool, call `ark_identity` with `project.expectedRoot` set to the exact
 workspace root. Continue only when `binding.status === "matched"` and `authoritative === true`;

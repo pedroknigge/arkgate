@@ -9,7 +9,7 @@ import {
   globToRegExp,
   isToolingConfigPath,
   LayerClassification,
-  patternSpecificity,
+  layerPatternHits,
   sliceIdentityCollisions,
 } from '../domain/layerMatch';
 import {
@@ -139,7 +139,7 @@ export function collectAnalysisConfigWarnings(
       }
       const reservedEmpty =
         layer.optional === true || layer.reserved === true || layer.allowEmpty === true;
-      if (!files.some((file) => expression.test(file)) && !reservedEmpty) {
+      if (!reservedEmpty && !files.some((file) => expression.test(file))) {
         warnings.push(
           configWarning(
             'CONFIG_LAYER_PATTERN_NO_MATCHES',
@@ -169,7 +169,7 @@ export function collectAnalysisConfigWarnings(
         );
         continue;
       }
-      if (!files.some((file) => expression.test(file)) && !reservedEmpty) {
+      if (!reservedEmpty && !files.some((file) => expression.test(file))) {
         warnings.push(
           configWarning(
             'CONFIG_LAYER_PATTERN_NO_MATCHES',
@@ -218,16 +218,12 @@ export function collectAnalysisConfigWarnings(
       if (isToolingConfigPath(file)) continue;
       let topScore = -1;
       let topLayers: string[] = [];
-      for (const layer of layers) {
-        for (const pattern of layer.patterns ?? []) {
-          if (!globToRegExp(pattern).test(file)) continue;
-          const score = patternSpecificity(pattern, file);
-          if (score > topScore) {
-            topScore = score;
-            topLayers = [layer.name];
-          } else if (score === topScore && !topLayers.includes(layer.name)) {
-            topLayers.push(layer.name);
-          }
+      for (const { layer, score } of layerPatternHits(file, layers)) {
+        if (score > topScore) {
+          topScore = score;
+          topLayers = [layer];
+        } else if (score === topScore && !topLayers.includes(layer)) {
+          topLayers.push(layer);
         }
       }
       if (topLayers.length > 1) ambiguousPairs.add([...topLayers].sort().join(' + '));

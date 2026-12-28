@@ -351,6 +351,37 @@ describe('Z04 shipped resolved candidate facts resolver', () => {
     );
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'keeps the real path of a file that a link in another include entry also reaches',
+    async () => {
+      const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ark-z04-link-')));
+      roots.push(root);
+      fs.mkdirSync(path.join(root, 'src/app'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'src/domain/pricing'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'src/domain/pricing/x.ts'), 'export const x = 1;\n');
+      fs.symlinkSync('../domain/pricing', path.join(root, 'src/app/pricing'));
+      const loaded = await loadTypeScript(root);
+      const layers = [
+        { name: 'App', patterns: ['src/app/**'] },
+        { name: 'Domain', patterns: ['src/domain/**'] },
+      ];
+      const added = 'export const added = 1;\n';
+      for (const include of [['src/app', 'src/domain'], ['src/domain', 'src/app'], ['src']]) {
+        const facts = resolveCandidateFacts({
+          root,
+          config: { include, layers, rules: [] },
+          ts: loaded.ts,
+          // A new file has no real path yet: its directory decides.
+          changes: [{ path: 'src/app/pricing/new.ts', content: added }],
+        });
+        expect(facts.files.map(({ path: file }) => file)).toEqual([
+          'src/domain/pricing/new.ts',
+          'src/domain/pricing/x.ts',
+        ]);
+      }
+    }
+  );
+
   it('canonicalizes internal symlink aliases independently of include order', async () => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ark-z04-symlink-')));
     roots.push(root);
@@ -599,6 +630,8 @@ describe('Z04 shipped resolved candidate facts resolver', () => {
         ...fallbackTargets.map(([specifier]) => `import './${specifier}';`),
         "import './prefer-resolver';",
         "import 'external';",
+        // A package name never falls back to the file beside the importer.
+        "import 'fallback-ts';",
         'void import(moduleName);',
         '',
       ].join('\n')
@@ -637,6 +670,7 @@ describe('Z04 shipped resolved candidate facts resolver', () => {
           resolution: 'resolved-external',
         }),
         expect.objectContaining({ specifier: 'external', resolution: 'resolved-external' }),
+        expect.objectContaining({ specifier: 'fallback-ts', resolution: 'unresolved' }),
         expect.objectContaining({ kind: 'dynamic-import', resolution: 'dynamic' }),
       ])
     );

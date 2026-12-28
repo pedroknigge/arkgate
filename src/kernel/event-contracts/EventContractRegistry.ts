@@ -141,24 +141,28 @@ function validateObjectSchema(
 
 export class EventContractRegistryImpl implements EventContractRegistry {
   private readonly contracts = new Map<string, EventContract>();
+  /** Same contracts per intent in registration order; `get` reads the last one per publish. */
+  private readonly byIntent = new Map<string, EventContract[]>();
 
   register(contract: EventContract): void {
     const key = this.key(contract.intent, contract.version);
     if (this.contracts.has(key)) {
       throw new Error(`Event contract "${key}" is already registered.`);
     }
-    this.contracts.set(key, { allowAdditionalFields: true, ...contract });
+    const stored: EventContract = { allowAdditionalFields: true, ...contract };
+    this.contracts.set(key, stored);
+    const versions = this.byIntent.get(contract.intent);
+    if (versions) versions.push(stored);
+    else this.byIntent.set(contract.intent, [stored]);
   }
 
   get(intent: string, version?: string): EventContract | undefined {
     if (version) return this.contracts.get(this.key(intent, version));
-    return this.list(intent).at(-1);
+    return this.byIntent.get(intent)?.at(-1);
   }
 
   list(intent?: string): EventContract[] {
-    return Array.from(this.contracts.values()).filter(
-      (contract) => !intent || contract.intent === intent
-    );
+    return intent ? [...(this.byIntent.get(intent) ?? [])] : Array.from(this.contracts.values());
   }
 
   validate(event: DomainEvent): EventContractValidationResult {
@@ -211,7 +215,7 @@ export class EventContractRegistryImpl implements EventContractRegistry {
 
         if (contract.allowAdditionalFields === false) {
           for (const field of Object.keys(payload)) {
-            if (!contract.schema[field]) {
+            if (!Object.hasOwn(contract.schema, field)) {
               issues.push({
                 intent: event.intent,
                 version: contract.version,
@@ -250,6 +254,7 @@ export class EventContractRegistryImpl implements EventContractRegistry {
 
   clear(): void {
     this.contracts.clear();
+    this.byIntent.clear();
   }
 
   private key(intent: string, version: string): string {

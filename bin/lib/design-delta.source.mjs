@@ -10,10 +10,13 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
-import { layerForFile } from '../ark-shared.mjs';
+import { isScanExcludedRelative, isSkippedSourceDir, layerForFile } from '../ark-shared.mjs';
+import { scanToolIdentity } from './scan-cache.mjs';
+import { resolveFactsCachePath } from './facts-disk-cache.mjs';
 import { loadGoldenPattern } from './golden-pattern.mjs';
-import { collectGovernedFiles } from './scan-files.mjs';
+import { collectGovernedFiles, isGovernableSourceFile } from './scan-files.mjs';
 
 export const DESIGN_DELTA_SCHEMA_VERSION = '1.0';
 export const DESIGN_DELTA_SUPPORTED_SMELLS = Object.freeze(['domain-logic-in-ui']);
@@ -22,6 +25,11 @@ const SOURCE_FILE = /\.[cm]?[jt]sx?$/i;
 const UI_PATH_RE =
   /(?:^|\/)(?:components?|pages|hooks|ui|views|screens)(?:\/|$)|(?:^|\/)app\/(?!api\/)/i;
 const RULE_NAME_RE = /^(can|should|calculate|compute)[A-Z_]|policy/i;
+/**
+ * True for every text that can hold a RULE_NAME_RE identifier (`\\u` = escaped identifier).
+ * A file without a match has no finding, so it needs no AST.
+ */
+const RULE_NAME_IN_TEXT_RE = /(?<![A-Za-z_$])(?:can|should|calculate|compute)[A-Z_]|policy|\\u/i;
 const BOOLEAN_RULE_RE = /^(can|should)[A-Z_]|policy/i;
 const CALCULATION_RULE_RE = /^(calculate|compute)[A-Z_]/i;
 const PRESENTATION_NAME_RE =
@@ -29,6 +37,10 @@ const PRESENTATION_NAME_RE =
 const PRESENTATION_CALL_RE =
   /^(?:use[A-Z_]|render|navigate|redirect|push|replace|open|close|show|hide|setState|set[A-Z_]|toast|alert|confirm)/;
 const PREDICATE_CALLS = new Set(['includes', 'some', 'every', 'has']);
+
+const BASE_CACHE_DIR = 'design-base-v2';
+const BASE_CACHE_MAX_ENTRIES = 8;
+const BASE_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 
 function normalizePath(value) {
   return String(value || '').replace(/\\/g, '/').replace(/^\.\//, '');
@@ -38,12 +50,11 @@ function hash(value) {
   return `sha256:${crypto.createHash('sha256').update(value, 'utf8').digest('hex')}`;
 }
 
-function stableTreeHash(config, records) {
-  const rows = [...records]
-    .map((record) => [normalizePath(record.path), hash(record.content)])
-    .sort(([a], [b]) => a.localeCompare(b));
-  return hash(JSON.stringify({ config, files: rows }));
+function stableTreeHash(config, files) {
+  return hash(JSON.stringify({ config, files: files.sort(([a], [b]) => a.localeCompare(b)) }));
 }
+
+const fileRow = (record) => [normalizePath(record.path), hash(record.content)];
 
 function scriptKind(ts, relativePath) {
   const lower = relativePath.toLowerCase();
@@ -55,9 +66,13 @@ function scriptKind(ts, relativePath) {
   return ts.ScriptKind.TS;
 }
 
+function isSourcePath(relativePath) {
+  return SOURCE_FILE.test(relativePath) && !relativePath.endsWith('.d.ts');
+}
+
 function isUiFile(root, config, relativePath) {
-  const layer = layerForFile(root, relativePath, config?.layers ?? []);
-  return UI_PATH_RE.test(relativePath) || /presentation|ui|view/i.test(layer ?? '');
+  if (UI_PATH_RE.test(relativePath)) return true;
+  return /presentation|ui|view/i.test(layerForFile(root, relativePath, config?.layers ?? []) ?? '');
 }
 
 function functionCandidates(ts, sourceFile) {
@@ -169,19 +184,24 @@ function repairHint(golden, symbol) {
   return `Move ${symbol} into the project's Domain/shared pure-rules home and import it from the UI; do not weaken ark.config.json.`;
 }
 
+function sortFindings(findings) {
+  return findings.sort((a, b) => a.identity.localeCompare(b.identity));
+}
+
 /** Analyze the bounded set of design smells from deterministic source records. */
 export function analyzeDesignFindings({ root, config, records, ts, goldenPattern }) {
   if (!ts?.createSourceFile) throw new Error('TypeScript parser is required for design-delta analysis.');
   const findings = [];
-  for (const record of [...records].sort((a, b) => normalizePath(a.path).localeCompare(normalizePath(b.path)))) {
+  for (const record of records) {
     const relativePath = normalizePath(record.path);
-    if (!SOURCE_FILE.test(relativePath) || relativePath.endsWith('.d.ts')) continue;
-    if (!isUiFile(root, config, relativePath)) continue;
+    if (!isSourcePath(relativePath) || !isUiFile(root, config, relativePath)) continue;
+    const content = String(record.content);
+    if (!RULE_NAME_IN_TEXT_RE.test(content)) continue;
     const sourceFile = ts.createSourceFile(
       relativePath,
-      String(record.content),
+      content,
       ts.ScriptTarget.Latest,
-      true,
+      false,
       scriptKind(ts, relativePath)
     );
     for (const candidate of functionCandidates(ts, sourceFile)) {
@@ -205,7 +225,7 @@ export function analyzeDesignFindings({ root, config, records, ts, goldenPattern
       });
     }
   }
-  return findings.sort((a, b) => a.identity.localeCompare(b.identity));
+  return sortFindings(findings);
 }
 
 function compareFindings({
@@ -221,21 +241,24 @@ function compareFindings({
   const touched = new Set([...touchedPaths].map(normalizePath));
   const existingBasePaths = new Set([...baseTreePaths].map(normalizePath));
   const baseByIdentity = new Map(baseFindings.map((finding) => [finding.identity, finding]));
-  const remainingBase = new Set(baseFindings);
+  // Only a base finding that is gone from the candidate can have moved. A copy of a rule
+  // that still exists is new, whatever the order of the two paths.
+  const candidateIdentities = new Set(candidateFindings.map((finding) => finding.identity));
+  const gone = new Set(baseFindings.filter((finding) => !candidateIdentities.has(finding.identity)));
   const changes = [];
   let historicalResidualCount = 0;
   for (const finding of candidateFindings) {
     let base = baseByIdentity.get(finding.identity);
     if (!base) {
-      const semanticMatches = [...remainingBase].filter(
+      const semanticMatches = [...gone].filter(
         (candidate) =>
           candidate.smellId === finding.smellId &&
           candidate.evidence.symbol === finding.evidence.symbol &&
           candidate.evidence.kind === finding.evidence.kind
       );
       if (semanticMatches.length === 1) [base] = semanticMatches;
+      gone.delete(base);
     }
-    if (base) remainingBase.delete(base);
     const baseMagnitude = base?.evidence?.magnitude ?? 0;
     const candidateMagnitude = finding.evidence.magnitude;
     if (!touched.has(finding.evidence.path)) {
@@ -283,68 +306,104 @@ function compareFindings({
   };
 }
 
-function currentRecords(root, config) {
-  const records = [];
-  for (const absolutePath of collectGovernedFiles(root, config)) {
+function* readRecords(root, absolutePaths) {
+  for (const absolutePath of absolutePaths) {
     const relativePath = normalizePath(path.relative(root, absolutePath));
-    if (!SOURCE_FILE.test(relativePath) || relativePath.endsWith('.d.ts')) continue;
-    records.push({ path: relativePath, content: fs.readFileSync(absolutePath, 'utf8') });
+    if (!isSourcePath(relativePath)) continue;
+    yield { path: relativePath, content: fs.readFileSync(absolutePath, 'utf8') };
   }
-  return records;
+}
+
+/** Path-only form of the include-tree walk: a base file does not have to be on disk. */
+function isIncluded(root, config, relativePath) {
+  return (config?.include ?? []).some((entry) => {
+    const fromEntry = normalizePath(path.relative(path.join(root, entry), path.join(root, relativePath)));
+    if (fromEntry.startsWith('../') || path.isAbsolute(fromEntry)) return false;
+    return !fromEntry.split('/').slice(0, -1).some(isSkippedSourceDir);
+  });
+}
+
+/** The one governed file at `relativePath`, with the same scope as the include-tree walk. */
+function governedFile(root, config, relativePath) {
+  return isIncluded(root, config, relativePath)
+    ? collectGovernedFiles(root, { ...config, include: [relativePath] })
+    : [];
 }
 
 function applyChanges(root, config, baseRecords, changes) {
   const records = new Map(baseRecords.map((record) => [normalizePath(record.path), record.content]));
   for (const change of changes) {
     const relativePath = normalizePath(change.path);
-    if (!SOURCE_FILE.test(relativePath) || relativePath.endsWith('.d.ts')) continue;
-    const layer = layerForFile(root, relativePath, config?.layers ?? []);
-    if (!layer) continue;
+    if (!isSourcePath(relativePath)) continue;
+    if (!layerForFile(root, relativePath, config?.layers ?? [])) continue;
     if (change.delete === true) records.delete(relativePath);
     else if (typeof change.content === 'string') records.set(relativePath, change.content);
   }
   return [...records].map(([recordPath, content]) => ({ path: recordPath, content }));
 }
 
-/** Compare a complete in-memory write candidate with the current on-disk tree. */
+/**
+ * Compare a complete in-memory write candidate with the current on-disk tree.
+ *
+ * An untouched file is equal on both sides, so the verdict needs only the touched files.
+ * The whole-tree identities and counts are read when a caller serializes them: a hook that
+ * allows the write never does, and it must not read a large tree for each write.
+ */
 export function evaluateWriteDesignDelta({ root, config, changes, ts }) {
-  const baseRecords = currentRecords(root, config);
-  const candidateRecords = applyChanges(root, config, baseRecords, changes ?? []);
   const golden = loadGoldenPattern(root);
-  const baseFindings = analyzeDesignFindings({ root, config, records: baseRecords, ts, goldenPattern: golden });
-  const candidateFindings = analyzeDesignFindings({ root, config, records: candidateRecords, ts, goldenPattern: golden });
-  return compareFindings({
-    mode: 'write-candidate',
-    baseIdentity: { kind: 'candidate-tree', value: stableTreeHash(config, baseRecords) },
-    candidateIdentity: { kind: 'candidate-tree', value: stableTreeHash(config, candidateRecords) },
-    touchedPaths: (changes ?? []).map((change) => change.path),
-    baseFindings,
-    candidateFindings,
-  });
+  const touchedPaths = (changes ?? []).map((change) => normalizePath(change.path));
+  const touched = new Set(touchedPaths);
+  const analyze = (records) => analyzeDesignFindings({ root, config, records, ts, goldenPattern: golden });
+  const compare = (absolutePaths) => {
+    const baseRecords = [...readRecords(root, absolutePaths)];
+    const candidateRecords = applyChanges(root, config, baseRecords, changes ?? []);
+    const baseFindings = analyze(baseRecords);
+    const candidateFindings = sortFindings([
+      ...baseFindings.filter((finding) => !touched.has(finding.evidence.path)),
+      ...analyze(candidateRecords.filter((record) => touched.has(record.path))),
+    ]);
+    return compareFindings({
+      mode: 'write-candidate',
+      baseIdentity: { kind: 'candidate-tree', value: stableTreeHash(config, baseRecords.map(fileRow)) },
+      candidateIdentity: { kind: 'candidate-tree', value: stableTreeHash(config, candidateRecords.map(fileRow)) },
+      touchedPaths,
+      baseFindings,
+      candidateFindings,
+    });
+  };
+  let tree;
+  const wholeTree = () => (tree ??= compare(collectGovernedFiles(root, config)));
+  return {
+    ...compare([...touched].flatMap((relativePath) => governedFile(root, config, relativePath))),
+    get base() { return wholeTree().base; },
+    get candidate() { return wholeTree().candidate; },
+    get baseFindingCount() { return wholeTree().baseFindingCount; },
+    get candidateFindingCount() { return wholeTree().candidateFindingCount; },
+    get historicalResidualCount() { return wholeTree().historicalResidualCount; },
+  };
 }
 
-function git(root, args, options = {}) {
-  return spawnSync('git', args, {
-    cwd: root,
-    encoding: options.encoding ?? 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    input: options.input,
-  });
+function git(root, args, encoding = 'utf8') {
+  return spawnSync('git', args, { cwd: root, encoding, maxBuffer: 64 * 1024 * 1024 });
+}
+
+/** A git call that did not finish (ENOBUFS, signal) names that, not its partial output. */
+function gitFailure(label, result) {
+  const detail = result.error
+    ? (result.error.code ?? result.error.message)
+    : String(result.stderr || result.stdout || 'git command failed').trim();
+  return new Error(`${label}: ${detail}`);
 }
 
 function gitText(root, args, label) {
   const result = git(root, args);
-  if (result.status !== 0) {
-    throw new Error(`${label}: ${(result.stderr || result.stdout || 'git command failed').trim()}`);
-  }
+  if (result.status !== 0) throw gitFailure(label, result);
   return result.stdout.trim();
 }
 
 function gitPaths(root, args, label) {
-  const result = git(root, args, { encoding: 'buffer' });
-  if (result.status !== 0) {
-    throw new Error(`${label}: ${String(result.stderr || result.stdout || 'git command failed').trim()}`);
-  }
+  const result = git(root, args, 'buffer');
+  if (result.status !== 0) throw gitFailure(label, result);
   return result.stdout
     .toString('utf8')
     .split('\0')
@@ -366,9 +425,7 @@ export function gitBlobs(root, commit, relativePaths) {
     encoding: null,
     maxBuffer: 2 * 1024 * 1024 * 1024,
   });
-  if (result.status !== 0) {
-    throw new Error(`base file read failed: ${String(result.stderr || '').trim()}`);
-  }
+  if (result.status !== 0) throw gitFailure('base file read failed', result);
   const out = result.stdout;
   if (!Buffer.isBuffer(out)) {
     throw new Error('base file read failed: empty batch output');
@@ -405,6 +462,106 @@ function gitBlob(root, commit, relativePath) {
   return blobs.get(relativePath);
 }
 
+/** Null when caching is off or an input of the key is unknown. */
+function baseCacheEntry(root, keyInputs) {
+  if (process.env.ARK_NO_CACHE === '1') return null;
+  const factsCachePath = resolveFactsCachePath(root);
+  const key = { arkgateVersion: scanToolIdentity(), ...keyInputs };
+  if (!factsCachePath || Object.values(key).some((value) => typeof value !== 'string' || !value)) return null;
+  const keyText = JSON.stringify(key);
+  const name = `${hash(keyText).slice('sha256:'.length)}.json.gz`;
+  return { key: keyText, file: path.join(path.dirname(factsCachePath), BASE_CACHE_DIR, name) };
+}
+
+const baseCacheDigest = ({ key, files, findings }) => hash(JSON.stringify([key, files, findings]));
+
+/** The stored base analysis, or null for a missing, partial, corrupt, or foreign entry. */
+function loadBaseAnalysis(entry) {
+  try {
+    const stored = JSON.parse(gunzipSync(fs.readFileSync(entry.file)).toString('utf8'));
+    if (stored.key !== entry.key || stored.digest !== baseCacheDigest(stored)) return null;
+    return { files: stored.files, findings: stored.findings };
+  } catch {
+    return null;
+  }
+}
+
+/** Atomic write, then keep the newest entries. An unwritable cache never fails the check. */
+function saveBaseAnalysis(entry, analysis) {
+  const directory = path.dirname(entry.file);
+  const temporary = `${entry.file}.tmp.${process.pid}`;
+  try {
+    const stored = { key: entry.key, ...analysis };
+    const bytes = gzipSync(JSON.stringify({ ...stored, digest: baseCacheDigest(stored) }), { level: 1 });
+    if (bytes.length > BASE_CACHE_MAX_BYTES) return;
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(temporary, bytes);
+    fs.renameSync(temporary, entry.file);
+    fs.readdirSync(directory)
+      .map((name) => path.join(directory, name))
+      .map((file) => ({ file, mtimeMs: fs.statSync(file).mtimeMs }))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+      .slice(BASE_CACHE_MAX_ENTRIES)
+      .forEach(({ file }) => fs.rmSync(file, { force: true }));
+  } catch {
+    try {
+      fs.rmSync(temporary, { force: true });
+    } catch {
+      // The cache directory itself is not usable.
+    }
+  }
+}
+
+/**
+ * UI file hashes and findings of the base tree. Only UI files can hold a supported smell.
+ * A file that no scan reads (a test, an excluded path, a path outside `include`) must stay out:
+ * its rule would look moved and hide a new one. The scope of the candidate counts too, so a
+ * branch that widens `include` does not turn old rules into new ones.
+ */
+function analyzeBaseTree({ root, commit, config, candidateConfig, basePaths, ts, golden }) {
+  const isScanned = (relativePath) =>
+    isGovernableSourceFile(path.posix.basename(relativePath)) &&
+    [config, candidateConfig].some(
+      (scope) => !isScanExcludedRelative(relativePath, scope) && isIncluded(root, scope, relativePath)
+    );
+  const uiPaths = basePaths.filter(
+    (relativePath) => isUiFile(root, config, relativePath) && isScanned(relativePath)
+  );
+  const records = [...gitBlobs(root, commit, uiPaths)].map(([relativePath, content]) => ({
+    path: relativePath,
+    content,
+  }));
+  return {
+    files: records.map(fileRow),
+    findings: analyzeDesignFindings({ root, config, records, ts, goldenPattern: golden }),
+  };
+}
+
+/**
+ * Findings and identity of the working tree. A finding depends only on path, text, parser, and
+ * golden pattern, so a UI file with the base text reuses the base findings without a parse.
+ */
+function analyzeWorkingTree({ root, config, governedFiles, ts, golden, base }) {
+  const baseHashes = new Map(base.files);
+  const files = [];
+  const changed = [];
+  const unchanged = new Set();
+  for (const record of readRecords(root, governedFiles ?? collectGovernedFiles(root, config))) {
+    const row = fileRow(record);
+    files.push(row);
+    if (!isUiFile(root, config, record.path)) continue;
+    if (baseHashes.get(record.path) === row[1]) unchanged.add(record.path);
+    else changed.push(record);
+  }
+  return {
+    identity: { kind: 'candidate-tree', value: stableTreeHash(config, files) },
+    findings: sortFindings([
+      ...base.findings.filter((finding) => unchanged.has(finding.evidence.path)),
+      ...analyzeDesignFindings({ root, config, records: changed, ts, goldenPattern: golden }),
+    ]),
+  };
+}
+
 function incompleteGitResult(baseRef, error) {
   return {
     schemaVersion: DESIGN_DELTA_SCHEMA_VERSION,
@@ -423,7 +580,12 @@ function incompleteGitResult(baseRef, error) {
   };
 }
 
-/** Compare the working candidate with an explicit, resolvable Git base commit. */
+/**
+ * Compare the working candidate with an explicit, resolvable Git base commit.
+ * `cache: true` reuses the base analysis of an equal base tree (`ARK_NO_CACHE=1` and an empty
+ * `ARK_CACHE_DIR` still bypass it). `governedFiles` is `collectGovernedFiles(root, config)`
+ * when the caller already has it.
+ */
 export function evaluateGitDesignDelta({
   root,
   config,
@@ -432,6 +594,8 @@ export function evaluateGitDesignDelta({
   ts,
   createdPathsOnly = false,
   missingBase = 'fail-closed',
+  cache = false,
+  governedFiles,
 }) {
   const skipMissing = missingBase === 'skip';
   if (typeof baseRef !== 'string' || !baseRef.trim()) {
@@ -445,39 +609,51 @@ export function evaluateGitDesignDelta({
   try {
     if (baseRef.startsWith('-')) throw new Error('base ref must not start with "-".');
     const commit = gitText(root, ['rev-parse', '--verify', `${baseRef}^{commit}`], 'base ref is unresolvable');
-    const tree = gitText(root, ['rev-parse', '--verify', `${commit}^{tree}`], 'base tree is unresolvable');
     const normalizedConfigPath = normalizePath(
       path.isAbsolute(configPath) ? path.relative(root, configPath) : configPath
     );
     if (!normalizedConfigPath || normalizedConfigPath.startsWith('../')) {
       throw new Error('base config path must be inside the project root.');
     }
+    // The change that adds the contract has no predecessor. A contract that only moved has one.
+    const contracts = ['ls-tree', '--name-only', '-z', commit, '--', normalizedConfigPath, 'ark.config.json'];
+    if (gitPaths(root, contracts, 'base contract listing failed').length === 0) {
+      return { ...incompleteGitResult(baseRef, `the base commit has no ${normalizedConfigPath}`), adoption: true };
+    }
+    const [tree, projectTree] = gitText(
+      root,
+      ['rev-parse', `${commit}^{tree}`, `${commit}:./`],
+      'base tree is unresolvable'
+    ).split('\n');
     const baseConfig = JSON.parse(gitBlob(root, commit, normalizedConfigPath));
     const basePaths = gitPaths(root, ['ls-tree', '-r', '--name-only', '-z', commit], 'base tree listing failed')
-      .filter((relativePath) => SOURCE_FILE.test(relativePath) && !relativePath.endsWith('.d.ts'));
-    const governed = basePaths.filter((relativePath) =>
-      layerForFile(root, relativePath, baseConfig?.layers ?? [])
-    );
-    const contents = gitBlobs(root, commit, governed);
-    const baseRecords = governed.map((relativePath) => ({
-      path: relativePath,
-      content: contents.get(relativePath),
-    }));
-    const candidateRecords = currentRecords(root, config);
+      .filter(isSourcePath);
+    const golden = loadGoldenPattern(root);
+    const entry = cache
+      ? baseCacheEntry(root, {
+          typescriptVersion: ts?.version,
+          projectTree,
+          config: hash(JSON.stringify([baseConfig, config])),
+          goldenPattern: hash(JSON.stringify(golden)),
+        })
+      : null;
+    let base = entry && loadBaseAnalysis(entry);
+    if (!base) {
+      base = analyzeBaseTree({ root, commit, config: baseConfig, candidateConfig: config, basePaths, ts, golden });
+      if (entry) saveBaseAnalysis(entry, base);
+    }
+    const candidate = analyzeWorkingTree({ root, config, governedFiles, ts, golden, base });
     const touchedPaths = [
       ...gitPaths(root, ['diff', '--relative', '--name-only', '-z', commit, '--'], 'candidate diff failed'),
       ...gitPaths(root, ['ls-files', '--others', '--exclude-standard', '-z'], 'untracked-file scan failed'),
     ];
-    const golden = loadGoldenPattern(root);
-    const baseFindings = analyzeDesignFindings({ root, config: baseConfig, records: baseRecords, ts, goldenPattern: golden });
-    const candidateFindings = analyzeDesignFindings({ root, config, records: candidateRecords, ts, goldenPattern: golden });
     return compareFindings({
       mode: 'git-base',
       baseIdentity: { kind: 'git-tree', value: tree, commit },
-      candidateIdentity: { kind: 'candidate-tree', value: stableTreeHash(config, candidateRecords) },
+      candidateIdentity: candidate.identity,
       touchedPaths,
-      baseFindings,
-      candidateFindings,
+      baseFindings: base.findings,
+      candidateFindings: candidate.findings,
       createdPathsOnly: Boolean(createdPathsOnly),
       baseTreePaths: basePaths,
     });
@@ -510,9 +686,11 @@ export function createDesignDeltaCheck({ enabled, createdPathsOnly, missingBase,
         missingBase: skipMissing ? 'skip' : 'fail-closed',
       })
     : null;
-  const result = evaluated && skipMissing && !evaluated.complete ? null : evaluated;
+  const adoption = evaluated?.adoption === true;
+  const result = adoption || (evaluated && skipMissing && !evaluated.complete) ? null : evaluated;
   return {
     result,
+    notice: adoption && !skipMissing ? `Note: ${evaluated.error}, so new design smells are not compared.` : null,
     combineEdges: ({ activeViolationCount, strictConfig, strictWarningCount, policyValid }) => {
       const edgeValid = activeViolationCount === 0 && (!strictConfig || strictWarningCount === 0) && policyValid;
       return { edgeValid, observedOk: edgeValid && (result?.valid ?? true) };

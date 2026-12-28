@@ -288,6 +288,36 @@ describe('REPORT-001 consumer repo never targeted', () => {
     expect(text).not.toMatch(/created issue|issue created/i);
   });
 
+  it('names the gh error when gh is logged in but the issue is refused', async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runUpstreamReportCommand({
+      root: consumerRoot(),
+      submit: true,
+      iConfirmSubmit: true,
+      json: true,
+      stdinIsTTY: false,
+      arkgateVersion: ARKGATE_VERSION,
+      arkgatePackageJson: PKG,
+      runGh: (argv: string[]) =>
+        argv[0] === 'auth'
+          ? { missing: false, status: 0, stdout: '', stderr: 'Logged in' }
+          : { missing: false, status: 1, stdout: '', stderr: 'HTTP 410: Issues are disabled' },
+      writeOut: (text: string) => {
+        out.push(text);
+      },
+      writeErr: (text: string) => {
+        err.push(text);
+      },
+    });
+    expect(code).toBe(2);
+    expect(JSON.parse(out[0])).toMatchObject({
+      created: false,
+      error: 'gh-issue-create-failed',
+      detail: 'HTTP 410: Issues are disabled',
+    });
+  });
+
   it('CLI missing gh after --submit --i-confirm-submit prints the create command and exits 2', () => {
     const root = consumerRoot();
     const result = runCli(['report', '--root', root, '--submit', '--i-confirm-submit']);

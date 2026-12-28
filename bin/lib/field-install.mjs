@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const __packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -116,7 +117,7 @@ function objectProperties(source, open, close) {
         if (source[index] === ':') index += 1;
         while (index < close && /\s/.test(source[index])) index += 1;
         const valueEnd = endOfJsonValue(source, index, close);
-        props.push({ key, start: keyStart, end: valueEnd });
+        props.push({ key, start: keyStart, valueStart: index, end: valueEnd });
         index = valueEnd;
         continue;
       }
@@ -131,25 +132,60 @@ function objectProperties(source, open, close) {
   return props;
 }
 
+/** Text between the start of the line and `index`. */
+function linePrefix(source, index) {
+  return source.slice(source.lastIndexOf('\n', index - 1) + 1, index);
+}
+
 /**
  * Insert a property before `prop`, keeping the following keys in place.
  * The new line carries the comma because another property follows it.
  */
 function insertJsonPropertyBefore(source, prop, key, encoded, eol, multiline) {
-  if (!multiline) {
-    return `${source.slice(0, prop.start)}${key}:${encoded},${source.slice(prop.start)}`;
+  const indent = linePrefix(source, prop.start);
+  if (!multiline || indent.trim() !== '') {
+    const [colon, comma] = multiline ? [': ', ', '] : [':', ','];
+    return `${source.slice(0, prop.start)}${key}${colon}${encoded}${comma}${source.slice(prop.start)}`;
   }
-  const lineBreak = source.lastIndexOf('\n', prop.start);
-  const lineStart = lineBreak === -1 ? 0 : lineBreak + 1;
-  const indent = source.slice(lineStart, prop.start);
+  const lineStart = prop.start - indent.length;
   return `${source.slice(0, lineStart)}${indent}${key}: ${encoded},${eol}${source.slice(lineStart)}`;
+}
+
+/** Root-level properties of a package.json text. A nested key with the same name is not one. */
+function rootProperties(source) {
+  const open = source.indexOf('{');
+  const close = open === -1 ? -1 : matchingDelimiter(source, open, '{', '}');
+  if (close === -1) throw new Error('Unbalanced package.json object');
+  return { close, props: objectProperties(source, open, close) };
+}
+
+function parsePackageJson(text) {
+  return JSON.parse(text.replace(/^\uFEFF/, ''));
+}
+
+/** A package.json edit must parse and must change exactly one key; anything else is not written. */
+function assertOnlyKeySet(source, next, section, name, value) {
+  const before = parsePackageJson(source);
+  let after = null;
+  try {
+    after = parsePackageJson(next);
+  } catch {
+    // Reported below.
+  }
+  const expected = { ...before, [section]: { ...before[section], [name]: value } };
+  if (!isDeepStrictEqual(after, expected)) {
+    throw new Error(
+      `Could not add "${name}" to ${section} in package.json without damage. The file was not changed; add it by hand.`
+    );
+  }
+  return next;
 }
 
 /**
  * Insert `"name": value` into a top-level package.json object section (created at
  * the end of the root object when absent) while preserving indentation, line
  * endings, and single-line vs multi-line layout. Never replaces an existing key;
- * callers check for it first.
+ * callers check for it first. Throws when the result is not the same file plus that key.
  *
  * When the section's keys are already in ascending order, the new key is inserted
  * in that order. Otherwise it is appended and the existing keys stay put.
@@ -158,76 +194,68 @@ function insertJsonPropertyBefore(source, prop, key, encoded, eol, multiline) {
  * @param {string} section top-level key, e.g. `scripts` or `devDependencies`
  * @param {string} name property name
  * @param {string} value property value (JSON-encoded here)
- * @param {string} [unbalancedLabel] error label when the section's braces do not close
  */
-export function addPackageJsonPropertyPreservingFormat(
-  source,
-  section,
-  name,
-  value,
-  unbalancedLabel = section
-) {
-  const multiline = /\r?\n/.test(source);
+export function addPackageJsonPropertyPreservingFormat(source, section, name, value) {
+  return assertOnlyKeySet(source, insertPackageJsonProperty(source, section, name, value), section, name, value);
+}
+
+function insertPackageJsonProperty(source, section, name, value) {
   const eol = source.includes('\r\n') ? '\r\n' : '\n';
-  const rootPropertyIndent = source.match(/\r?\n([ \t]+)"[^"\n]+"\s*:/)?.[1] ?? '  ';
-  const indentUnit = rootPropertyIndent;
+  const indentUnit = source.match(/\r?\n([ \t]+)"[^"\n]+"\s*:/)?.[1] ?? '  ';
   const encoded = JSON.stringify(value);
   const key = JSON.stringify(name);
-  const sectionKey = JSON.stringify(section);
-  const sectionMatch = new RegExp(`${sectionKey}\\s*:\\s*\\{`).exec(source);
+  const root = rootProperties(source);
+  const multiline = /\r?\n/.test(source.trim());
+  const found = root.props.findLast((prop) => prop.key === section);
 
-  if (sectionMatch) {
-    const open = source.indexOf('{', sectionMatch.index);
-    const close = matchingDelimiter(source, open, '{', '}');
-    if (close === -1) throw new Error(`Unbalanced ${unbalancedLabel} object`);
+  if (found) {
+    const open = found.valueStart;
+    if (source[open] !== '{') throw new Error(`"${section}" in package.json is not an object`);
+    const close = found.end - 1;
     const props = objectProperties(source, open, close);
     const keys = props.map((prop) => prop.key);
     if (props.length > 0 && !keys.includes(name) && jsonKeysAreSorted(keys)) {
       const before = props.find((prop) => compareJsonKeys(name, prop.key) < 0);
       if (before) return insertJsonPropertyBefore(source, before, key, encoded, eol, multiline);
     }
-    const body = source.slice(open + 1, close);
     if (!multiline) {
-      const addition = body.trim() ? `,${key}:${encoded}` : `${key}:${encoded}`;
-      return `${source.slice(0, close)}${addition}${source.slice(close)}`;
+      const at = props.at(-1)?.end ?? close;
+      return `${source.slice(0, at)}${props.length > 0 ? ',' : ''}${key}:${encoded}${source.slice(at)}`;
     }
-    const beforeClose = source.slice(0, close);
-    const trailing = beforeClose.match(/\s*$/)?.[0] ?? '';
-    const contentEnd = close - trailing.length;
-    const closingIndent = trailing.slice(trailing.lastIndexOf('\n') + 1);
-    const propertyIndent = `${closingIndent}${indentUnit}`;
-    const addition = body.trim()
-      ? `,${eol}${propertyIndent}${key}: ${encoded}`
-      : `${propertyIndent}${key}: ${encoded}`;
-    return `${source.slice(0, contentEnd)}${addition}${eol}${closingIndent}${source.slice(close)}`;
+    if (props.length === 0) {
+      const lead = linePrefix(source, found.start);
+      const closingIndent = lead.trim() === '' ? lead : '';
+      return `${source.slice(0, open + 1)}${eol}${closingIndent}${indentUnit}${key}: ${encoded}${eol}${closingIndent}${source.slice(close)}`;
+    }
+    const last = props.at(-1);
+    const lastIndent = linePrefix(source, last.start);
+    const separator = lastIndent.trim() === '' ? `,${eol}${lastIndent}` : ', ';
+    return `${source.slice(0, last.end)}${separator}${key}: ${encoded}${source.slice(last.end)}`;
   }
 
-  const rootClose = source.lastIndexOf('}');
-  if (rootClose === -1) throw new Error('Unbalanced package.json object');
-  const rootBody = source.slice(0, rootClose);
+  const sectionKey = JSON.stringify(section);
+  const last = root.props.at(-1);
+  const at = last ? last.end : source.indexOf('{') + 1;
+  const separator = last ? ',' : '';
   if (!multiline) {
-    const separator = rootBody.trim().endsWith('{') ? '' : ',';
-    return `${rootBody}${separator}${sectionKey}:{${key}:${encoded}}${source.slice(rootClose)}`;
+    return `${source.slice(0, at)}${separator}${sectionKey}:{${key}:${encoded}}${source.slice(at)}`;
   }
-  const trailing = rootBody.match(/\s*$/)?.[0] ?? '';
-  const contentEnd = rootClose - trailing.length;
-  const rootClosingIndent = trailing.slice(trailing.lastIndexOf('\n') + 1);
-  const separator = source.slice(0, contentEnd).trimEnd().endsWith('{') ? '' : ',';
-  const addition = `${separator}${eol}${rootPropertyIndent}${sectionKey}: {${eol}${rootPropertyIndent}${indentUnit}${key}: ${encoded}${eol}${rootPropertyIndent}}`;
-  return `${source.slice(0, contentEnd)}${addition}${eol}${rootClosingIndent}${source.slice(rootClose)}`;
+  const rest = source.slice(at);
+  const closing = /^\s*\n/.test(rest) ? rest : `${eol}${rest.trimStart()}`;
+  return `${source.slice(0, at)}${separator}${eol}${indentUnit}${sectionKey}: {${eol}${indentUnit}${indentUnit}${key}: ${encoded}${eol}${indentUnit}}${closing}`;
 }
 
 function addDevDependencyPreservingFormat(source, version) {
   return addPackageJsonPropertyPreservingFormat(source, 'devDependencies', 'arkgate', version);
 }
 
-function replaceArkgateDependencyPreservingFormat(source, version) {
-  const encoded = JSON.stringify(version);
-  const next = source.replace(/("arkgate"\s*:\s*)(?:"(?:\\.|[^"\\])*")/, `$1${encoded}`);
-  if (next === source) {
-    throw new Error('arkgate pin not found in package.json');
-  }
-  return next;
+function replaceArkgateDependencyPreservingFormat(source, section, version) {
+  const parent = rootProperties(source).props.findLast((prop) => prop.key === section);
+  const pin = objectProperties(source, parent.valueStart, parent.end - 1).findLast(
+    (prop) => prop.key === 'arkgate'
+  );
+  const next = `${source.slice(0, pin.valueStart)}${JSON.stringify(version)}${source.slice(pin.end)}`;
+  return assertOnlyKeySet(source, next, section, 'arkgate', version);
 }
 
 /** True when a caret/tilde/exact pin is an older semver than the CLI. Non-semver stays. */
@@ -300,8 +328,17 @@ export function ensureBaselineFlagInCheckCommand(
   };
 }
 
+/** Instruction files that tell an agent which check to run after an edit. */
+const INSTRUCTION_FILES = [
+  'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursor/rules/ark.mdc', '.windsurf/rules/ark.md',
+  '.clinerules/ark.md', '.github/copilot-instructions.md', '.kiro/steering/ark.md',
+  '.roo/rules/ark.md', '.continue/rules/ark.md',
+];
+const INSTRUCTION_CHECK =
+  /\bark(?:gate)?-check --root \. --config ark\.config\.json --strict-config(?! --baseline)(?![\w-])/g;
+
 /**
- * After a baseline file is written, patch existing package.json scripts and
+ * After a baseline file is written, patch the instruction files, package.json scripts and
  * GitHub workflow lines that already run ark-check (no full --force reinstall).
  *
  * @param {string} root
@@ -354,6 +391,20 @@ export function syncBaselineIntoCheckSurfaces(root, opts = {}) {
     skipped.push('no-package-json');
   }
 
+  for (const file of INSTRUCTION_FILES) {
+    const abs = path.join(root, file);
+    let text;
+    try {
+      text = fs.readFileSync(abs, 'utf8');
+    } catch {
+      continue;
+    }
+    const next = text.replace(INSTRUCTION_CHECK, (command) => `${command} --baseline ${flagRel}`);
+    if (next === text) continue;
+    fs.writeFileSync(abs, next);
+    changed.push({ file, kind: 'instructions' });
+  }
+
   const wfDir = path.join(root, '.github', 'workflows');
   if (fs.existsSync(wfDir)) {
     for (const file of fs.readdirSync(wfDir)) {
@@ -389,6 +440,28 @@ export function syncBaselineIntoCheckSurfaces(root, opts = {}) {
   }
 
   return { changed, skipped };
+}
+
+/** The baseline file is gone: a check command that still names it fails with BASELINE_NOT_FOUND. */
+export function dropBaselineFromCheckSurfaces(root, baselineRel) {
+  const flag = baselineRel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const command = new RegExp(`(\\bark(?:gate)?-check\\b[^\\n\`;|&]*?) --baseline[ =]${flag}(?![\\w./-])`, 'g');
+  const wfDir = path.join('.github', 'workflows');
+  const workflows = fs.existsSync(path.join(root, wfDir))
+    ? fs.readdirSync(path.join(root, wfDir)).filter((file) => /\.ya?ml$/i.test(file))
+    : [];
+  const files = [...INSTRUCTION_FILES, 'package.json', ...workflows.map((file) => path.join(wfDir, file))];
+  return files.filter((file) => {
+    let text;
+    try {
+      text = fs.readFileSync(path.join(root, file), 'utf8');
+    } catch {
+      return false;
+    }
+    const next = text.replace(command, '$1');
+    if (next !== text) fs.writeFileSync(path.join(root, file), next);
+    return next !== text;
+  });
 }
 
 /**
@@ -567,7 +640,7 @@ export function pinArkgateDevDependency(root, opts = {}) {
       };
     }
     if (opts.write !== false) {
-      fs.writeFileSync(pkgPath, replaceArkgateDependencyPreservingFormat(source, version));
+      fs.writeFileSync(pkgPath, replaceArkgateDependencyPreservingFormat(source, deps.arkgate ? 'dependencies' : 'devDependencies', version));
     }
     return { changed: true, reason: 'bumped', version };
   }

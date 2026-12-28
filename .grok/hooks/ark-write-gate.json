@@ -6,7 +6,7 @@
           {
             "type": "command",
             "timeout": 30,
-            "command": "node bin/ark-mcp.mjs --session-context --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json"
+            "command": "node \"${GROK_WORKSPACE_ROOT}/bin/ark-mcp.mjs\" --session-context --format grok --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json"
           }
         ]
       }
@@ -14,11 +14,34 @@
     "PreToolUse": [
       {
         "matcher": "Write|Edit|MultiEdit|write|search_replace",
+        "failClosed": true,
         "hooks": [
           {
             "type": "command",
             "timeout": 30,
-            "command": "node bin/ark-mcp.mjs --hook --hook-repair --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json"
+            "failClosed": true,
+            "command": "node \"${GROK_WORKSPACE_ROOT}/bin/ark-mcp.mjs\" --hook --hook-repair --fail-on-new-smells --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|run_terminal_command",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 30,
+            "command": "node \"${GROK_WORKSPACE_ROOT}/bin/ark-mcp.mjs\" --shell-hook --format grok --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 120,
+            "command": "node \"${GROK_WORKSPACE_ROOT}/bin/ark-mcp.mjs\" --stop-hook --format grok --root . --root-env GROK_WORKSPACE_ROOT,CLAUDE_PROJECT_DIR --config ark.config.json"
           }
         ]
       }

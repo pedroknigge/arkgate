@@ -10,12 +10,11 @@ import {
   findDeniedEdgeDecision,
   findSharedImportsSliceBridge,
   pathMatchesSharedWalkStop,
-  pathUnderSharedRoot,
   peerSliceFolders,
   sharedImportsSliceMode,
   sharedImportsSliceStopAt,
+  SlicePlaces,
   sliceFindingExtras,
-  resolveGovernedSlice,
   resolveGovernedSlicePair,
   universePairLabel,
   type EdgeRule,
@@ -86,6 +85,7 @@ export function detectArchitectureCycles(
 export function evaluateArchitectureGraph(
   input: EvaluateArchitectureGraphInput
 ): ArchitectureEngineResult {
+  const places = new SlicePlaces();
   const violations = input.contentViolations.map((violation) => ({ ...violation }));
   const warnings = (input.warnings ?? []).map((warning) => ({ ...warning }));
   const graph = new Map<string, Set<string>>(
@@ -97,17 +97,20 @@ export function evaluateArchitectureGraph(
       graph.get(edge.from)?.add(edge.to);
     }
     if (!edge.to || !edge.fromLayer || !edge.toLayer) continue;
-    const decision = findDeniedEdgeDecision(input.rules, edge.fromLayer, edge.toLayer, {
+    const endpoints = {
       fromPath: edge.from,
       toPath: edge.to,
       layers: input.config.layers,
-    });
+      places,
+    };
+    const decision = findDeniedEdgeDecision(input.rules, edge.fromLayer, edge.toLayer, endpoints);
     if (!decision) {
-      const bridge = findSharedImportsSliceBridge(input.rules, edge.fromLayer, edge.toLayer, {
-        fromPath: edge.from,
-        toPath: edge.to,
-        layers: input.config.layers,
-      });
+      const bridge = findSharedImportsSliceBridge(
+        input.rules,
+        edge.fromLayer,
+        edge.toLayer,
+        endpoints
+      );
       if (bridge) {
         warnings.push({
           ruleId: 'SHARED_IMPORTS_SLICE',
@@ -174,7 +177,7 @@ export function evaluateArchitectureGraph(
     });
   }
 
-  violations.push(...crossParentViaSharedViolations(input));
+  violations.push(...crossParentViaSharedViolations(input, places));
 
   const cyclePolicy = String(input.config.cyclePolicy ?? 'strict').toLowerCase();
   if (cyclePolicy !== 'off') {
@@ -223,17 +226,8 @@ function denyingCrossParentRule(
   return undefined;
 }
 
-function placeFile(
-  rule: EdgeRule,
-  fromLayer: string,
-  path: string,
-  layers: EvaluateArchitectureGraphInput['config']['layers']
-): PlacedFile {
-  const id = resolveGovernedSlice(path, rule, peerSliceFolders(rule, fromLayer, layers)).universeId;
-  if (id) return { kind: 'slice', id };
-  if (pathUnderSharedRoot(path, rule.sharedRoots)) return { kind: 'shared' };
-  return { kind: 'other' };
-}
+const SHARED: PlacedFile = { kind: 'shared' };
+const OTHER: PlacedFile = { kind: 'other' };
 
 /** A shared file the walk must not start at or pass through (a declared composition root). */
 function isWalkStop(rule: EdgeRule, path: string): boolean {
@@ -250,17 +244,33 @@ function isWalkStop(rule: EdgeRule, path: string): boolean {
  * direct wall already allows.
  */
 function crossParentViaSharedViolations(
-  input: EvaluateArchitectureGraphInput
+  input: EvaluateArchitectureGraphInput,
+  places: SlicePlaces
 ): ArchitectureEngineViolation[] {
   const rules = input.rules ?? [];
   if (!rules.some((rule) => sharedImportsSliceMode(rule.sharedImportsSlice) === 'deny-cross-parent')) {
     return [];
   }
 
+  const placeOf = (rule: EdgeRule, path: string): PlacedFile => {
+    const folders = places.foldersOf(rule, rule.from, input.config.layers);
+    const { place, shared } = places.placeOf(path, rule, folders);
+    if (place.universeId) return { kind: 'slice', id: place.universeId };
+    return shared ? SHARED : OTHER;
+  };
+  // Every hop of a walk, the first one too, is an edge that some rule of this kind covers.
+  const ruleByLayers = new Map<string, EdgeRule | undefined>();
+  const ruleOf = ({ fromLayer, toLayer }: Pick<ValueHop, 'fromLayer' | 'toLayer'>) => {
+    const key = `${fromLayer}\0${toLayer}`;
+    if (!ruleByLayers.has(key)) {
+      ruleByLayers.set(key, denyingCrossParentRule(rules, fromLayer, toLayer));
+    }
+    return ruleByLayers.get(key);
+  };
   const outgoing = new Map<string, ValueHop[]>();
   for (const edge of input.edges) {
     const hop = valueHop(edge);
-    if (!hop) continue;
+    if (!hop || !ruleOf(hop)) continue;
     const list = outgoing.get(hop.from);
     if (list) list.push(hop);
     else outgoing.set(hop.from, [hop]);
@@ -286,11 +296,10 @@ function crossParentViaSharedViolations(
   );
 
   for (const hop of starts) {
-    const rule = denyingCrossParentRule(rules, hop.fromLayer, hop.toLayer);
+    const rule = ruleOf(hop);
     if (!rule) continue;
-    const origin = placeFile(rule, hop.fromLayer, hop.from, input.config.layers);
-    const next = placeFile(rule, hop.fromLayer, hop.to, input.config.layers);
-    if (origin.kind !== 'slice' || next.kind !== 'shared') continue;
+    const origin = placeOf(rule, hop.from);
+    if (origin.kind !== 'slice' || placeOf(rule, hop.to).kind !== 'shared') continue;
     if (isWalkStop(rule, hop.to)) continue;
 
     const queue: { file: string; path: string[] }[] = [{ file: hop.to, path: [hop.from, hop.to] }];
@@ -299,9 +308,9 @@ function crossParentViaSharedViolations(
       const current = queue.shift();
       if (!current) break;
       for (const step of outgoing.get(current.file) ?? []) {
-        const stepRule = denyingCrossParentRule(rules, step.fromLayer, step.toLayer);
+        const stepRule = ruleOf(step);
         if (!stepRule) continue;
-        const dest = placeFile(stepRule, step.fromLayer, step.to, input.config.layers);
+        const dest = placeOf(stepRule, step.to);
         if (dest.kind === 'shared') {
           if (seen.has(step.to) || isWalkStop(stepRule, step.to)) continue;
           seen.add(step.to);

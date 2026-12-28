@@ -97,6 +97,26 @@ describe('detectWritePathCapabilities (shipped write-path-detect.mjs)', () => {
     }
   });
 
+  it('says that a host without a write hook has only the CLI check and CI', () => {
+    const root = mk();
+    try {
+      const alone = detectWritePathCapabilities(root, 'opencode').gap;
+      expect(alone).toMatchObject({ id: 'write-path-none', severity: 'warn' });
+      expect(alone?.message).toMatch(/^OpenCode has no write hook, so nothing blocks a local write/);
+      expect(alone?.message).toContain('No Ark CI check was detected either.');
+      fs.mkdirSync(path.join(root, '.github', 'workflows'), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, '.github', 'workflows', 'ark-check.yml'),
+        'name: ark\non: [push]\njobs:\n  architecture:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx ark-check --strict-merge\n'
+      );
+      const withCi = detectWritePathCapabilities(root, 'opencode').gap;
+      expect(withCi).toMatchObject({ id: 'write-path-none', severity: 'info' });
+      expect(withCi?.message).toContain('does not block local writes');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('omits sessionNote when an explicit active host is selected', () => {
     const root = mk();
     try {
@@ -260,7 +280,7 @@ describe('detectWritePathCapabilities (shipped write-path-detect.mjs)', () => {
         severity: 'info',
         message:
           'Active host claude has a hard write boundary without a repair payload. ' +
-          'Install its MCP surface or enable hook repair for guided re-entry.',
+          'A deny names the rule and the import to fix; hook repair adds a payload where the host supports it.',
         fix: `${UNPINNED_RUNNER} ark-check --install-agent-gates --tools claude --force`,
       });
     } finally {

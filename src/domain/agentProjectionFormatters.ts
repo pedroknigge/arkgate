@@ -72,7 +72,7 @@ export function formatAgentProjectionLayers(
   layers: readonly AgentProjectionLayerSummary[] | null | undefined
 ): string {
   if (!Array.isArray(layers) || layers.length === 0) {
-    return '_No project layers loaded — read `ark.config.json` or run `ark start` / `ark_manifest`._';
+    return '_No project layers loaded — read `ark.config.json` or run `ark start`._';
   }
   const rows = layers
     .map((layer) => {
@@ -151,10 +151,10 @@ export function buildAgentProjectionBody(facts: AgentProjectionFacts): string {
     lines.push(
       '### Primary path',
       '',
-      '1. Run doctor (`ark-check --doctor`) — what is wrong and what to do first. Prefer the project-local CLI; do not wait on MCP “still connecting”.',
+      '1. Run doctor (`ark-check --doctor`) — what is wrong and what to do first. Use the project-local CLI.',
       '2. Name leftover work in plain language; never “done” on green imports alone while leftover design work remains.',
-      '3. Identity handshake is optional when the CLI already resolved the project root. Call `ark_identity` only when using MCP evidence.',
-      '4. Read the rules file with `ark_manifest` (same expectation) or the local `ark.config.json`. `ark://manifest` is compatibility-only / unverified.',
+      '3. The Ark MCP server is optional. Only if it is registered and you use its evidence, call `ark_identity` first. `ark://manifest` is compatibility-only / unverified.',
+      '4. Read the rules file: the local `ark.config.json`.',
       '5. Place files inside configured layers; validate; run the check command above on violations — fix the import, do not weaken the rules file.',
       '6. Single door: illegal imports → fix; leftover design work → map then one small refactor with user OK.',
       '',
@@ -177,8 +177,8 @@ export function buildAgentProjectionBody(facts: AgentProjectionFacts): string {
       '',
       '### Session truth',
       '',
-      '- Machine snapshot: `ark status --json` (or MCP `ark_status`) — identity, activation honesty, last check, residual counts. **Not a score.**',
-      '- Authoritative contract: local `ark.config.json` / CLI, or `ark_manifest` after a matched `ark_identity` handshake. Identity is optional when CLI already resolved the root.',
+      '- Machine snapshot: `ark status --json` — identity, activation honesty, last check, residual counts. **Not a score.**',
+      '- Authoritative contract: local `ark.config.json` / CLI. If the optional Ark MCP server is registered: `ark_manifest`, after a matched `ark_identity` handshake.',
       '- Host docs: the same projection schema is merged into `AGENTS.md` and `CLAUDE.md` (`ark agents-md --write`).',
       ''
     );
