@@ -11,7 +11,7 @@ import { buildWritePathCapabilityModel } from './write-path-capabilities.mjs';
 
 function installToolsForHost(activeHost) {
   return activeHost === 'unknown'
-    ? 'claude,grok,antigravity,cursor,codex,opencode'
+    ? 'claude,grok,antigravity,cursor,codex,opencode,fx'
     : activeHost;
 }
 
@@ -140,8 +140,8 @@ export function detectWritePathCapabilities(root, explicitHost, attempt) {
         ? 'Codex MCP is advisory because no complete Ark apply_patch hook was detected. ' +
           'Install and trust .codex/hooks.json for the operation-scoped pre-write block; ' +
           'CI --strict-merge plus a required status remains the all-path merge boundary.'
-        : activeHost === 'opencode'
-          ? 'OpenCode local write is advisory (MCP + optional experimental plugin — not a hard boundary; ' +
+        : activeHost === 'opencode' || activeHost === 'fx'
+          ? `${support.label} local write is advisory (not a hard boundary; ` +
             'not equivalent to Claude/Grok/Antigravity PreToolUse hard-write). ' +
             'The hard merge backstop is a required GitHub status context running --strict-merge.'
           : `Fell back to MCP prepare: active host ${activeHost} has no hard pre-hook. ` +
@@ -153,7 +153,7 @@ export function detectWritePathCapabilities(root, explicitHost, attempt) {
       host: activeHost,
       message: honesty,
       fix:
-        activeHost === 'codex' || activeHost === 'opencode'
+        activeHost === 'codex' || activeHost === 'opencode' || activeHost === 'fx'
           ? 'Keep a required GitHub status context on arkgate-check --strict-merge (alias ark-check); ' +
             `refresh ${activeHost} gates/skills with ${arkCommand(root, 'ark-check', `--install-agent-gates --tools ${activeHost}`)}`
           : arkCommand(root, 'ark-check', `--install-agent-gates --tools ${tools}`),

@@ -86,7 +86,8 @@ the agent finished; ArkGate checks at write time and again on the PR.
 **Codex CLI / local Desktop:** the hook rejects a complete `apply_patch` when
 `.codex/hooks.json` is trusted and the operation is observed. Hosted/specialized paths,
 shell/direct writes, and incomplete patches still rely on CI. **OpenCode:** local write stays
-advisory (warning only, not blocked). An unverified host hook is environment evidence, not
+advisory (warning only, not blocked). **fx:** local write stays
+advisory (stable fx has no pre-write hook). An unverified host hook is environment evidence, not
 unfinished architecture; **Not finished** is reserved for real project/config debt.
 
 ArkGate is **not** an API Gateway, a folder linter, a web framework, ORM, or app runtime.

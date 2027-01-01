@@ -372,6 +372,8 @@ describe('host matrix', () => {
     expect(Object.values(HOST_SUPPORT_MATRIX).map((profile) => profile.shellHeuristic.answer)).not.toContain('ask');
     expect(HOST_SUPPORT_MATRIX.codex.shellHeuristic.answer).toBe('advisory');
     expect(HOST_SUPPORT_MATRIX.opencode.turnEndCheck).toEqual({ event: null, holdsTurn: 'none' });
+    expect(HOST_SUPPORT_MATRIX.fx.turnEndCheck).toEqual({ event: null, holdsTurn: 'none' });
+    expect(HOST_SUPPORT_MATRIX.fx.capabilities['hard-write']).toBe(false);
   });
 
   it('docs/ai-gates.md shows the generated table', () => {

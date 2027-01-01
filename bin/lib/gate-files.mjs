@@ -164,6 +164,7 @@ const FAIL_CLOSED_ARK_FLAG = /(?:^|\s)--(?:strict|strict-merge|require-gates)(?=
 const COMPACT_HOST_FILES = {
   none: [],
   opencode: [],
+  fx: [],
   claude: ['.claude/settings.json'],
   grok: ['.grok/hooks/ark-write-gate.json'],
   antigravity: ['.agents/hooks.json'],

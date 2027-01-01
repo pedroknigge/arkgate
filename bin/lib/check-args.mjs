@@ -64,7 +64,8 @@ const BOOL_FLAGS = new Map([
   ['--write', 'write'], ['--watch', 'watch'], ['--beginner', 'beginner'],
   ['--codex-home', 'codexHome'], ['--prune-home-duplicates', 'pruneHomeDuplicates'],
   ['--claude-home', 'claudeHome'], ['--grok-home', 'grokHome'],
-  ['--antigravity-home', 'antigravityHome'], ['--migrate-commands', 'migrateCommands'],
+  ['--antigravity-home', 'antigravityHome'], ['--fx-home', 'fxHome'],
+  ['--migrate-commands', 'migrateCommands'],
   ['--no-cache', 'noCache'], ['--resident', 'resident'], ['--reset-origin', 'resetOrigin'],
   ['--no-archive', 'noArchive'], ['--open', 'openReport'], ['--no-open', 'noOpenReport'],
   ['--fail-on-new-smells', 'failOnNewSmells'], ['--contract-session', 'contractSession'],
@@ -203,6 +204,7 @@ export function parseArgs(argv, env = process.env) {
       args.claudeHome = true;
       args.grokHome = true;
       args.antigravityHome = true;
+      args.fxHome = true;
     } else if (arg === '--report') {
       const opt = nextOptional(i, 'ark-report.html');
       args.report = opt.value;

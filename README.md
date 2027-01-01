@@ -202,6 +202,7 @@ npx --package=arkgate arkgate-check --doctor
 | Cursor | **Hard** block for listed ops (preToolUse `Write` / `StrReplace`) when installed + trusted | Advisory; the agent must call it | **Required GitHub status context** running `arkgate-check --strict-merge` (alias `ark-check`) | Envelope may emit (`--hook-repair`); reinjection **not** guaranteed |
 | OpenAI Codex | **Hard** block for listed ops (PreToolUse `apply_patch` in Codex CLI and local ChatGPT Desktop/App Server) when installed + trusted | Advisory; the agent must call it | **Required GitHub status context** running `arkgate-check --strict-merge` (alias `ark-check`) | Envelope may emit (`--hook-repair`); reinjection **not** guaranteed |
 | OpenCode | **Advisory / best-effort** at write (optional plugin and MCP; not a hard boundary) | Advisory; the agent must call it | **Required GitHub status context** running `arkgate-check --strict-merge` (alias `ark-check`) | No hard-boundary payload |
+| fx | **Advisory only** at write (skills + optional MCP; stable fx has no pre-write hook) | Advisory; the agent must call it | **Required GitHub status context** running `arkgate-check --strict-merge` (alias `ark-check`) | No hard-boundary payload |
 
 **Read the CI column:** for every host, the repository-wide hard guarantee is a **required**
 GitHub **status context** that runs the CLI — not “CI file present,” and not the CLI binary name alone.
@@ -220,7 +221,7 @@ The split above is a deliberate trade-off, not a gap. ArkGate validates at the e
 each host offers and enforces at the earliest boundary a repository can make non-bypassable: the
 required merge status. Hard hooks (Claude Code, Grok Build, Google Antigravity, Cursor, and
 Codex’s complete local `apply_patch`) deny their listed write operations at write time; advisory
-surfaces (MCP, rules, OpenCode plugins) warn the agent while it works. But any local boundary can
+surfaces (MCP, rules, OpenCode plugins, fx skills) warn the agent while it works. But any local boundary can
 be routed around — another tool, a hosted/specialized path, a direct filesystem write, or a human
 edit — so the only guarantee ArkGate claims for every path is the
 `arkgate-check --strict-merge` check, and only when the repository makes that status required.

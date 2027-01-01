@@ -65,7 +65,13 @@ function jsonServersDependOnPin(text) {
   const servers = [json?.mcpServers?.ark, json?.servers?.ark].filter(
     (server) => server && typeof server === 'object'
   );
-  if (servers.some((server) => argvDependsOnArkgatePin(server.command, server.args ?? []))) {
+  if (
+    servers.some((server) =>
+      Array.isArray(server.command)
+        ? argvDependsOnArkgatePin(server.command[0], server.command.slice(1))
+        : argvDependsOnArkgatePin(server.command, server.args ?? [])
+    )
+  ) {
     return true;
   }
   const argv = json?.mcp?.ark?.command;

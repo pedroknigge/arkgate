@@ -55,6 +55,7 @@ describe('active agent host detection', () => {
     expect(detectActiveAgentHost({ OPENCODE: '1' })).toBe('opencode');
     expect(detectActiveAgentHost({ OPENCODE_SESSION_ID: 's1' })).toBe('opencode');
     expect(detectActiveAgentHost({ OPENCODE_CONFIG: '/tmp/opencode.json' })).toBe('opencode');
+    expect(detectActiveAgentHost({ AI_AGENT: 'fx' })).toBe('fx');
   });
 
   it('maps agy alias and skill targets for antigravity / opencode', () => {
@@ -62,6 +63,7 @@ describe('active agent host detection', () => {
     expect(normalizeToolsList('agy,opencode')).toEqual(['antigravity', 'opencode']);
     expect(SKILL_TOOL_TARGETS.antigravity('ark-place')).toBe('.agents/skills/ark-place/SKILL.md');
     expect(SKILL_TOOL_TARGETS.opencode('ark-place')).toBe('.opencode/skills/ark-place/SKILL.md');
+    expect(SKILL_TOOL_TARGETS.fx('ark-place')).toBe('.agents/skills/ark-place/SKILL.md');
   });
 
   it('codexConcernIsActive only when session host is Codex', () => {

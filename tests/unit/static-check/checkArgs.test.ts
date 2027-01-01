@@ -205,6 +205,7 @@ describe('LC01 --local / ARK_CHECK_LOCAL branches', () => {
         '--claude-home',
         '--grok-home',
         '--antigravity-home',
+        '--fx-home',
         '--migrate-commands',
         '--no-cache',
         '--resident',
@@ -262,6 +263,7 @@ describe('LC01 --local / ARK_CHECK_LOCAL branches', () => {
     const homes = parseArgs(['node', 'ark-check', '--agent-homes', '-h', '-V'], {});
     expect(homes.agentHomes).toBe(true);
     expect(homes.codexHome).toBe(true);
+    expect(homes.fxHome).toBe(true);
     expect(homes.help).toBe(true);
     expect(homes.version).toBe(true);
 

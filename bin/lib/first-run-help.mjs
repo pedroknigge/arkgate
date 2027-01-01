@@ -113,7 +113,7 @@ Options:
                Preview or apply removal of that compact host integration; re-add it with --tools <host>.
   --require-write-hook <host>
                Require and verify a hard local write hook for Claude, Grok, Antigravity, Cursor, or Codex.
-               Codex covers complete local apply_patch only; OpenCode has no write hook: the CLI check and CI.
+               Codex covers complete local apply_patch only; OpenCode and fx have no write hook: the CLI check and CI.
   --with-mcp   Also register the optional Ark MCP server for the selected host (start/init). Off by default:
                it is advisory, and it stays resident in every agent session. The write hook and CI need none.
 
@@ -241,7 +241,7 @@ export function checkUsageAll() {
     '           Best-effort open in browser (local TTY). No-op if open fails. --no-open / ARK_NO_OPEN_REPORT=1 to skip; --open forces open.',
     '       ark-check --init [--preset hexagonal|layered|feature-sliced|monorepo|ui-surface|vertical-slice|ddd-bounded-contexts|vite-vercel-spa|clean-architecture|onion-architecture] [--force] [--follow-config-root]',
     '       --follow-config-root  On writes (init/install-agent-gates/migrate --write/…), adopt walked-up monorepo config root (default: keep explicit --root)',
-    '       ark-check --install-agent-gates [--tools claude,cursor,codex,grok,antigravity] [--require-write-hook <host>] [--with-mcp] [--skills-only] [--codex-home] [--claude-home] [--grok-home] [--antigravity-home] [--agent-homes] [--force]',
+    '       ark-check --install-agent-gates [--tools claude,cursor,codex,grok,antigravity,fx] [--require-write-hook <host>] [--with-mcp] [--skills-only] [--codex-home] [--claude-home] [--grok-home] [--antigravity-home] [--fx-home] [--agent-homes] [--force]',
     '       ark-check --update-baseline [file] --force --contract-session --author <steward>',
     '           freeze current violations (default .ark-baseline.json). --contract-session is required;',
     '           --force when freeze-refuse fires; --author when stewards[] is set.',

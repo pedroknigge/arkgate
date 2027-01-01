@@ -38,6 +38,7 @@ describe('canonical public host support matrix', () => {
       'cursor',
       'codex',
       'opencode',
+      'fx',
     ]);
     expect(
       Object.fromEntries(
@@ -92,9 +93,19 @@ describe('canonical public host support matrix', () => {
         'repair-envelope-emitted': false,
         'repair-reinjection-guaranteed': false,
       },
+      fx: {
+        'hard-write': false,
+        'advisory-write': true,
+        'merge-gate': true,
+        'repair-payload': false,
+        'repair-envelope-emitted': false,
+        'repair-reinjection-guaranteed': false,
+      },
     });
     expect(HOST_SUPPORT_MATRIX.cursor.nativeFailClosed).toBe('required');
     expect(HOST_SUPPORT_MATRIX.opencode.nativeFailClosed).toBe('none');
+    expect(HOST_SUPPORT_MATRIX.fx.nativeFailClosed).toBe('none');
+    expect(HOST_SUPPORT_MATRIX.fx.capabilities['hard-write']).toBe(false);
     expect(HOST_SUPPORT_MATRIX.claude.nativeFailClosed).toBe('optional');
     expect(getHostSupportProfile(' CODEX ')).toBe(HOST_SUPPORT_MATRIX.codex);
     expect(getHostSupportProfile('antigravity')).toBe(HOST_SUPPORT_MATRIX.antigravity);
@@ -110,6 +121,9 @@ describe('canonical public host support matrix', () => {
       'hard local write boundary'
     );
     expect(formatHostSupportSummary(HOST_SUPPORT_MATRIX.opencode)).toContain(
+      'no hard local write boundary'
+    );
+    expect(formatHostSupportSummary(HOST_SUPPORT_MATRIX.fx)).toContain(
       'no hard local write boundary'
     );
     expect(formatHostSupportSummary(null)).toBe('unknown host; no local write guarantee');
@@ -128,6 +142,8 @@ describe('canonical public host support matrix', () => {
     expect(rendered).not.toMatch(/PreToolUse for listed ops \(PreToolUse/);
     expect(rendered).toMatch(/OpenAI Codex.*\*\*Hard\*\*/);
     expect(rendered).toMatch(/OpenCode.*Advisory \/ best-effort/);
+    expect(rendered).toMatch(/\| fx \|.*Advisory only/);
+    expect(rendered).not.toMatch(/\| fx \|.*\*\*Hard\*\*/);
     expect(rendered).toMatch(/Write-gate order:.*pre-hook first/i);
     expect(rendered).toMatch(/The CLI check is the fallback/i);
   });
@@ -149,6 +165,8 @@ describe('canonical public host support matrix', () => {
     expect(doctorWritePathHonestyMessage('opencode', true)).toMatch(
       /OpenCode:.*(warning only|advisory|not blocked)/i
     );
+    expect(doctorWritePathHonestyMessage('fx', false)).toMatch(/fx:.*advisory|not blocked/i);
+    expect(doctorWritePathHonestyMessage('fx', true)).toMatch(/fx:.*advisory|not blocked/i);
     expect(doctorWritePathHonestyMessage('claude', true)).toBeNull();
     expect(doctorWritePathHonestyMessage('grok', true)).toBeNull();
     expect(doctorWritePathHonestyMessage('antigravity', true)).toBeNull();

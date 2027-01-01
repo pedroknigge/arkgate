@@ -40,7 +40,7 @@ function fixture() {
 describe('Z10 runtime-proven enforcement hardness', () => {
   it('keeps installed host assets unverified and hard:false for every unobserved host', () => {
     const root = fixture();
-    for (const host of ['claude', 'grok', 'antigravity', 'cursor', 'codex', 'opencode'] as const) {
+    for (const host of ['claude', 'grok', 'antigravity', 'cursor', 'codex', 'opencode', 'fx'] as const) {
       const state = detectWritePathCapabilities(root, host).enforcementState.localWrite;
       expect(state.runtimeObserved).toBe(false);
       expect(state.operation).toBeNull();

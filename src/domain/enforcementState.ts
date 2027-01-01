@@ -48,7 +48,15 @@ export type EnforcementBoundaryState = {
   evidence: readonly EnforcementEvidence[];
 };
 
-export type ArkEnforcementHost = 'claude' | 'grok' | 'cursor' | 'codex' | 'unknown';
+export type ArkEnforcementHost =
+  | 'claude'
+  | 'grok'
+  | 'antigravity'
+  | 'cursor'
+  | 'codex'
+  | 'opencode'
+  | 'fx'
+  | 'unknown';
 
 export type ArkEnforcementState = {
   schemaVersion: typeof ARK_ENFORCEMENT_STATE_SCHEMA_VERSION;

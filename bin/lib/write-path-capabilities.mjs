@@ -241,7 +241,15 @@ function matcherOperations(relativePath, matcher) {
 
 function jsonArkMcpIsValid(text) {
   try {
-    return mcpServerRunsArk(JSON.parse(text)?.mcpServers?.ark);
+    const server = JSON.parse(text)?.mcpServers?.ark;
+    if (Array.isArray(server?.command)) {
+      if (!server.command.every((value) => typeof value === 'string') || server.command.length === 0) {
+        return false;
+      }
+      const [command, ...args] = server.command;
+      return mcpServerRunsArk({ ...server, command, args });
+    }
+    return mcpServerRunsArk(server);
   } catch {
     return false;
   }
@@ -505,6 +513,8 @@ function detectWritePathInventory(root) {
     codex: hostRecord(codexHook.hard, codexMcpEvidence(root), [], merge),
     // OpenCode: MCP only (plugin hooks are incomplete / subagent-bypassable).
     opencode: hostRecord([], opencodeMcpEvidence(root), [], merge),
+    // fx reads project `.mcp.json`. Stable has no pre-write hook.
+    fx: hostRecord([], mcpEvidence(root, '.mcp.json'), [], merge),
   };
 
   const evidence = emptyEvidence();

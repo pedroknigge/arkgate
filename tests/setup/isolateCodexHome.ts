@@ -41,6 +41,15 @@ if (!isolatedAntigravity) {
 }
 process.env.ANTIGRAVITY_HOME = isolatedAntigravity;
 
+const TEST_FX_HOME_ENV = 'ARK_VITEST_FX_HOME';
+let isolatedFx = process.env[TEST_FX_HOME_ENV];
+if (!isolatedFx) {
+  isolatedFx = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-vitest-fx-home-'));
+  process.env[TEST_FX_HOME_ENV] = isolatedFx;
+  process.once('exit', () => fs.rmSync(isolatedFx, { recursive: true, force: true }));
+}
+process.env.FX_HOME = isolatedFx;
+
 // #447 defaults the facts disk cache to ~/.cache/ark-facts when ARK_CACHE_DIR is unset.
 // Vitest fixtures reuse relative paths across temp roots; a shared home cache would
 // warm-hit across cases and make createSourceFile / parse counts non-deterministic.

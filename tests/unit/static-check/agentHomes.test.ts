@@ -114,7 +114,7 @@ describe('agent home catalogs (Claude / Grok)', () => {
       }
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(result.stdout).toMatch(/Skip Claude\/Grok home skill write/i);
+    expect(result.stdout).toMatch(/Skip Claude\/Grok(?:\/fx)? home skill write/i);
     expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-upgrade', 'SKILL.md'))).toBe(
       true
     );

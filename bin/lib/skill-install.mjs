@@ -112,6 +112,10 @@ export function detectActiveAgentHost(env = process.env) {
   ) {
     return 'opencode';
   }
+  // fx sets AI_AGENT=fx on shell commands it starts. Do not treat FX_HOME alone as a session.
+  if (String(env.AI_AGENT || '').trim().toLowerCase() === 'fx') {
+    return 'fx';
+  }
   return null;
 }
 
@@ -160,6 +164,9 @@ export function resolveTools(args) {
   if (fs.existsSync(path.join(root, '.roo'))) detected.add('roo');
   if (fs.existsSync(path.join(root, '.continue'))) detected.add('continue');
   if (fs.existsSync(path.join(root, '.gemini'))) detected.add('gemini');
+  if (fs.existsSync(path.join(root, '.fx')) || fs.existsSync(path.join(root, '.fx.json'))) {
+    detected.add('fx');
+  }
   // copilot has no reliable directory signal (.github exists in most repos),
   // so it is explicit-only via --tools.
   // Host signals: Grok Build / xAI agents often have no project `.grok/` yet but
@@ -181,6 +188,9 @@ export function resolveTools(args) {
     /antigravity/i.test(String(process.env.TERM_PROGRAM ?? ''))
   ) {
     detected.add('antigravity');
+  }
+  if (String(process.env.AI_AGENT || '').trim().toLowerCase() === 'fx') {
+    detected.add('fx');
   }
   // No signal at all: fall back to a complete starter set including Grok and
   // Antigravity (field log: default claude+cursor+codex silently omitted Grok;
@@ -205,6 +215,7 @@ export const KNOWN_TOOLS = [
   'roo',
   'continue',
   'gemini',
+  'fx',
 ];
 
 // One canonical markdown per skill (templates/skills/*.md, shipped in the npm
@@ -216,7 +227,7 @@ export const KNOWN_TOOLS = [
 // Codex: discovers Agent Skills directories with SKILL.md — repo path is the
 // official `.agents/skills/<name>/SKILL.md` (not dead `.codex/prompts/*.md`).
 // Home install uses `$CODEX_HOME/skills/<name>/SKILL.md` via --codex-home.
-/** Project-canonical Agent Skills catalog (Codex, Cursor, Antigravity all read this). */
+/** Project-canonical Agent Skills catalog (Codex, Cursor, Antigravity, and fx read this). */
 export const SKILL_CANONICAL_DIR = '.agents/skills';
 
 export function canonicalSkillPath(name) {
@@ -226,8 +237,10 @@ export function canonicalSkillPath(name) {
 /**
  * Hosts that natively load `.agents/skills` — do not also copy bytes there under
  * a second name. Cursor/Codex list every path they scan; two copies = two picker rows.
+ * fx loads neither copy when two skills share a name, and it does not follow
+ * symbolic links in `~/.fx/skills/`.
  */
-const SKILL_NATIVE_AGENTS_HOSTS = Object.freeze(['codex', 'cursor', 'antigravity']);
+const SKILL_NATIVE_AGENTS_HOSTS = Object.freeze(['codex', 'cursor', 'antigravity', 'fx']);
 
 /**
  * Hosts that do not scan `.agents/skills`. Adapter is a relative symlink to the
@@ -257,6 +270,7 @@ export const SKILL_TOOL_TARGETS = {
   codex: (name) => canonicalSkillPath(name),
   grok: (name) => `.grok/skills/${name}/SKILL.md`,
   antigravity: (name) => canonicalSkillPath(name),
+  fx: (name) => canonicalSkillPath(name),
   opencode: (name) => `.opencode/skills/${name}/SKILL.md`,
   windsurf: (name) => `.windsurf/workflows/${name}.md`,
   cline: (name) => `.clinerules/workflows/${name}.md`,
@@ -676,6 +690,16 @@ const HOME_ARK_SKILL_ROOTS = [
   () => path.join(codexSkillsDir()),
   () => path.join(os.homedir(), '.claude', 'skills'),
   () => path.join(os.homedir(), '.grok', 'skills'),
+  // fx reads both home catalogs. A leftover ark-* name beside the project catalog
+  // makes `$ark-*` load neither skill.
+  () =>
+    path.join(
+      process.env.FX_HOME && String(process.env.FX_HOME).trim() !== ''
+        ? path.resolve(process.env.FX_HOME)
+        : path.join(os.homedir(), '.fx'),
+      'skills'
+    ),
+  () => path.join(os.homedir(), '.agents', 'skills'),
 ];
 
 function projectHasCanonicalCatalog(root, skillNames) {
@@ -1199,6 +1223,9 @@ export function detectSkillGaps(root) {
     fs.existsSync(path.join(root, '.opencode'))
   ) {
     detected.push('opencode');
+  }
+  if (fs.existsSync(path.join(root, '.fx')) || fs.existsSync(path.join(root, '.fx.json'))) {
+    detected.push('fx');
   }
   if (fs.existsSync(path.join(root, '.windsurf'))) detected.push('windsurf');
   if (fs.statSync(path.join(root, '.clinerules'), { throwIfNoEntry: false })?.isDirectory()) {

@@ -174,6 +174,7 @@ const HOST_SIGNALS = {
   grok: ['.grok/config.toml', '.grok/hooks/ark-write-gate.json', '.grok/skills/ark-upgrade/SKILL.md'],
   antigravity: ['.agents/hooks.json', '.agents/mcp_config.json'],
   opencode: ['opencode.json', '.opencode/skills/ark-upgrade/SKILL.md'],
+  fx: [],
   windsurf: ['.windsurf/rules/ark.md', '.windsurf/workflows/ark-upgrade.md'],
   cline: ['.clinerules/ark.md', '.clinerules/workflows/ark-upgrade.md'],
   copilot: ['.github/copilot-instructions.md', '.github/prompts/ark-upgrade.prompt.md'],

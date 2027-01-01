@@ -60,6 +60,7 @@ const COMPACT_HOST_TEMPLATES = {
   cursor: (root) => [['.cursor/hooks.json', cursorHooks(root)]],
   codex: (root) => [['.codex/hooks.json', codexHooks(root)]],
   opencode: () => [],
+  fx: () => [],
   windsurf: (root) => [['.windsurf/rules/ark.md', instructionRule(root)]],
   cline: (root) => [['.clinerules/ark.md', instructionRule(root)]],
   copilot: (root) => [['.github/copilot-instructions.md', instructionRule(root)]],
@@ -161,7 +162,7 @@ const CODEX_HOOK_TRUST =
 
 function writeGateOrderGuarantee(tools) {
   const host = typeof tools === 'string' ? tools.trim().toLowerCase() : '';
-  if (host === 'opencode') {
+  if (host === 'opencode' || host === 'fx') {
     return 'Write gate: none on this host (it has no write hook). Run the CLI check after edits; required CI is the merge line.';
   }
   if (['claude', 'grok', 'antigravity', 'cursor', 'codex'].includes(host)) {

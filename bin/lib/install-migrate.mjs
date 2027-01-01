@@ -217,7 +217,7 @@ function installArkMcpRegistrations(root, tools, args) {
     const existing = readRegistration(root, relativePath);
     if (existing === null) return asked ? { relativePath, status: 'failed' } : [];
     let next = existing;
-    if (asked) next = registerArkMcp(relativePath, existing, root, args.force);
+    if (asked) next = registerArkMcp(relativePath, existing, root, args.force, tools);
     else if (args.skillsOnly || arkMcpRegistrationState(relativePath, existing).state !== 'managed') return [];
     else next = refreshArkMcpRegistration(relativePath, existing, root);
     if (next === null) return { relativePath, status: 'skipped-non-ark' };
@@ -616,6 +616,14 @@ export function runInstallAgentGates(args) {
     console.log('    - Local: no write hook. Run the check above after edits (optional experimental plugin only).');
     console.log('    - Hard merge backstop: CI --strict-merge + required status check.');
     console.log('    - Not equivalent to Claude/Grok/Antigravity PreToolUse hard-write.');
+  }
+  if (tools.has('fx') && !args.compact) {
+    console.log('');
+    console.log('  fx write path (honest):');
+    console.log('    - Local: no write hook on stable fx (command hooks are the fx dev channel only).');
+    console.log('    - Skills: `.agents/skills` (do not also copy the same names into `.fx/skills`).');
+    console.log('    - MCP: optional `.mcp.json` (command array). Trust with `/trust` or `/mcp approve`.');
+    console.log('    - Hard merge backstop: CI --strict-merge + required status check.');
   }
   if ((tools.has('codex') || args.codexHome)) {
     console.log('');

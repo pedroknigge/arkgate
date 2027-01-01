@@ -71,7 +71,7 @@ describe('detectWritePathCapabilities (shipped write-path-detect.mjs)', () => {
       expect(cap.gap?.id).toBe('write-path-none');
       expect(cap.gap?.message).toContain('No Ark CI check was detected either.');
       expect(cap.gap?.fix).toContain(
-        '--install-agent-gates --tools claude,grok,antigravity,cursor,codex,opencode'
+        '--install-agent-gates --tools claude,grok,antigravity,cursor,codex,opencode,fx'
       );
       // Empty inventory still gets a this-invocation note (no on-disk host list).
       expect(cap.sessionNote).toMatch(/activeHost unknown/i);
@@ -112,6 +112,17 @@ describe('detectWritePathCapabilities (shipped write-path-detect.mjs)', () => {
       const withCi = detectWritePathCapabilities(root, 'opencode').gap;
       expect(withCi).toMatchObject({ id: 'write-path-none', severity: 'info' });
       expect(withCi?.message).toContain('does not block local writes');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('says that fx has no write hook, so the CLI check and CI are the gate', () => {
+    const root = mk();
+    try {
+      const gap = detectWritePathCapabilities(root, 'fx').gap;
+      expect(gap).toMatchObject({ id: 'write-path-none', severity: 'warn' });
+      expect(gap?.message).toMatch(/^fx has no write hook, so nothing blocks a local write/);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

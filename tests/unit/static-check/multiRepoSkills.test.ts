@@ -1175,4 +1175,21 @@ describe('multi-repo skill installation', () => {
     }
     expect(lines.join('\n')).not.toMatch(/grok|install-agent-gates/i);
   });
+
+  it('installs fx skills into .agents/skills and does not write a second .fx/skills copy', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-fx-skills-'));
+    try {
+      fs.writeFileSync(path.join(root, 'package.json'), '{"name":"fx-skills","private":true}\n');
+      const result = spawnSync(
+        'node',
+        [ARK_CHECK, '--install-agent-gates', '--root', root, '--tools', 'fx', '--skills-only'],
+        { encoding: 'utf8' }
+      );
+      expect(result.status, result.stderr || result.stdout).toBe(0);
+      expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-place', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(root, '.fx', 'skills', 'ark-place'))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
