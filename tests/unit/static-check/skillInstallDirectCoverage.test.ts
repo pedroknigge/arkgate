@@ -135,6 +135,9 @@ describe('skill-install direct module contract', () => {
     expect(detectActiveAgentHost({ OPENCODE_SESSION_ID: 'session' })).toBe('opencode');
     expect(detectActiveAgentHost({ OPENCODE_CONFIG: 'config' })).toBe('opencode');
     expect(detectActiveAgentHost({ OPENCODE_CLI: 'on' })).toBe('opencode');
+    expect(detectActiveAgentHost({ AI_AGENT: 'fx' })).toBe('fx');
+    expect(detectActiveAgentHost({ AI_AGENT: 'FX' })).toBe('fx');
+    expect(detectActiveAgentHost({ FX_HOME: '/tmp/fx-home' })).toBeNull();
     expect(detectActiveAgentHost({ CODEX_HOME: 'installed-but-inactive' })).toBeNull();
     expect(detectActiveAgentHost({ GROK_BUILD: 'off', CLAUDE_CODE: '0' })).toBeNull();
     expect(codexConcernIsActive({ CODEX_THREAD_ID: 'thread' })).toBe(true);
@@ -208,6 +211,13 @@ describe('skill-install direct module contract', () => {
       ])
     );
 
+    const fxRoot = temporaryRoot();
+    fs.mkdirSync(path.join(fxRoot, '.fx'), { recursive: true });
+    expect([...resolveTools({ root: fxRoot }).tools]).toEqual(['fx']);
+    const fxJsonRoot = temporaryRoot();
+    write(fxJsonRoot, '.fx.json', '{}');
+    expect([...resolveTools({ root: fxJsonRoot }).tools]).toEqual(['fx']);
+
     const clineFileRoot = temporaryRoot();
     write(clineFileRoot, '.clinerules', 'legacy single-file rule');
     expect(resolveTools({ root: clineFileRoot }).tools.has('cline')).toBe(false);
@@ -217,6 +227,8 @@ describe('skill-install direct module contract', () => {
     expect(resolveTools({ root: envRoot }).tools).toEqual(new Set(['grok']));
 
     expect(KNOWN_TOOLS).toContain('copilot');
+    expect(KNOWN_TOOLS).toContain('fx');
+    expect(SKILL_TOOL_TARGETS.fx('ark-place')).toBe('.agents/skills/ark-place/SKILL.md');
     for (const [tool, target] of Object.entries(SKILL_TOOL_TARGETS)) {
       const relativePath = target('ark-place');
       expect(relativePath, tool).toContain('ark-place');

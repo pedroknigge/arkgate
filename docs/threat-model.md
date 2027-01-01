@@ -18,7 +18,7 @@ infrastructure beyond how this package is published.
 
 ## Actors
 
-- **AI agent** (Claude / Cursor / Codex / Grok / Antigravity / OpenCode) with tool write access; see the
+- **AI agent** (Claude / Cursor / Codex / Grok / Antigravity / OpenCode / fx) with tool write access; see the
   [canonical host support matrix](../README.md#host-enforcement-support)
 - **Human developer** editing files outside hooks (IDE, git apply)  
 - **CI runner** on PRs / main  

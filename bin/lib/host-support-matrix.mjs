@@ -154,6 +154,19 @@ export const HOST_SUPPORT_MATRIX = Object.freeze({
       operationCoverage: { shell: false, 'pre-commit': false },
     }
   ),
+  // fx stable has no pre-write hook (command hooks are the fx dev channel only).
+  // Never claim hard write. Follow-up: a `.fx/hooks.json` adapter after stable ships hooks.
+  fx: hostProfile(
+    'fx',
+    null,
+    'Advisory skills + optional MCP; stable fx has no pre-write hook',
+    [],
+    false,
+    false,
+    {
+      operationCoverage: { shell: false, 'pre-commit': false },
+    }
+  ),
 });
 
 export const HOST_SUPPORT_HOSTS = Object.freeze(Object.keys(HOST_SUPPORT_MATRIX));
@@ -194,6 +207,9 @@ export function renderHostSupportMatrixMarkdown() {
     } else if (host === 'opencode') {
       local =
         '**Advisory / best-effort** at write (optional plugin and MCP; not a hard boundary)';
+    } else if (host === 'fx') {
+      local =
+        '**Advisory only** at write (skills + optional MCP; stable fx has no pre-write hook)';
     } else {
       local = '**Advisory only** at write (no hard hook)';
     }
@@ -280,6 +296,9 @@ export function doctorWritePathHonestyMessage(activeHost, hardWriteActive) {
   }
   if (host === 'opencode') {
     return `OpenCode: edits are warning only (not blocked). ${mergeBoundary}.`;
+  }
+  if (host === 'fx') {
+    return `fx: stable has no pre-write hook, so local writes are advisory (not blocked). ${mergeBoundary}.`;
   }
   if ((host === 'claude' || host === 'grok' || host === 'antigravity') && !hardWriteActive) {
     const label =

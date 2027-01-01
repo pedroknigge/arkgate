@@ -31,6 +31,7 @@ overview: [develop.md](develop.md) · hub: [README.md](README.md).
 | **Cursor** | Hard preToolUse for Write/StrReplace when installed + trusted + `failClosed` + runtime-observed | Required CI status (same check) |
 | **OpenAI Codex** | Hard PreToolUse for complete local `apply_patch` in CLI/Desktop when installed + trusted + runtime-observed | Required CI status (same check) |
 | **OpenCode** | **Advisory / best-effort** (MCP + optional experimental plugin) — **not** a hard boundary | Required CI status (same check) |
+| **fx** | **Advisory only** (skills + optional MCP). Stable fx has no pre-write hook; command hooks are the fx **dev channel** only | Required CI status (same check) |
 
 On Claude Code, Grok Build, Google Antigravity, Cursor, and Codex, an installed and trusted
 PreToolUse hook can block the listed local operation before it lands on disk. Codex’s claim is
@@ -51,8 +52,8 @@ Prefer fail-closed honesty over fake hard guarantees on advisory hosts.
 can do it). When that path is missing or fail-open, run the CLI:
 `npx ark-check --root . --config ark.config.json --strict` (or `ark preflight --changes <file>`
 for one batch). The Ark MCP server is optional ([opt in](#optional-mcp-server)); its
-`ark_prepare_write` is one more fallback when it is registered. OpenCode has no hook, so its gate
-is the CLI and CI. Required CI is always the merge line.
+`ark_prepare_write` is one more fallback when it is registered. OpenCode and fx have no hook, so
+their gate is the CLI and CI. Required CI is always the merge line.
 
 Everything below uses the same `ark.config.json` as `arkgate-check` / `ark-check` (CI) — one
 rules file shared by every surface. From **4.0**, optional **ArkRules** (`arkRules` map +
@@ -114,6 +115,7 @@ npx arkgate-check --install-agent-gates --tools claude --with-mcp
 | Grok Build | `.grok/config.toml` |
 | Antigravity | `.agents/mcp_config.json` |
 | OpenCode | `opencode.json` |
+| fx | `.mcp.json` (documented fx form: `command` array). Project servers stay ignored until `/trust` or `/mcp approve`. Global alternative: `~/.fx/mcp.json`. Do not put secrets in the config; local servers inherit only a small env set. |
 
 - **Launch:** the registration starts `node node_modules/arkgate/bin/ark-mcp.mjs` directly, with no
   package-manager wrapper process. In a workspace package whose arkgate is hoisted, the path points
@@ -943,6 +945,33 @@ Pair with required CI `--strict-merge`.
 
 Doctor reports an `opencode.json` / `opencode.jsonc` MCP registration as advisory-write evidence
 for host `opencode`; without one it says that the CLI and CI are the gate.
+
+## fx
+
+fx (Vercel, stable **v0.0.21**) is an **advisory** host. Stable fx has no pre-write hook:
+command hooks live on the fx **dev channel** only. ArkGate does **not** ship a `.fx/hooks.json`
+hard-write adapter in this change. Follow-up: add that adapter after stable fx ships hooks.
+
+Install:
+
+```bash
+npx ark-check --install-agent-gates --tools fx
+```
+
+| File | Role |
+|------|------|
+| `.agents/skills/*/SKILL.md` | Native skill catalog. fx also reads `.fx/skills` and home catalogs. Duplicate skill names make `$name` load **neither** skill. fx does **not** follow symbolic links in `~/.fx/skills/`. |
+| `.mcp.json` | Only with `--with-mcp`: stdio server `ark` with a `command` **array**. No secrets in the file. |
+| `AGENTS.md` + CI | Shared with other hosts. Required `arkgate-check --strict-merge` is the merge gate. |
+
+**Write path (honest):** nothing blocks a write on stable fx. The agent runs the CLI, and CI is
+the gate. Never claim hard write for fx.
+
+**MCP trust:** fx ignores project servers in `.mcp.json` until you run `/trust` or
+`/mcp approve ark` (or `fx mcp approve ark`).
+
+Doctor reports a `.mcp.json` Ark registration as advisory-write evidence for host `fx`. Detect
+fx from a project `.fx` / `.fx.json`, or from `AI_AGENT=fx` on a shell that fx started.
 
 ## Instruction-tier agents: Windsurf, Cline, Copilot, Kiro, Roo Code, Continue, Gemini CLI
 

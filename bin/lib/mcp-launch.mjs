@@ -31,7 +31,17 @@ function executableName(value) {
 }
 
 export function arkMcpArgs(server) {
-  if (!server || typeof server !== 'object' || typeof server.command !== 'string') return null;
+  if (!server || typeof server !== 'object') return null;
+  if (Array.isArray(server.command)) {
+    if (
+      server.command.length === 0 ||
+      !server.command.every((value) => typeof value === 'string')
+    ) {
+      return null;
+    }
+    return arkMcpArgs({ ...server, command: server.command[0], args: server.command.slice(1) });
+  }
+  if (typeof server.command !== 'string') return null;
   if (server.args !== undefined && !Array.isArray(server.args)) return null;
   const args = server.args ?? [];
   if (!args.every((value) => typeof value === 'string')) return null;
@@ -91,7 +101,14 @@ function readJsonLaunch(relativePath, text) {
   const server = jsonServer(relativePath, doc);
   if (server === undefined) return null;
   if (!server || server.cwd !== undefined) return {};
-  if (relativePath !== 'opencode.json') return { command: server.command, args: server.args };
+  if (relativePath !== 'opencode.json') {
+    if (Array.isArray(server.command)) {
+      return server.command.every((value) => typeof value === 'string') && server.command.length > 0
+        ? { command: server.command[0], args: server.command.slice(1) }
+        : {};
+    }
+    return { command: server.command, args: server.args };
+  }
   return Array.isArray(server.command)
     ? { command: server.command[0], args: server.command.slice(1) }
     : {};
@@ -189,7 +206,7 @@ export function hasArkMcpRegistration(root, relativePath = '.mcp.json') {
  * full profile and a compact router without a host use `.mcp.json`.
  */
 function strictRegistrationFile(compactHost) {
-  if (compactHost === null || compactHost === 'none') return '.mcp.json';
+  if (compactHost === null || compactHost === 'none' || compactHost === 'fx') return '.mcp.json';
   return { cursor: '.cursor/mcp.json', codex: '.codex/config.toml' }[compactHost] ?? null;
 }
 

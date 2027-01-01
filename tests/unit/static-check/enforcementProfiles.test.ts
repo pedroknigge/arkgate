@@ -25,6 +25,7 @@ describe('enforcement profile policy', () => {
       'cursor',
       'codex',
       'opencode',
+      'fx',
     ]);
     expect(HOST_ENFORCEMENT_SUPPORT).toEqual({
       claude: {
@@ -45,6 +46,7 @@ describe('enforcement profile policy', () => {
       cursor: { hardWrite: true, advisoryWrite: true, hookPath: '.cursor/hooks.json' },
       codex: { hardWrite: true, advisoryWrite: true, hookPath: '.codex/hooks.json' },
       opencode: { hardWrite: false, advisoryWrite: true, hookPath: null },
+      fx: { hardWrite: false, advisoryWrite: true, hookPath: null },
     });
   });
 
@@ -83,7 +85,7 @@ describe('enforcement profile policy', () => {
       ).toEqual({
         ok: false,
         error:
-          'Unknown write host "ide". Expected: claude, grok, antigravity, cursor, codex, opencode.',
+          'Unknown write host "ide". Expected: claude, grok, antigravity, cursor, codex, opencode, fx.',
       });
       expect(
         validateHardWriteRequest({ root, host: 'CODEX', tools: 'codex' })
@@ -94,6 +96,14 @@ describe('enforcement profile policy', () => {
         ok: false,
         error:
           'opencode has no hard local write hook. Its gate is the CLI check while you work plus the shared CI check. ' +
+          'Omit --require-write-hook, keep --strict-merge in CI, and require that status to block merges.',
+      });
+      expect(
+        validateHardWriteRequest({ root, host: 'fx', tools: 'fx' })
+      ).toEqual({
+        ok: false,
+        error:
+          'fx has no hard local write hook. Its gate is the CLI check while you work plus the shared CI check. ' +
           'Omit --require-write-hook, keep --strict-merge in CI, and require that status to block merges.',
       });
       expect(

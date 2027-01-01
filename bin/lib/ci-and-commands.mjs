@@ -408,6 +408,19 @@ export function mcpJson(root) {
   }, null, 2)}\n`;
 }
 
+/** fx stdio MCP: documented `command` array. No secrets — fx inherits only a small env set. */
+export function fxMcpJson(root) {
+  const { command, args } = arkMcpCommandParts(root, ['--root', '.', '--config', 'ark.config.json']);
+  return `${JSON.stringify({
+    mcpServers: {
+      ark: {
+        type: 'stdio',
+        command: [command, ...args],
+      },
+    },
+  }, null, 2)}\n`;
+}
+
 // Optional home fallback reference. Normal Codex installs write the project-scoped
 // `.codex/config.toml`; `--codex-home` is for older clients or an explicit global binding.
 export function codexTomlSnippet(root) {

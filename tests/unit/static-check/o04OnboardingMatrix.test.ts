@@ -181,3 +181,24 @@ describe('O04 clean-room onboarding matrix', () => {
       }
   }, 60_000);
 });
+
+describe('o04 fx advisory host', () => {
+  it('start --apply --tools fx writes the compact router and no hard-write hook', async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ark-o04-fx-')));
+    try {
+      fs.cpSync(path.join(FIXTURES, 'library', 'small'), root, { recursive: true });
+      writePackageManagerSignal(root, 'npm');
+      const applied = await run(
+        ARK,
+        ['start', '--apply', '--root', root, '--yes', '--no-install', '--skip-package-manager', '--tools', 'fx'],
+        root,
+        'claude'
+      );
+      expect(applied.status, `${applied.stdout}\n${applied.stderr}`).toBe(0);
+      expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toMatch(/compact-router host=fx/);
+      expect(fs.existsSync(path.join(root, '.fx', 'hooks.json'))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+});

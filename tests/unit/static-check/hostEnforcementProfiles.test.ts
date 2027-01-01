@@ -357,6 +357,22 @@ describe('host-specific enforcement profiles', () => {
     }
   });
 
+  it('fx stays advisory: install writes skills, not a hard-write hook', () => {
+    const root = createFixture();
+    try {
+      const result = install(root, 'fx', 'claude');
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-place', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(root, '.fx', 'hooks.json'))).toBe(false);
+      expect(fs.existsSync(path.join(root, '.fx', 'skills'))).toBe(false);
+      const hard = run(ARK_CHECK, ['--root', root, '--install-agent-gates', '--tools', 'fx', '--require-write-hook', 'fx'], root, 'claude');
+      expect(hard.status).toBe(2);
+      expect(`${hard.stdout}\n${hard.stderr}`).toMatch(/fx has no hard local write hook/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('start installs and verifies a supported hard-write profile', () => {
     const root = mk('ark-start-hard-profile-');
     try {

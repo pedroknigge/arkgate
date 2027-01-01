@@ -107,7 +107,7 @@ Skills only, or the full host install with hooks and CI (add \`--with-mcp\` for 
 \`\`\`bash
 npx ark-check --install-agent-gates --skills-only --force
 # or full host install (hooks + CI + skills):
-npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode
+npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode,fx
 \`\`\`
 
 ## Install — skills ecosystem (\`npx skills\`)

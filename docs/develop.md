@@ -68,6 +68,7 @@ Local write hardness **differs by host**. CI required status is the shared hard 
 | Cursor | Hook rejects Write/StrReplace when `.cursor/hooks.json` is trusted | Advisory | Required status context |
 | Codex CLI · local Desktop/App Server | Hook rejects complete `apply_patch` when `.codex/hooks.json` is trusted | Advisory | Required status context |
 | OpenCode | Warning only (not blocked) | Advisory | Required status context |
+| fx | Advisory only (no stable pre-write hook) | Advisory | Required status context |
 
 Full matrix and install commands: [ai-gates.md](ai-gates.md) · canonical table in [README](../README.md#host-enforcement-support).
 
@@ -76,6 +77,7 @@ Full matrix and install commands: [ai-gates.md](ai-gates.md) · canonical table 
 npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity
 npx arkgate-check --install-agent-gates --tools antigravity   # alias: agy
 npx arkgate-check --install-agent-gates --tools opencode
+npx arkgate-check --install-agent-gates --tools fx
 # Full /ark-* skill pack (optional expert depth)
 npx arkgate-check --install-agent-gates --skills-only --force
 ```

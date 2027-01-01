@@ -14,7 +14,7 @@
   "properties": {
     "schemaVersion": { "const": "1.1" },
     "activeHost": {
-      "enum": ["claude", "grok", "cursor", "codex", "unknown"]
+      "enum": ["claude", "grok", "antigravity", "cursor", "codex", "opencode", "fx", "unknown"]
     },
     "localWrite": { "$ref": "#/$defs/boundary" },
     "advisoryMcp": { "$ref": "#/$defs/boundary" },

@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { mcpJson } from './ci-and-commands.mjs';
+import { fxMcpJson, mcpJson } from './ci-and-commands.mjs';
 import {
   codexCanAddArkTable,
   codexPrimaryTable,
@@ -29,17 +29,30 @@ import { arkMcpCommandParts, isHoistedWorkspacePackage } from './package-manager
 export { MCP_REGISTRATION_FILES, arkMcpRegistrationState };
 
 const REGISTRATIONS = {
-  '.mcp.json': { host: 'claude', render: mcpJson },
-  '.cursor/mcp.json': { host: 'cursor', render: mcpJson },
-  '.codex/config.toml': { host: 'codex', render: codexProjectConfig },
-  '.grok/config.toml': { host: 'grok', render: grokProjectConfig },
-  '.agents/mcp_config.json': { host: 'antigravity', render: mcpJson },
-  'opencode.json': { host: 'opencode', render: opencodeProjectConfig },
+  '.mcp.json': { hosts: ['claude', 'fx'], render: mcpJson },
+  '.cursor/mcp.json': { hosts: ['cursor'], render: mcpJson },
+  '.codex/config.toml': { hosts: ['codex'], render: codexProjectConfig },
+  '.grok/config.toml': { hosts: ['grok'], render: grokProjectConfig },
+  '.agents/mcp_config.json': { hosts: ['antigravity'], render: mcpJson },
+  'opencode.json': { hosts: ['opencode'], render: opencodeProjectConfig },
 };
+
+function registrationHosts(file) {
+  return REGISTRATIONS[file].hosts;
+}
+
+function registrationTemplate(relativePath, root, tools) {
+  if (relativePath === '.mcp.json' && tools?.has('fx') && !tools?.has('claude')) {
+    return fxMcpJson(root);
+  }
+  return REGISTRATIONS[relativePath].render(root);
+}
 
 /** Files `--with-mcp` writes for the selected hosts; `.mcp.json` when no host has its own. */
 export function mcpRegistrationFilesFor(tools) {
-  const files = MCP_REGISTRATION_FILES.filter((file) => tools.has(REGISTRATIONS[file].host));
+  const files = MCP_REGISTRATION_FILES.filter((file) =>
+    registrationHosts(file).some((host) => tools.has(host))
+  );
   return files.length > 0 ? files : ['.mcp.json'];
 }
 
@@ -49,10 +62,10 @@ function withLaunch(relativePath, text, { command, args }) {
     return upsertCodexMcpTable(text, 'ark', withTomlLaunch(block, { command, args }));
   }
   const doc = JSON.parse(text);
-  Object.assign(
-    jsonServer(relativePath, doc),
-    relativePath === 'opencode.json' ? { command: [command, ...args] } : { command, args }
-  );
+  const server = jsonServer(relativePath, doc);
+  const argvLaunch = relativePath === 'opencode.json' || Array.isArray(server?.command);
+  Object.assign(server, argvLaunch ? { command: [command, ...args] } : { command, args });
+  if (argvLaunch && relativePath !== 'opencode.json') delete server.args;
   const indent = text.match(/^\s*\{\r?\n([ \t]+)/)?.[1] ?? 2;
   return `${JSON.stringify(doc, null, indent)}\n`;
 }
@@ -98,8 +111,8 @@ export function repairArkMcpRegistration(relativePath, text, root) {
  * may replace. `force` replaces a custom Ark entry, and an unreadable MCP-only JSON file, but
  * not an inline or dotted TOML entry: a second definition would make the file unreadable.
  */
-export function registerArkMcp(relativePath, text, root, force = false) {
-  const template = REGISTRATIONS[relativePath].render(root);
+export function registerArkMcp(relativePath, text, root, force = false, tools = null) {
+  const template = registrationTemplate(relativePath, root, tools);
   if (!text?.trim()) return template;
   const { state } = arkMcpRegistrationState(relativePath, text);
   if (state === 'managed') return refreshArkMcpRegistration(relativePath, text, root);
@@ -122,7 +135,15 @@ export function registerArkMcp(relativePath, text, root, force = false) {
 export function removeArkMcpRegistration(relativePath, text, root) {
   const current = arkMcpRegistrationState(relativePath, text);
   if (current.state === 'absent') return { status: 'absent' };
-  const template = REGISTRATIONS[relativePath].render(root);
+  let argvCommand = false;
+  if (!relativePath.endsWith('.toml')) {
+    try {
+      argvCommand = Array.isArray(JSON.parse(text)?.mcpServers?.ark?.command);
+    } catch {
+      argvCommand = false;
+    }
+  }
+  const template = registrationTemplate(relativePath, root, argvCommand ? new Set(['fx']) : null);
   const target = arkMcpRegistrationState(relativePath, template);
   if (current.state === 'custom' || JSON.stringify(current.flags) !== JSON.stringify(target.flags)) {
     return { status: 'customized' };

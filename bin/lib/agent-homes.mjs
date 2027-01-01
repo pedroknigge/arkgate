@@ -1,8 +1,11 @@
 /**
- * Shared agent home skill catalogs (Claude / Grok / Antigravity), Codex-parity
+ * Shared agent home skill catalogs (Claude / Grok / Antigravity / fx), Codex-parity
  * monotonic install. Repo catalogs stay per-project; these homes are the
  * machine floor (never downgrade). Antigravity's official global catalog is
  * `~/.gemini/config/skills` — not pruned when a project `.agents/skills` exists.
+ * fx home skills are real copies under `$FX_HOME/skills` (`~/.fx/skills`): fx
+ * does not follow symbolic links there. Skip the home write when the project
+ * already has `.agents/skills` — duplicate names make fx load neither skill.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,7 +29,7 @@ import {
   skillInstallLine,
 } from './skill-write.mjs';
 
-/** @typedef {'claude'|'grok'|'antigravity'} AgentHomeHost */
+/** @typedef {'claude'|'grok'|'antigravity'|'fx'} AgentHomeHost */
 
 const HOSTS = {
   claude: {
@@ -50,6 +53,13 @@ const HOSTS = {
     // Official global catalog is ~/.gemini/config/skills (docs/skills).
     defaultDirName: path.join('.gemini', 'config'),
     flag: '--antigravity-home',
+  },
+  fx: {
+    id: 'fx',
+    label: 'fx',
+    envKey: 'FX_HOME',
+    defaultDirName: '.fx',
+    flag: '--fx-home',
   },
 };
 
@@ -220,6 +230,7 @@ export function agentHomeConcernIsActive(host, env = process.env) {
   if (host === 'claude') return active === 'claude' || active === 'cursor' || !active;
   if (host === 'grok') return active === 'grok' || !active;
   if (host === 'antigravity') return active === 'antigravity' || !active;
+  if (host === 'fx') return active === 'fx' || !active;
   return true;
 }
 
@@ -240,6 +251,7 @@ export function agentHomeRefreshCommand(root, gap) {
  *   claudeHome?: boolean,
  *   grokHome?: boolean,
  *   antigravityHome?: boolean,
+ *   fxHome?: boolean,
  *   agentHomes?: boolean,
  *   json?: boolean,
  *   env?: NodeJS.ProcessEnv,
@@ -251,7 +263,8 @@ export function installRequestedAgentHomes(args) {
   const wantClaude = Boolean(args.claudeHome || args.agentHomes);
   const wantGrok = Boolean(args.grokHome || args.agentHomes);
   const wantAntigravity = Boolean(args.antigravityHome || args.agentHomes);
-  if (!wantClaude && !wantGrok && !wantAntigravity) return [];
+  const wantFx = Boolean(args.fxHome || args.agentHomes);
+  if (!wantClaude && !wantGrok && !wantAntigravity && !wantFx) return [];
   const skills = args.skills ?? skillTemplates();
   const version = args.version ?? arkPackageVersion();
   const installed = [];
@@ -264,6 +277,14 @@ export function installRequestedAgentHomes(args) {
           spec: HOSTS.antigravity,
           dir: antigravitySkillsDir(env),
           usesDefault: usesDefaultAntigravityHome(env),
+        }
+      : null,
+    wantFx
+      ? {
+          host: 'fx',
+          spec: HOSTS.fx,
+          dir: skillsDirFor('fx', env),
+          usesDefault: usesDefaultHome(HOSTS.fx, env, os.homedir()),
         }
       : null,
   ].filter(Boolean);

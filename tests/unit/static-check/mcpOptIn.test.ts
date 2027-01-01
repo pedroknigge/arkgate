@@ -35,6 +35,7 @@ const HOST_FILE = {
   grok: '.grok/config.toml',
   antigravity: '.agents/mcp_config.json',
   opencode: 'opencode.json',
+  fx: '.mcp.json',
 } as const;
 
 const roots: string[] = [];
@@ -119,6 +120,22 @@ describe('install: the Ark MCP server is opt-in', () => {
 
   it.each(Object.entries(HOST_FILE))('--with-mcp for %s touches only %s', (host, file) => {
     expect(mcpRegistrationFilesFor(new Set([host]))).toEqual([file]);
+  });
+
+  it('--with-mcp for fx writes the documented command-array form and no secrets', () => {
+    const root = project();
+    install(root, '--tools', 'fx', '--with-mcp');
+    const ark = JSON.parse(read(root, '.mcp.json')).mcpServers.ark;
+    expect(ark.type).toBe('stdio');
+    expect(ark.command).toEqual(['node', LAUNCHER, ...FLAGS]);
+    expect(ark.args).toBeUndefined();
+    expect(JSON.stringify(ark)).not.toMatch(/api[_-]?key|token|secret|password/i);
+    expect(arkMcpRegistrationState('.mcp.json', read(root, '.mcp.json'))).toEqual({
+      state: 'managed',
+      command: 'node',
+      args: [LAUNCHER, ...FLAGS],
+      flags: FLAGS,
+    });
   });
 
   it('a reinstall keeps an emptied mcpServers object and refreshes a wrapper launch', () => {

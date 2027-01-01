@@ -247,7 +247,7 @@ Single-file surfaces are named **lexical compatibility surfaces**: `lexicalValid
 Day zero is the compact path from `ark start` — router + write path + CI plan, not the full skill pack.
 
 ```bash
-npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode
+npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity,opencode,fx
 ```
 
 | Host | Hook paths (+ registration with `--with-mcp`) | Skills path |
@@ -258,6 +258,7 @@ npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigra
 | Grok Build | `.grok/hooks/ark-write-gate.json` (+ `.grok/config.toml`) | Repo `.grok/skills/`; home `$GROK_HOME/skills` |
 | Antigravity | `.agents/hooks.json` (+ `.agents/mcp_config.json`) | Repo `.agents/skills/`; home `$ANTIGRAVITY_HOME/skills` |
 | OpenCode | No hook: CLI + CI (+ `opencode.json`, advisory) | `.opencode/skills/` |
+| fx | No hook on stable: CLI + CI (+ `.mcp.json` command array, advisory) | Repo `.agents/skills/`; home `$FX_HOME/skills` as real copies |
 
 A path reference, not a guarantee table — full setups: [ai-gates.md](ai-gates.md). Repo catalogs stay pinned and isolated; shared **home** catalogs are the machine floor (latest additive, never downgrade). Absent home trees are normal — doctor stays quiet.
 

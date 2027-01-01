@@ -106,7 +106,8 @@ export function brokenMcpGateFiles(root) {
       continue;
     }
     const ark = json?.mcpServers?.ark;
-    if (ark && mcpArgsHaveDuplicateBins(ark.args)) bad.push(rel);
+    const argv = Array.isArray(ark?.command) ? ark.command : ark?.args;
+    if (ark && mcpArgsHaveDuplicateBins(argv)) bad.push(rel);
   }
   return bad;
 }
@@ -197,6 +198,14 @@ export function collectAdoptionGaps(root, config, coverage) {
         presentIf: () =>
           fs.existsSync(path.join(root, 'opencode.json')) ||
           fs.existsSync(path.join(root, '.opencode')),
+      },
+      {
+        host: 'fx',
+        dir: '.fx',
+        extras: [],
+        toolsFlag: 'fx',
+        presentIf: () =>
+          fs.existsSync(path.join(root, '.fx')) || fs.existsSync(path.join(root, '.fx.json')),
       },
     ];
     for (const h of hostChecks) {

@@ -894,6 +894,43 @@ describe('active-host write capability model', () => {
     }
   });
 
+  it('reports fx MCP as advisory mcp-only (never hard-write)', () => {
+    const root = mk();
+    try {
+      writeMergeGate(root);
+      write(
+        root,
+        '.mcp.json',
+        JSON.stringify({
+          mcpServers: {
+            ark: {
+              type: 'stdio',
+              command: ['npx', 'arkgate-mcp', '--root', '.', '--config', 'ark.config.json'],
+            },
+          },
+        })
+      );
+      const result = project(detectWritePathCapabilities(root, 'fx'));
+      expect(result).toMatchObject({
+        activeHost: 'fx',
+        mode: 'mcp-only',
+        capabilities: {
+          'hard-write': false,
+          'advisory-write': true,
+          'merge-gate': true,
+          'repair-payload': false,
+        },
+        capabilityEvidence: {
+          'hard-write': [],
+          'advisory-write': ['.mcp.json'],
+          'repair-payload': [],
+        },
+      });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('merges ark-write-gate into existing Antigravity hooks without wiping siblings', async () => {
     const { antigravityHooks } = await import('../../../bin/lib/hook-templates.mjs');
     const { mergeAntigravityArkHook } = await import('../../../bin/lib/hook-merge.mjs');

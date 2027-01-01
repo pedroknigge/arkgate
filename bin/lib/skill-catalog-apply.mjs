@@ -108,14 +108,16 @@ export function applySkillCatalogFollowup({
   const catalogReady = projectCatalogReady(root, skillNames);
   const wantAntigravityHome = Boolean(args.antigravityHome || args.agentHomes);
   const wantClaudeGrokHome = Boolean(args.claudeHome || args.grokHome || args.agentHomes);
+  const wantFxHome = Boolean(args.fxHome || args.agentHomes);
   // Claude/Grok home copies override or duplicate the project catalog in the
-  // same session. Antigravity's official global catalog (~/.gemini/config/skills)
+  // same session. fx loads neither skill when two copies share a name.
+  // Antigravity's official global catalog (~/.gemini/config/skills)
   // is the machine floor for every workspace — still write it when asked.
-  if (wantClaudeGrokHome && catalogReady) {
+  if ((wantClaudeGrokHome || wantFxHome) && catalogReady) {
     if (!args.json) {
       console.log('');
       console.log(
-        'Skip Claude/Grok home skill write — project .agents/skills + adapters are the catalog. Home ark-* copies override or duplicate.'
+        'Skip Claude/Grok/fx home skill write — project .agents/skills + adapters are the catalog. Home ark-* copies override or duplicate.'
       );
       console.log(
         `  Remove leftover home copies: ${arkCommand(root, 'ark-check', '--install-agent-gates --skills-only --prune-home-duplicates')}`
@@ -129,6 +131,7 @@ export function applySkillCatalogFollowup({
       claudeHome: false,
       grokHome: false,
       antigravityHome: wantAntigravityHome,
+      fxHome: false,
       agentHomes: false,
       json: args.json,
     });
@@ -141,6 +144,7 @@ export function applySkillCatalogFollowup({
       claudeHome: args.claudeHome,
       grokHome: args.grokHome,
       antigravityHome: args.antigravityHome,
+      fxHome: args.fxHome,
       agentHomes: args.agentHomes,
       json: args.json,
     });
