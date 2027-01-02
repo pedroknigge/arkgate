@@ -3,11 +3,21 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.10.5 — 2027-01-02
+
+Patch release — mutation testing skips the Claude skill adapter directory symlinks, so the publish gate can copy the tree. **4.10.4 was never published to npm.** Tag `v4.10.4` and its GitHub Release stand; `publish-npm` failed on those symlinks. Install 4.10.5 for the skill-install contract from 4.10.4 plus this fix. No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared.**
+
+### Fixed
+
+- Stryker `ignorePatterns` includes `.claude/skills`. Those paths are directory symlinks to `.agents/skills`; `copyfile` died `EISDIR` and blocked mutation on the 4.10.4 publish path.
+
 ## 4.10.4 — 2027-01-02
 
 Patch release — skill install keeps one real copy per `/ark-*` skill in `.agents/skills`, Claude Code gets a symlink adapter, leftover host-folder copies move to trash, and `arkgate skills doctor` lists duplicates (#456). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
 
-**Status: prepared.**
+**Status: tagged, not published.** Tag `v4.10.4` and the GitHub Release stand. `publish-npm` failed: Stryker `copyfile` died `EISDIR` on `.claude/skills` directory symlinks. This version was never published to npm. Use 4.10.5.
 
 Read this before you upgrade:
 

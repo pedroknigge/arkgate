@@ -174,10 +174,11 @@ const config = {
     'internal',
     '.gstack',
     '.orderfield',
-    // Directory symlinks (AGY01 catalog). Stryker copyfile dies EISDIR on them.
+    // Directory symlinks (AGY01 catalog + Claude adapter). Stryker copyfile dies EISDIR on them.
     // Keep .grok/hooks so the mutation dry-run still dogfoods repair-capable write.
     '.grok/skills',
     '.agents/skills',
+    '.claude/skills',
     // Local agent worktrees (git-excluded) carry their own symlinked skill
     // catalogs; copying them into the sandbox dies ENOTSUP.
     '.claude/worktrees',

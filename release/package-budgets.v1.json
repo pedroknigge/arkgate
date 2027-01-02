@@ -3,12 +3,12 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1836326,
+      "maxPackedBytes": 1836648,
       "maxUnpackedBytes": 6329469,
       "maxFiles": 367,
       "measuredCandidate": {
-        "version": "4.10.4",
-        "packedBytes": 1748881,
+        "version": "4.10.5",
+        "packedBytes": 1749188,
         "unpackedBytes": 6028065,
         "files": 349
       },
@@ -114,6 +114,14 @@
           "reason": "4.10.4 ships skill-place.mjs, skills doctor, and the Claude adapter catalog",
           "owner": "maintainer",
           "packedBytes": 1748881,
+          "unpackedBytes": 6028065,
+          "files": 349
+        },
+        {
+          "version": "4.10.5",
+          "reason": "4.10.5 records the packed candidate after the unpublished 4.10.4 tag",
+          "owner": "maintainer",
+          "packedBytes": 1749188,
           "unpackedBytes": 6028065,
           "files": 349
         }
