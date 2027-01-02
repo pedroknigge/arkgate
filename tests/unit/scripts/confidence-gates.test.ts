@@ -26,6 +26,13 @@ describe('confidence gate wiring', () => {
     );
   });
 
+  it('keeps Stryker from copyfile-ing directory skill symlinks', () => {
+    const stryker = read('stryker.config.mjs');
+    expect(stryker).toContain("'.agents/skills'");
+    expect(stryker).toContain("'.claude/skills'");
+    expect(stryker).toContain("'.grok/skills'");
+  });
+
   it('keeps mutation group line ranges on the named fail-closed functions', () => {
     const contract = JSON.parse(read('eval/mutation/critical-groups.v1.json')) as {
       groups: Array<{
