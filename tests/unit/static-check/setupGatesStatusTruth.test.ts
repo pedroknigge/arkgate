@@ -302,9 +302,8 @@ describe('help and install output truth', () => {
     expect(catalog.status, catalog.stderr).toBe(0);
     const homeRun = run(ARK_CHECK, ['--root', root, '--install-agent-gates', '--skills-only', '--codex-home'], env);
     expect(homeRun.status, homeRun.stderr).toBe(0);
-    expect(homeRun.stdout).toMatch(/Skip home write/);
-    expect(homeRun.stdout).not.toMatch(/Codex: refreshed home skills/);
-    expect(homeRun.stdout).toMatch(/Codex: home skills not written/);
+    expect(homeRun.stdout).toMatch(/Home skills|Home: refreshed|already current/);
+    expect(fs.existsSync(path.join(home, '.agents', 'skills', 'ark-place', 'SKILL.md'))).toBe(true);
   });
 });
 

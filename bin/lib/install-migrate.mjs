@@ -14,7 +14,6 @@ import { withCompactHost } from './compact-router.mjs';
 import { hookRunner, npxArkgatePrefixLength } from './package-manager.mjs';
 import {
   codexPromptsDir,
-  codexSkillsDir,
   codexConfigPath,
   codexHomeHasOwnOrBrokenArk,
   isTempOrUpgradeRoot,
@@ -647,26 +646,26 @@ export function runInstallAgentGates(args) {
       // Report what the home write actually did (it is skipped when the project catalog exists).
       if (homeResults.some((r) => r.status === 'written')) {
         console.log(
-          `  Codex: refreshed home skills under ${codexSkillsDir()}/<name>/SKILL.md (Codex skill catalog).`
+          '  Home: refreshed skills under ~/.agents/skills/<name>/SKILL.md (canonical home catalog).'
         );
       } else if (homeResults.some((r) => r.status === 'failed')) {
-        console.log(`  Codex: home skills NOT written under ${codexSkillsDir()} (see failures above).`);
+        console.log('  Home: skills NOT written under ~/.agents/skills (see failures above).');
       } else if (homeResults.length === 0) {
         console.log(
-          '  Codex: home skills not written — project .agents/skills is the catalog (Codex reads repo scope).'
+          '  Home: skills not written (temp/upgrade --root does not mutate the default home).'
         );
       } else {
-        console.log(`  Codex: home skills under ${codexSkillsDir()} already current (no changes).`);
+        console.log('  Home: skills under ~/.agents/skills already current (no changes).');
       }
     } else if (tools.has('codex') && skills.length > 0 && !args.compact) {
       console.log(
         '  Codex: project skills at `.agents/skills/<name>/SKILL.md` (Agent Skills REPO scope).'
       );
       console.log(
-        `  Optional multi-project home copy: ${arkCommand(root, 'ark-check', '--install-agent-gates --codex-home')}`
+        `  Optional shared home copy: ${arkCommand(root, 'ark-check', '--install-agent-gates --codex-home')}`
       );
       console.log(
-        `  (writes $CODEX_HOME/skills; legacy flat prompts at ${codexPromptsDir()} are not the skill catalog).`
+        `  (writes ~/.agents/skills; leftover $CODEX_HOME/skills copies are cleaned; legacy flat prompts at ${codexPromptsDir()} are not the skill catalog).`
       );
       // Best-effort note when dead prompts still sit under the repo.
       try {

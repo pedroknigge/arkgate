@@ -3,7 +3,6 @@
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { arkCommand } from '../ark-shared.mjs';
 import {
@@ -12,6 +11,7 @@ import {
 } from './agent-skills-package.mjs';
 import { codexPromptsDir, codexSkillsDir } from './codex-home.mjs';
 import { __packageRoot, isCompactRouterAgentsContent, readJson } from './gate-files.mjs';
+import { cleanup_legacy, install as skillPlaceInstall, resolveHomeDir } from './skill-place.mjs';
 
 /** Alias map so --tools agy installs the antigravity profile. */
 const TOOL_ALIASES = Object.freeze({
@@ -227,7 +227,7 @@ export const KNOWN_TOOLS = [
 // Codex: discovers Agent Skills directories with SKILL.md — repo path is the
 // official `.agents/skills/<name>/SKILL.md` (not dead `.codex/prompts/*.md`).
 // Home install uses `$CODEX_HOME/skills/<name>/SKILL.md` via --codex-home.
-/** Project-canonical Agent Skills catalog (Codex, Cursor, Antigravity, and fx read this). */
+/** Project-canonical Agent Skills catalog (Codex, Cursor, Antigravity, Grok, OpenCode, and fx read this). */
 export const SKILL_CANONICAL_DIR = '.agents/skills';
 
 export function canonicalSkillPath(name) {
@@ -240,24 +240,23 @@ export function canonicalSkillPath(name) {
  * fx loads neither copy when two skills share a name, and it does not follow
  * symbolic links in `~/.fx/skills/`.
  */
-const SKILL_NATIVE_AGENTS_HOSTS = Object.freeze(['codex', 'cursor', 'antigravity', 'fx']);
+const SKILL_NATIVE_AGENTS_HOSTS = Object.freeze([
+  'codex',
+  'cursor',
+  'antigravity',
+  'fx',
+  'grok',
+  'opencode',
+  'gemini',
+]);
 
 /**
- * Hosts that do not scan `.agents/skills`. Adapter is a relative symlink to the
- * canonical catalog so Grok/Claude/OpenCode see the same bytes.
- * Cursor also scans `.claude/skills` — doctor warns; still one body + visible version.
+ * Claude Code does not read `.agents/skills`. Adapter is a relative symlink to
+ * the canonical catalog. Cursor also scans `.claude/skills` — doctor warns.
  */
 const SKILL_ADAPTER_LINKS = Object.freeze({
   claude: (name) => ({
     link: `.claude/skills/${name}`,
-    target: `../../${SKILL_CANONICAL_DIR}/${name}`,
-  }),
-  grok: (name) => ({
-    link: `.grok/skills/${name}`,
-    target: `../../${SKILL_CANONICAL_DIR}/${name}`,
-  }),
-  opencode: (name) => ({
-    link: `.opencode/skills/${name}`,
     target: `../../${SKILL_CANONICAL_DIR}/${name}`,
   }),
 });
@@ -268,10 +267,10 @@ export const SKILL_TOOL_TARGETS = {
   cursor: (name) => canonicalSkillPath(name),
   // Official Codex REPO skill scope (Agent Skills standard).
   codex: (name) => canonicalSkillPath(name),
-  grok: (name) => `.grok/skills/${name}/SKILL.md`,
+  grok: (name) => canonicalSkillPath(name),
   antigravity: (name) => canonicalSkillPath(name),
   fx: (name) => canonicalSkillPath(name),
-  opencode: (name) => `.opencode/skills/${name}/SKILL.md`,
+  opencode: (name) => canonicalSkillPath(name),
   windsurf: (name) => `.windsurf/workflows/${name}.md`,
   cline: (name) => `.clinerules/workflows/${name}.md`,
   copilot: (name) => `.github/prompts/${name}.prompt.md`,
@@ -625,82 +624,32 @@ export function skillTemplates() {
     .map((name) => [path.basename(name, '.md'), fs.readFileSync(path.join(dir, name), 'utf8')]);
 }
 
-/**
- * Point a host-native skills dir at the project canonical catalog.
- * Relative symlink so clones keep working. Fallback copy when the OS refuses links.
- * @returns {'linked'|'copied'|'current'|'skipped-customized'|'missing-canonical'}
- */
-function ensureSkillAdapterLink(root, name, adapter, force = false) {
-  const canonicalDir = path.join(root, SKILL_CANONICAL_DIR, name);
-  const canonicalFile = path.join(canonicalDir, 'SKILL.md');
-  if (!fs.existsSync(canonicalFile)) return 'missing-canonical';
-  const linkPath = path.join(root, adapter.link);
-  fs.mkdirSync(path.dirname(linkPath), { recursive: true });
-  const existing = fs.lstatSync(linkPath, { throwIfNoEntry: false });
-  if (existing?.isSymbolicLink()) {
-    const current = fs.readlinkSync(linkPath).replaceAll('\\', '/');
-    if (current === adapter.target) return 'current';
-    fs.unlinkSync(linkPath);
-  } else if (existing) {
-    const adapterFile = path.join(linkPath, 'SKILL.md');
-    let adapterContent = null;
-    try {
-      adapterContent = fs.readFileSync(adapterFile, 'utf8');
-    } catch {
-      adapterContent = null;
-    }
-    const canonicalContent = fs.readFileSync(canonicalFile, 'utf8');
-    if (
-      !force &&
-      adapterContent &&
-      skillContentIdentity(adapterContent) !== skillContentIdentity(canonicalContent)
-    ) {
-      return 'skipped-customized';
-    }
-    fs.rmSync(linkPath, { recursive: true, force: true });
-  }
-  try {
-    fs.symlinkSync(adapter.target, linkPath);
-    return 'linked';
-  } catch {
-    fs.cpSync(canonicalDir, linkPath, { recursive: true });
-    return 'copied';
-  }
-}
-
 export function linkSkillHostAdapters(root, tools, skillNames, force = false) {
-  const results = [];
-  for (const tool of tools) {
-    const adapterFor = SKILL_ADAPTER_LINKS[tool];
-    if (!adapterFor) continue;
-    for (const name of skillNames) {
-      const adapter = adapterFor(name);
-      results.push({
-        tool,
-        name,
-        status: ensureSkillAdapterLink(root, name, adapter, force),
-        relativePath: `${adapter.link}/SKILL.md`,
-      });
-    }
-  }
-  return results;
+  void tools;
+  void force;
+  const placed = skillPlaceInstall({
+    scope: 'project',
+    projectRoot: root,
+    skillNames,
+    skills: skillNames.map((name) => ({ name })),
+    writeCanonical: false,
+  });
+  return placed.results
+    .filter((row) => row.status && row.status !== 'canonical-written')
+    .map((row) => ({
+      tool: 'claude',
+      name: row.name,
+      status:
+        row.status === 'linked'
+          ? 'linked'
+          : row.status === 'adapter-copy'
+            ? 'copied'
+            : row.status === 'adapter-ok'
+              ? 'current'
+              : row.status,
+      relativePath: row.path ? path.relative(root, row.path) : `.claude/skills/${row.name}`,
+    }));
 }
-
-const HOME_ARK_SKILL_ROOTS = [
-  () => path.join(codexSkillsDir()),
-  () => path.join(os.homedir(), '.claude', 'skills'),
-  () => path.join(os.homedir(), '.grok', 'skills'),
-  // fx reads both home catalogs. A leftover ark-* name beside the project catalog
-  // makes `$ark-*` load neither skill.
-  () =>
-    path.join(
-      process.env.FX_HOME && String(process.env.FX_HOME).trim() !== ''
-        ? path.resolve(process.env.FX_HOME)
-        : path.join(os.homedir(), '.fx'),
-      'skills'
-    ),
-  () => path.join(os.homedir(), '.agents', 'skills'),
-];
 
 function projectHasCanonicalCatalog(root, skillNames) {
   return skillNames.some((name) =>
@@ -724,25 +673,12 @@ export function pruneHomeArkSkillDuplicates(root, skillNames = skillTemplateName
   if (!projectHasCanonicalCatalog(root, names)) {
     return { ok: false, reason: 'no-project-catalog', removed };
   }
-  for (const dirFn of HOME_ARK_SKILL_ROOTS) {
-    const dir = dirFn();
-    for (const name of names) {
-      const skillDir = path.join(dir, name);
-      const stat = fs.lstatSync(skillDir, { throwIfNoEntry: false });
-      if (!stat) continue;
-      fs.rmSync(skillDir, { recursive: true, force: true });
-      removed.push(skillDir);
-    }
-    const catalog = path.join(dir, '.arkgate-catalog.json');
-    const pending = path.join(dir, '.arkgate-catalog.pending.json');
-    for (const meta of [catalog, pending]) {
-      if (fs.existsSync(meta)) {
-        fs.rmSync(meta, { force: true });
-        removed.push(meta);
-      }
-    }
-  }
-  return { ok: true, reason: 'pruned', removed };
+  const cleaned = cleanup_legacy({
+    scope: 'global',
+    skillNames: names,
+  });
+  for (const row of cleaned.moved) removed.push(row.from);
+  return { ok: true, reason: 'pruned', removed, trash: cleaned.trash };
 }
 
 /** Redirect names that no longer ship. Remove their managed project copies. */
@@ -987,12 +923,16 @@ export function assessCodexSkillParity(root) {
   if (skillNames.length === 0) return null;
 
   const packageVersion = arkPackageVersion();
-  const skillsDir = codexSkillsDir();
+  const skillsDir = path.join(resolveHomeDir(), '.agents', 'skills');
   const promptsDir = codexPromptsDir();
   const repoSkill = (name) => path.join(root, SKILL_TOOL_TARGETS.codex(name));
   const repoLegacy = (name) => path.join(root, '.codex', 'prompts', `${name}.md`);
   const homeSkill = (name) => path.join(skillsDir, name, 'SKILL.md');
-  const homeLegacy = (name) => path.join(promptsDir, `${name}.md`);
+  const homeLegacy = (name) => {
+    const prompt = path.join(promptsDir, `${name}.md`);
+    if (fs.existsSync(prompt)) return prompt;
+    return path.join(codexSkillsDir(), name, 'SKILL.md');
+  };
 
   const repo = assessSkillCatalogParity(skillNames, repoSkill, packageVersion, {
     legacyFile: repoLegacy,

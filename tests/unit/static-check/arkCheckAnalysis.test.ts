@@ -296,7 +296,7 @@ describe('ark-check monorepo tsconfig resolution', () => {
     expect(fs.existsSync(path.join(root, 'ark.config.json'))).toBe(false);
   });
 
-  it('--codex-home installs the /ark-* skills into $CODEX_HOME/skills/<name>/SKILL.md', () => {
+  it('--codex-home installs the /ark-* skills into ~/.agents/skills/<name>/SKILL.md', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-cxh-'));
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# AGENTS\n');
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-cxhome-'));
@@ -307,8 +307,8 @@ describe('ark-check monorepo tsconfig resolution', () => {
     );
     expect(output).toContain('requires every shared-catalog writer to use ArkGate 4.2.0+');
     expect(output).toContain('pre-4.2 --codex-home ignores this catalog');
-    expect(output).toContain('Skip home write');
     expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-place', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(process.env.HOME as string, '.agents', 'skills', 'ark-place', 'SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(codexHome, 'skills', 'ark-place', 'SKILL.md'))).toBe(false);
     expect(fs.existsSync(path.join(codexHome, 'prompts', 'ark-place.md'))).toBe(false);
   });
@@ -379,9 +379,9 @@ describe('ark-check monorepo tsconfig resolution', () => {
       JSON.stringify({ include: ['src'], layers: [{ name: 'DomainModel', patterns: ['src/domain/**'] }], rules: [] })
     );
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-cxghome-'));
-    fs.mkdirSync(path.join(codexHome, 'skills', 'ark-place'), { recursive: true });
+    fs.mkdirSync(path.join(process.env.HOME as string, '.agents', 'skills', 'ark-place'), { recursive: true });
     fs.writeFileSync(
-      path.join(codexHome, 'skills', 'ark-place', 'SKILL.md'),
+      path.join(process.env.HOME as string, '.agents', 'skills', 'ark-place', 'SKILL.md'),
       '---\nname: ark-place\narkVersion: 1.0.0\n---\nbody\n'
     );
     const out = execFileSync(

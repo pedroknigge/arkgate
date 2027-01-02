@@ -501,7 +501,7 @@ describe('skill-install direct module contract', () => {
       legacyPromptsOnly: false,
     });
 
-    const skillsDir = path.join(codexHome, 'skills');
+    const skillsDir = path.join(process.env.HOME as string, '.agents', 'skills');
     const catalog = path.join(skillsDir, '.arkgate-catalog.json');
     writeAbsolute(
       catalog,
@@ -835,5 +835,25 @@ describe('retired project skill copies', () => {
     expect(fs.existsSync(path.join(root, '.claude/skills/ark-fix'))).toBe(false);
     expect(fs.existsSync(path.join(root, '.claude/skills/ark-loop/SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(root, '.claude/skills/ark-place/SKILL.md'))).toBe(true);
+  });
+});
+
+describe('skill install contract v1 placement', () => {
+  it('project install keeps one canonical copy and a Claude adapter only', () => {
+    const root = temporaryRoot('ark-contract-project-');
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    const result = runSkillsOnlyRefresh(root);
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    const names = skillTemplateNames();
+    for (const name of names) {
+      const canonical = path.join(root, '.agents', 'skills', name);
+      expect(fs.lstatSync(canonical).isDirectory()).toBe(true);
+      const adapter = path.join(root, '.claude', 'skills', name);
+      expect(fs.lstatSync(adapter).isSymbolicLink()).toBe(true);
+      expect(fs.readlinkSync(adapter).replaceAll('\\', '/')).toBe(`../../.agents/skills/${name}`);
+      expect(fs.existsSync(path.join(root, '.grok', 'skills', name))).toBe(false);
+      expect(fs.existsSync(path.join(root, '.opencode', 'skills', name))).toBe(false);
+      expect(fs.existsSync(path.join(root, '.fx', 'skills', name))).toBe(false);
+    }
   });
 });

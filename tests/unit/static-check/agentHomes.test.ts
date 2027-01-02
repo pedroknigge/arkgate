@@ -62,11 +62,11 @@ describe('agent home catalogs (Claude / Grok)', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('detectAgentHomeGaps reports stale Claude home skills', () => {
+  it('detectAgentHomeGaps reports stale canonical home skills', () => {
     const root = tempRoot('ark-stale-home-proj-');
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# x\n');
-    const claudeHome = tempRoot('ark-stale-claude-');
-    const skillDir = path.join(claudeHome, 'skills', 'ark-place');
+    const home = tempRoot('ark-stale-agents-');
+    const skillDir = path.join(home, '.agents', 'skills', 'ark-place');
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillDir, 'SKILL.md'),
@@ -74,15 +74,13 @@ describe('agent home catalogs (Claude / Grok)', () => {
     );
     const gaps = detectAgentHomeGaps(root, {
       ...process.env,
-      CLAUDE_HOME: claudeHome,
-      GROK_HOME: tempRoot('ark-stale-grok-empty-'),
-      ANTIGRAVITY_HOME: tempRoot('ark-stale-agy-empty-'),
+      HOME: home,
     });
-    expect(gaps.some((g) => g.host === 'claude' && g.stale > 0)).toBe(true);
+    expect(gaps.some((g) => g.stale > 0)).toBe(true);
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('--claude-home skips home write when the project catalog exists', () => {
+  it('--claude-home writes the canonical home catalog even when the project catalog exists', () => {
     const root = tempRoot('ark-claude-home-install-');
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# x\n');
     fs.writeFileSync(
@@ -114,12 +112,13 @@ describe('agent home catalogs (Claude / Grok)', () => {
       }
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(result.stdout).toMatch(/Skip Claude\/Grok(?:\/fx)? home skill write/i);
     expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-upgrade', 'SKILL.md'))).toBe(
       true
     );
-    const installed = path.join(claudeHome, 'skills', 'ark-upgrade', 'SKILL.md');
-    expect(fs.existsSync(installed)).toBe(false);
+    const home = process.env.HOME as string;
+    const installed = path.join(home, '.agents', 'skills', 'ark-upgrade', 'SKILL.md');
+    expect(fs.existsSync(installed)).toBe(true);
+    expect(fs.lstatSync(path.join(claudeHome, 'skills', 'ark-upgrade')).isSymbolicLink()).toBe(true);
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -132,35 +131,15 @@ describe('agent home catalogs (Claude / Grok)', () => {
       force: true,
       claudeHome: true,
       json: true,
-      env: { ...process.env, CLAUDE_HOME: '' },
+      env: { ...process.env, HOME: os.userInfo().homedir, CLAUDE_HOME: '' },
     });
     expect(results).toEqual([
-      expect.objectContaining({ host: 'claude', skipped: true, reason: 'temp-root-default-home' }),
+      expect.objectContaining({ host: 'agents', skipped: true, reason: 'temp-root-default-home' }),
     ]);
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('detectAgentHomeGaps reports stale Antigravity home skills', () => {
-    const root = tempRoot('ark-stale-agy-proj-');
-    fs.writeFileSync(path.join(root, 'AGENTS.md'), '# x\n');
-    const agyHome = tempRoot('ark-stale-agy-');
-    const skillDir = path.join(agyHome, 'skills', 'ark-place');
-    fs.mkdirSync(skillDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(skillDir, 'SKILL.md'),
-      '---\nname: ark-place\narkVersion: 2.6.1\n---\n# ancient body that will not match the template\n'
-    );
-    const gaps = detectAgentHomeGaps(root, {
-      ...process.env,
-      CLAUDE_HOME: tempRoot('ark-stale-agy-claude-empty-'),
-      GROK_HOME: tempRoot('ark-stale-agy-grok-empty-'),
-      ANTIGRAVITY_HOME: agyHome,
-    });
-    expect(gaps.some((g) => g.host === 'antigravity' && g.stale > 0)).toBe(true);
-    fs.rmSync(root, { recursive: true, force: true });
-  });
-
-  it('--antigravity-home writes ~/.gemini/config/skills even when the project catalog exists', () => {
+  it('--antigravity-home writes ~/.agents/skills even when the project catalog exists', () => {
     const root = tempRoot('ark-agy-home-install-');
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# x\n');
     fs.writeFileSync(
@@ -200,8 +179,9 @@ describe('agent home catalogs (Claude / Grok)', () => {
     expect(fs.existsSync(path.join(root, '.agents', 'skills', 'ark-upgrade', 'SKILL.md'))).toBe(
       true
     );
-    const installed = path.join(agyHome, 'skills', 'ark-upgrade', 'SKILL.md');
+    const installed = path.join(process.env.HOME as string, '.agents', 'skills', 'ark-upgrade', 'SKILL.md');
     expect(fs.existsSync(installed)).toBe(true);
+    expect(fs.existsSync(path.join(agyHome, 'skills', 'ark-upgrade', 'SKILL.md'))).toBe(false);
     fs.rmSync(root, { recursive: true, force: true });
   });
 });

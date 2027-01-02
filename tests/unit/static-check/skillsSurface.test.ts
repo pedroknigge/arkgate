@@ -62,7 +62,7 @@ describe('active agent host detection', () => {
     expect(normalizeToolsList('agy')).toEqual(['antigravity']);
     expect(normalizeToolsList('agy,opencode')).toEqual(['antigravity', 'opencode']);
     expect(SKILL_TOOL_TARGETS.antigravity('ark-place')).toBe('.agents/skills/ark-place/SKILL.md');
-    expect(SKILL_TOOL_TARGETS.opencode('ark-place')).toBe('.opencode/skills/ark-place/SKILL.md');
+    expect(SKILL_TOOL_TARGETS.opencode('ark-place')).toBe('.agents/skills/ark-place/SKILL.md');
     expect(SKILL_TOOL_TARGETS.fx('ark-place')).toBe('.agents/skills/ark-place/SKILL.md');
   });
 
@@ -258,7 +258,7 @@ describe('agentInstructions routing table', () => {
 describe('Codex skill catalog targets + AGENTS.md verification', () => {
   it('maps Codex to .agents/skills/<name>/SKILL.md (not flat .codex/prompts)', () => {
     expect(SKILL_TOOL_TARGETS.codex('ark-explore')).toBe('.agents/skills/ark-explore/SKILL.md');
-    expect(SKILL_TOOL_TARGETS.grok('ark-explore')).toBe('.grok/skills/ark-explore/SKILL.md');
+    expect(SKILL_TOOL_TARGETS.grok('ark-explore')).toBe('.agents/skills/ark-explore/SKILL.md');
     expect(SKILL_TOOL_TARGETS.claude('ark-explore')).toBe('.claude/skills/ark-explore/SKILL.md');
   });
 

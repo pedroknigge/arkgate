@@ -57,6 +57,7 @@ Usage:
   arkgate preflight --changes <change-set.json> [--change-map <map.json>] [--root <project>] [--config ark.config.json] [--manifest <manifest.json>] [--tsconfig <tsconfig.json>] [--json]
   arkgate status  [--root <project>] [--config ark.config.json] [--json] [--vs <git-ref>]
               [--expected-root <abs>] [--expected-project-id sha256:…] [--tools <host>]
+  arkgate skills doctor [--fix] [--global|--project] [--root PATH] [--json]
   arkgate agents-md [--root <project>] [--config ark.config.json] [--write] [--check] [--stdout] [--json]
                 [--tools <host>]
 
@@ -327,7 +328,7 @@ export function checkUsageAll() {
     '(instruction-tier rule files derived from the same contract).',
     'It also installs the /ark-* skills shipped in templates/agent-skills/ into each',
     'detected tool\'s command location (.agents/skills/ canonical catalog;',
-    '.claude/skills/ and .grok/skills/ adapters; .windsurf/workflows/,',
+    '.claude/skills/ adapter only; .windsurf/workflows/,',
     '.clinerules/workflows/, .github/prompts/).',
     'Kiro, Roo, Continue, and Gemini have no command mechanism and receive only their',
     'rule file. Existing files are never overwritten without --force, so re-running',

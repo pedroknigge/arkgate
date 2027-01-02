@@ -274,8 +274,10 @@ npx arkgate-check --strict-merge   # CI / required status
 npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigravity
 # optional: also register the advisory Ark MCP server (one more process per agent session)
 # npx arkgate-check --install-agent-gates --tools claude --with-mcp
-# optional: refresh shared home skills (Claude/Grok/Antigravity/Codex; never downgrades)
+# optional: refresh shared home skills at ~/.agents/skills (never downgrades)
 # npx arkgate-check --install-agent-gates --skills-only --agent-homes --force
+npx arkgate skills doctor          # list duplicate / legacy skill copies (dry run)
+npx arkgate skills doctor --fix    # move owned leftovers to .agents/.skill-trash/
 # optional: closed skill catalog via Agent Skills ecosystem (ARK_SKILL_NAMES)
 # npx skills add ./node_modules/arkgate/templates/agent-skills
 # optional ArkRun: poll the loopback inspector (ANSI TUI — not a gate)
