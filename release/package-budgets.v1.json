@@ -3,14 +3,14 @@
   "packages": {
     "gate": {
       "path": ".",
-      "maxPackedBytes": 1822828,
-      "maxUnpackedBytes": 6291781,
-      "maxFiles": 365,
+      "maxPackedBytes": 1836326,
+      "maxUnpackedBytes": 6329469,
+      "maxFiles": 367,
       "measuredCandidate": {
-        "version": "4.10.3",
-        "packedBytes": 1736026,
-        "unpackedBytes": 5992172,
-        "files": 347
+        "version": "4.10.4",
+        "packedBytes": 1748881,
+        "unpackedBytes": 6028065,
+        "files": 349
       },
       "approvals": [
         {
@@ -108,6 +108,14 @@
           "packedBytes": 1736026,
           "unpackedBytes": 5992172,
           "files": 347
+        },
+        {
+          "version": "4.10.4",
+          "reason": "4.10.4 ships skill-place.mjs, skills doctor, and the Claude adapter catalog",
+          "owner": "maintainer",
+          "packedBytes": 1748881,
+          "unpackedBytes": 6028065,
+          "files": 349
         }
       ]
     }

@@ -3,6 +3,30 @@
 All notable changes to ArkGate (`arkgate`; formerly `ark-runtime-kernel`) are documented here or
 in the immutable pre-2.0 archive linked below.
 
+## 4.10.4 — 2027-01-02
+
+Patch release — skill install keeps one real copy per `/ark-*` skill in `.agents/skills`, Claude Code gets a symlink adapter, leftover host-folder copies move to trash, and `arkgate skills doctor` lists duplicates (#456). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
+
+**Status: prepared.**
+
+Read this before you upgrade:
+
+- **Skills.** Project catalogs stay at `.agents/skills/<name>/`. Home catalogs move to `~/.agents/skills/<name>/`. Claude Code still reads `.claude/skills/<name>` through a symlink to that catalog.
+- **Upgrade leftovers.** Run `npx arkgate skills doctor` to list duplicate or legacy copies. `npx arkgate skills doctor --fix` moves owned leftovers into `.agents/.skill-trash/<stamp>/`. Restore by moving a folder back.
+- **Hosts.** Do not keep a second real copy under `.grok/skills`, `.fx/skills`, `.opencode/skills`, or `~/.gemini/config/skills`. Those hosts read `.agents/skills`.
+
+### Added
+
+- `arkgate skills doctor [--fix] [--json] [--global|--project] [--root PATH]`. Dry run by default. Exit 0 clean, 1 findings, 2 usage error (#456).
+- vendored skill placement module `bin/lib/skill-place.mjs` with install, cleanup, doctor, and uninstall (#456).
+
+### Changed
+
+- home skill install writes one real copy at `~/.agents/skills` and a Claude adapter when Claude is present. It no longer writes `~/.claude/skills` real copies, `~/.grok/skills`, `~/.fx/skills`, or `~/.gemini/config/skills` (#456).
+- project skill install writes `.agents/skills` and a Claude adapter. Grok and OpenCode read `.agents/skills`; leftover `.grok/skills` and `.opencode/skills` copies are cleaned (#456).
+- `--codex-home`, `--claude-home`, `--grok-home`, `--antigravity-home`, `--fx-home`, and `--agent-homes` refresh the canonical home catalog. The monotonic never-downgrade rule stays on that copy. Temp/upgrade `--root` still does not mutate the default home (#456).
+- owned duplicate, legacy, redundant, and broken skill paths move to trash. Foreign folders are left alone (#456).
+
 ## 4.10.3 — 2026-12-28
 
 Patch release — the MCP server is opt-in, hooks and `ark-check` use much less CPU and memory, `ark upgrade` finishes in one command, and shell writes get a check at the end of the turn (#398, #399, #450, #451). No `schemaVersion` bump. No required config migration. Does not close `K01` / `Z09`.
