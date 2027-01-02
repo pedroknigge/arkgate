@@ -156,7 +156,7 @@ describe('Codex skill parity + legacy prompts', () => {
     const root = mk();
     writeAgents(root);
     const codexHome = mk('ark-cxstale-');
-    const skillDir = path.join(codexHome, 'skills', 'ark-place');
+    const skillDir = path.join(process.env.HOME as string, '.agents', 'skills', 'ark-place');
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillDir, 'SKILL.md'),

@@ -284,9 +284,9 @@ function main() {
 }
 
 /**
- * This library git tree dogfoods the same catalog Antigravity/Codex/Cursor read
- * (`.agents/skills`) and the Grok adapter (`.grok/skills`). Relative symlinks so
- * `templates/skills` remains the authoring source; generate after a body edit.
+ * This library git tree dogfoods the same catalog Antigravity/Codex/Cursor/Grok
+ * read (`.agents/skills`) and the Claude adapter (`.claude/skills`). Relative
+ * symlinks so `templates/skills` remains the authoring source.
  */
 const DOGFOOD_SKILL_LINKS = [
   {
@@ -294,7 +294,7 @@ const DOGFOOD_SKILL_LINKS = [
     targetFor: (name) => `../../${AGENT_SKILLS_PACKAGE_RELATIVE_ROOT}/${name}`,
   },
   {
-    dir: '.grok/skills',
+    dir: '.claude/skills',
     targetFor: (name) => `../../.agents/skills/${name}`,
   },
 ];
@@ -343,6 +343,23 @@ function checkProductCapacity(check) {
 
 function ensureDogfoodSkillLinks(check) {
   let drift = false;
+  const grokDir = path.join(root, '.grok', 'skills');
+  if (fs.existsSync(grokDir)) {
+    for (const name of ARK_SKILL_NAMES) {
+      const leftover = path.join(grokDir, name);
+      if (!fs.lstatSync(leftover, { throwIfNoEntry: false })) continue;
+      const relative = path.relative(root, leftover);
+      if (check) {
+        console.error(
+          `✖ ${relative} is a leftover Grok adapter. Grok reads .agents/skills. Run npm run generate:agent-skills.`
+        );
+        drift = true;
+        continue;
+      }
+      fs.rmSync(leftover, { recursive: true, force: true });
+      console.log(`Removed leftover ${relative}`);
+    }
+  }
   for (const { dir, targetFor } of DOGFOOD_SKILL_LINKS) {
     const absDir = path.join(root, dir);
     if (!check) fs.mkdirSync(absDir, { recursive: true });

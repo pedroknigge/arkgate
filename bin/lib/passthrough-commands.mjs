@@ -23,7 +23,7 @@ export const MCP_COMMANDS = Object.freeze(['mcp', 'arkgate-mcp', 'ark-mcp']);
 
 /** First positional arguments whose remaining argv belongs to another executable. */
 export function isPassthroughCommand(command) {
-  return command === 'dashboard' || command === 'report' || MCP_COMMANDS.includes(command);
+  return command === 'dashboard' || command === 'report' || command === 'skills' || MCP_COMMANDS.includes(command);
 }
 
 export function isMcpCommand(command) {

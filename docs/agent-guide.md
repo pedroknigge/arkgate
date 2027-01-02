@@ -252,13 +252,13 @@ npx arkgate-check --install-agent-gates --tools claude,cursor,codex,grok,antigra
 
 | Host | Hook paths (+ registration with `--with-mcp`) | Skills path |
 |------|------------------|-------------|
-| Claude Code | `.claude/settings.json` (+ `.mcp.json`) | Repo `.claude/skills/`; home `$CLAUDE_HOME/skills` |
+| Claude Code | `.claude/settings.json` (+ `.mcp.json`) | Adapter `.claude/skills/` → `.agents/skills/`; home adapter under `~/.claude/skills` |
 | Cursor | `.cursor/hooks.json`, `.cursor/rules/ark.mdc` (+ `.cursor/mcp.json`) | Repo `.agents/skills/` |
-| OpenAI Codex | `.codex/hooks.json` (+ `.codex/config.toml`, not runtime-active until restart + identity match) | Repo `.agents/skills/`; home `$CODEX_HOME/skills` |
-| Grok Build | `.grok/hooks/ark-write-gate.json` (+ `.grok/config.toml`) | Repo `.grok/skills/`; home `$GROK_HOME/skills` |
-| Antigravity | `.agents/hooks.json` (+ `.agents/mcp_config.json`) | Repo `.agents/skills/`; home `$ANTIGRAVITY_HOME/skills` |
-| OpenCode | No hook: CLI + CI (+ `opencode.json`, advisory) | `.opencode/skills/` |
-| fx | No hook on stable: CLI + CI (+ `.mcp.json` command array, advisory) | Repo `.agents/skills/`; home `$FX_HOME/skills` as real copies |
+| OpenAI Codex | `.codex/hooks.json` (+ `.codex/config.toml`, not runtime-active until restart + identity match) | Repo `.agents/skills/`; home `~/.agents/skills` |
+| Grok Build | `.grok/hooks/ark-write-gate.json` (+ `.grok/config.toml`) | Repo `.agents/skills/`; home `~/.agents/skills` |
+| Antigravity | `.agents/hooks.json` (+ `.agents/mcp_config.json`) | Repo `.agents/skills/`; home `~/.agents/skills` |
+| OpenCode | No hook: CLI + CI (+ `opencode.json`, advisory) | Repo `.agents/skills/` |
+| fx | No hook on stable: CLI + CI (+ `.mcp.json` command array, advisory) | Repo `.agents/skills/`; home `~/.agents/skills` |
 
 A path reference, not a guarantee table — full setups: [ai-gates.md](ai-gates.md). Repo catalogs stay pinned and isolated; shared **home** catalogs are the machine floor (latest additive, never downgrade). Absent home trees are normal — doctor stays quiet.
 
@@ -266,12 +266,24 @@ A path reference, not a guarantee table — full setups: [ai-gates.md](ai-gates.
 
 **Closed catalog** (`ARK_SKILL_NAMES`): first-class doors only. The *set* must exercise Layers + ArkRules + ArkRun + ArkOrder and route (when / not when / handoff). First-class **`/ark-order`**; the ACS05 freeze was opened for that door ([ADR 0036](adr/0036-skill-catalog-product-capacity.md)); Domain still closes the list — add a name only with a live ROADMAP item. Filter: **Contener · Guiar · Ordenar**. Skills never decide pass/fail.
 
-Two channels: **Ark install** (`--install-agent-gates`: catalogs + hooks/CI, MCP only with `--with-mcp`) and the **Agent Skills ecosystem** (`npx skills add`). Authoring source: flat `templates/skills/<name>.md`; generated 1:1 package root `templates/agent-skills/<name>/SKILL.md`; drift guard `npm run check:agent-skills`.
+Copy-paste agent prompt first:
+
+```text
+Install ArkGate skills with one real copy per skill in .agents/skills. Claude Code gets a symlink adapter only. Do not write .fx/skills, .grok/skills, or other host skill folders. Then run: npx arkgate-check --install-agent-gates --skills-only --force && npx arkgate skills doctor
+```
+
+Then per-platform commands:
 
 ```bash
 npx ark-check --install-agent-gates --skills-only --force      # Ark expert pack
 npx skills add ./node_modules/arkgate/templates/agent-skills   # ecosystem
+npx arkgate skills doctor                                     # list duplicates (dry run)
+npx arkgate skills doctor --fix                               # move owned leftovers to trash
 ```
+
+Trash lives at `~/.agents/.skill-trash/<YYYYmmdd-HHMMSS>/` (project: `.agents/.skill-trash/…`). Restore by moving a folder back to its original path.
+
+Two channels: **Ark install** (`--install-agent-gates`: catalogs + hooks/CI, MCP only with `--with-mcp`) and the **Agent Skills ecosystem** (`npx skills add`). Authoring source: flat `templates/skills/<name>.md`; generated 1:1 package root `templates/agent-skills/<name>/SKILL.md`; drift guard `npm run check:agent-skills`.
 
 First-class names: `ark-adopt`, `ark-autopilot`, `ark-coverage`, `ark-explain`, `ark-explore`, `ark-order`, `ark-place`, `ark-runtime`, `ark-upgrade`. The old redirect names (`ark-architect`, `ark-contract`, `ark-fix`, `ark-loop`, `ark-think`) are retired. Root API: `ARK_SKILL_NAMES` / `ARK_FIRST_CLASS_SKILL_NAMES` / `validateAgentSkillsPackage`.
 

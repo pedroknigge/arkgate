@@ -646,7 +646,7 @@ jobs:
       // One project catalog. Cursor/Codex/Antigravity read `.agents/skills`.
       expect(fs.existsSync(path.join(root, `.agents/skills/${name}/SKILL.md`))).toBe(true);
       expect(fs.existsSync(path.join(root, `.codex/prompts/${name}.md`))).toBe(false);
-      expect(fs.existsSync(path.join(root, `.grok/skills/${name}/SKILL.md`))).toBe(true);
+      expect(fs.existsSync(path.join(root, `.grok/skills/${name}/SKILL.md`))).toBe(false);
       expect(fs.existsSync(path.join(root, `.windsurf/workflows/${name}.md`))).toBe(true);
       expect(fs.existsSync(path.join(root, `.clinerules/workflows/${name}.md`))).toBe(true);
       expect(fs.existsSync(path.join(root, `.github/prompts/${name}.prompt.md`))).toBe(true);
@@ -683,16 +683,17 @@ jobs:
   it('preserves existing skill files unless --force is passed', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-agent-gates-skills-force-'));
     const target = path.join(root, '.claude/skills/ark-coverage/SKILL.md');
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, 'customized\n');
+    const canonical = path.join(root, '.agents/skills/ark-coverage/SKILL.md');
+    fs.mkdirSync(path.dirname(canonical), { recursive: true });
+    fs.writeFileSync(canonical, 'customized\n');
 
     const skipped = runInstallAgentGates(root, ['--tools', 'claude']);
     expect(skipped.status).toBe(0);
-    expect(fs.readFileSync(target, 'utf8')).toBe('customized\n');
+    expect(fs.readFileSync(canonical, 'utf8')).toBe('customized\n');
 
     const forced = runInstallAgentGates(root, ['--tools', 'claude', '--force']);
     expect(forced.status).toBe(0);
-    expect(fs.readFileSync(target, 'utf8')).toContain('name: ark-coverage');
+    expect(fs.readFileSync(canonical, 'utf8')).toContain('name: ark-coverage');
   });
 
   it('--skills-only refreshes just the skills, leaving gate files untouched', () => {

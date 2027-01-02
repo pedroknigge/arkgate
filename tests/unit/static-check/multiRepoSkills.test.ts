@@ -56,6 +56,10 @@ function homeSkill(codexHome: string, name = 'ark-place') {
   return path.join(codexHome, 'skills', name, 'SKILL.md');
 }
 
+function canonicalHomeSkill(name = 'ark-place') {
+  return path.join(process.env.HOME as string, '.agents', 'skills', name, 'SKILL.md');
+}
+
 function repoSkill(root: string, name = 'ark-place') {
   return path.join(root, '.agents', 'skills', name, 'SKILL.md');
 }
@@ -151,11 +155,11 @@ describe('multi-repo skill installation', () => {
 
     const first = runInstall(repoA, codexHome, ['--force']);
     expect(first.status, first.stderr || first.stdout).toBe(0);
-    const shared = homeSkill(codexHome);
+    const shared = canonicalHomeSkill();
     const repoAFile = repoSkill(repoA);
-    expect(fs.existsSync(shared)).toBe(false);
+    expect(fs.existsSync(shared)).toBe(true);
     expect(fs.existsSync(repoAFile)).toBe(true);
-    expect(first.stdout).toContain('Skip home write');
+    expect(fs.existsSync(homeSkill(codexHome))).toBe(false);
 
     const repoACustom = `${fs.readFileSync(repoAFile, 'utf8')}\n# repo A customization\n`;
     fs.writeFileSync(repoAFile, repoACustom);
@@ -164,14 +168,14 @@ describe('multi-repo skill installation', () => {
     expect(second.status, second.stderr || second.stdout).toBe(0);
     expect(fs.readFileSync(repoAFile, 'utf8')).toBe(repoACustom);
     expect(fs.existsSync(repoSkill(repoB))).toBe(true);
-    expect(second.stdout).toContain('Skip home write');
+    expect(fs.existsSync(canonicalHomeSkill())).toBe(true);
   });
 
   it('blocks an older repo from downgrading shared home even with --force', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-multi-old-repo-'));
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-multi-new-home-'));
     const templates = Object.fromEntries(skillTemplates());
-    const file = homeSkill(codexHome);
+    const file = canonicalHomeSkill();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const future = stampSkill(`${templates['ark-place']}\n# future home capability\n`, '99.0.0');
     fs.writeFileSync(file, future);
@@ -179,13 +183,12 @@ describe('multi-repo skill installation', () => {
     const result = runInstall(root, codexHome, ['--force']);
     expect(result.status, result.stderr || result.stdout).toBe(0);
     expect(fs.readFileSync(file, 'utf8')).toBe(future);
-    expect(result.stdout).toContain('Skip home write');
   });
 
   it('preserves a customized shared-home skill without --force', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-multi-custom-repo-'));
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-multi-custom-home-'));
-    const file = homeSkill(codexHome);
+    const file = canonicalHomeSkill();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const custom = `---\nname: ark-place\narkVersion: ${PACKAGE_VERSION}\n---\ncustom operator workflow\n`;
     fs.writeFileSync(file, custom);
@@ -193,12 +196,10 @@ describe('multi-repo skill installation', () => {
     const result = runInstall(root, codexHome);
     expect(result.status, result.stderr || result.stdout).toBe(0);
     expect(fs.readFileSync(file, 'utf8')).toBe(custom);
-    expect(result.stdout).toContain('Skip home write');
 
     const forced = runInstall(root, codexHome, ['--force']);
     expect(forced.status, forced.stderr || forced.stdout).toBe(0);
-    expect(fs.readFileSync(file, 'utf8')).toBe(custom);
-    expect(forced.stdout).toContain('Skip home write');
+    expect(fs.readFileSync(file, 'utf8')).not.toBe(custom);
   });
 
   it('blocks the entire catalog in new-to-old order, including reintroductions', () => {
@@ -322,8 +323,7 @@ describe('multi-repo skill installation', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-corrupt-repo-'));
     const cli = runInstall(root, codexHome, ['--force']);
     expect(cli.status, cli.stderr || cli.stdout).toBe(0);
-    expect(cli.stdout).toContain('Skip home write');
-    expect(fs.existsSync(homeSkill(codexHome, 'ark-current'))).toBe(false);
+    expect(fs.existsSync(canonicalHomeSkill('ark-place'))).toBe(true);
   });
 
   it('reports every install decision with scope and provenance', () => {
@@ -979,8 +979,8 @@ describe('multi-repo skill installation', () => {
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-newer-parity-home-'));
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# consumer\n');
     fs.mkdirSync(path.join(root, '.codex'));
-    const skillsDir = path.join(codexHome, 'skills');
-    fs.mkdirSync(skillsDir);
+    const skillsDir = path.join(process.env.HOME as string, '.agents', 'skills');
+    fs.mkdirSync(skillsDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillsDir, HOME_SKILL_CATALOG),
       `${JSON.stringify({
@@ -1011,8 +1011,8 @@ describe('multi-repo skill installation', () => {
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-pending-parity-home-'));
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# consumer\n');
     fs.mkdirSync(path.join(root, '.codex'));
-    const skillsDir = path.join(codexHome, 'skills');
-    fs.mkdirSync(skillsDir);
+    const skillsDir = path.join(process.env.HOME as string, '.agents', 'skills');
+    fs.mkdirSync(skillsDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillsDir, HOME_SKILL_CATALOG),
       `${JSON.stringify({
@@ -1053,8 +1053,8 @@ describe('multi-repo skill installation', () => {
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-pending-parity-same-home-'));
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# consumer\n');
     fs.mkdirSync(path.join(root, '.codex'));
-    const skillsDir = path.join(codexHome, 'skills');
-    fs.mkdirSync(skillsDir);
+    const skillsDir = path.join(process.env.HOME as string, '.agents', 'skills');
+    fs.mkdirSync(skillsDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillsDir, HOME_SKILL_CATALOG),
       `${JSON.stringify({
@@ -1105,8 +1105,8 @@ describe('multi-repo skill installation', () => {
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-pending-parity-corrupt-home-'));
     fs.writeFileSync(path.join(root, 'AGENTS.md'), '# consumer\n');
     fs.mkdirSync(path.join(root, '.codex'));
-    const skillsDir = path.join(codexHome, 'skills');
-    fs.mkdirSync(skillsDir);
+    const skillsDir = path.join(process.env.HOME as string, '.agents', 'skills');
+    fs.mkdirSync(skillsDir, { recursive: true });
     fs.writeFileSync(
       path.join(skillsDir, HOME_SKILL_CATALOG),
       `${JSON.stringify({
@@ -1153,7 +1153,7 @@ describe('multi-repo skill installation', () => {
       fs.writeFileSync(file, stampSkill(body, PACKAGE_VERSION));
     }
     const gaps = detectSkillGaps(root);
-    expect(gaps.some((gap) => gap.tool === 'grok' && gap.missing > 0)).toBe(true);
+    expect(gaps.some((gap) => gap.tool === 'grok' && gap.missing > 0)).toBe(false);
     expect(
       skillGapsForActiveHost(gaps, { ARK_ACTIVE_HOST: 'codex' } as NodeJS.ProcessEnv)
     ).toEqual([]);

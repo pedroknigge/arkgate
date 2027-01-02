@@ -49,6 +49,7 @@ import {
   renderChangePreflight,
 } from './lib/prepare-change.mjs';
 import { runStatusCommand } from './lib/status-command.mjs';
+import { runSkillsCommand } from './lib/skills-command.mjs';
 import { runAgentProjectionCommand } from './lib/agent-projection-command.mjs';
 import { setupUsage, setupUsageAll, upgradeUsage } from './lib/first-run-help.mjs';
 import { runUpstreamReportCommand } from './lib/upstream-report.mjs';
@@ -829,9 +830,8 @@ async function main() {
     return 0;
   }
 
-  if (args.command === 'dashboard') {
-    return runDashboard(args.passthrough);
-  }
+  if (args.command === 'dashboard') return runDashboard(args.passthrough);
+  if (args.command === 'skills') return runSkillsCommand(args.passthrough);
 
   if ((args.requireWriteHook || args.withMcp) && !['start', 'init'].includes(args.command)) {
     console.error('--require-write-hook and --with-mcp are supported by ark start and ark init.');

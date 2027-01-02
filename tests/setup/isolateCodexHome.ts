@@ -1,6 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { beforeEach } from 'vitest';
+
+const TEST_USER_HOME_ENV = 'ARK_VITEST_USER_HOME';
+let isolatedUserHome = process.env[TEST_USER_HOME_ENV];
+if (!isolatedUserHome) {
+  isolatedUserHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ark-vitest-user-home-'));
+  process.env[TEST_USER_HOME_ENV] = isolatedUserHome;
+  process.once('exit', () => fs.rmSync(isolatedUserHome, { recursive: true, force: true }));
+}
+process.env.HOME = isolatedUserHome;
+beforeEach(() => {
+  fs.rmSync(path.join(isolatedUserHome, '.agents'), { recursive: true, force: true });
+  fs.rmSync(path.join(isolatedUserHome, '.claude', 'skills'), { recursive: true, force: true });
+});
 
 const TEST_HOME_ENV = 'ARK_VITEST_CODEX_HOME';
 let isolatedHome = process.env[TEST_HOME_ENV];

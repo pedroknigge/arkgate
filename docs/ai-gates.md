@@ -747,28 +747,34 @@ severity **info**, marked `deferred: true`, and omitted from doctor **Primary ne
 `/ark-upgrade` on Grok/Claude is not Incomplete because of them. **Temp/upgrade primary roots**
 stay fail-closed urgent (rewritten, not multi-project).
 
-### Shared Claude / Grok / Antigravity home skills {#shared-claude--grok-home-skills}
+### Shared home skills {#shared-claude--grok-home-skills}
 
-Project catalogs follow that checkout’s ArkGate pin (they may lag). Shared user-home catalogs
-are the **machine floor**:
+Project catalogs follow that checkout’s ArkGate pin (they may lag). The shared user-home
+catalog is the **machine floor**: one real copy at `~/.agents/skills/<name>/`.
 
 | Scope | Path | Flag |
 |-------|------|------|
-| Claude home | `$CLAUDE_HOME/skills` (default `~/.claude/skills`) | `--claude-home` |
-| Grok home | `$GROK_HOME/skills` (default `~/.grok/skills`) | `--grok-home` |
-| Antigravity home | `$ANTIGRAVITY_HOME/skills` (default `~/.gemini/config/skills`) | `--antigravity-home` |
-| All four + Codex | same monotonic protocol | `--agent-homes` |
+| Canonical home | `~/.agents/skills` | `--agent-homes` / `--codex-home` / `--claude-home` / `--grok-home` / `--antigravity-home` / `--fx-home` |
+| Claude adapter | `~/.claude/skills/<name>` → `../../.agents/skills/<name>` | written when Claude is present |
 
-Antigravity’s official global catalog is `~/.gemini/config/skills` (workspace catalog remains
-`.agents/skills`). Claude/Grok home copies override or duplicate the project catalog in the same
-session, so `--agent-homes` skips those homes when `.agents/skills` already exists. The Antigravity
-global catalog is the machine floor for **every** workspace, so `--antigravity-home` still writes
-it. `--prune-home-duplicates` does **not** delete `~/.gemini/config/skills/ark-*`.
+Hosts that read `.agents/skills` get nothing in their own folder: Codex, fx, Cursor, Antigravity,
+Gemini CLI, OpenCode, Grok Build TUI (global), Qwen, Windsurf/Devin, Copilot. Never write
+`~/.fx/skills`, `~/.grok/skills`, or `~/.gemini/config/skills`. Claude Code does not read
+`.agents/skills`, so it gets the adapter symlink only.
 
-Doctor reports `agentHomeGaps` only when those catalogs already contain `ark-*` skills and
-lag the installed package. Temp/upgrade `--root` never mutates default user homes. Cursor
-sessions treat a stale Claude home as urgent because Cursor loads `~/.claude/skills`.
-Antigravity sessions treat a stale `~/.gemini/config/skills` catalog as urgent.
+`--prune-home-duplicates` and `arkgate skills doctor --fix` **move** owned leftover copies into
+`~/.agents/.skill-trash/<YYYYmmdd-HHMMSS>/` (project: `<project>/.agents/.skill-trash/…`).
+Restore by moving a folder back. Foreign folders (different frontmatter `name:`, or no
+`SKILL.md`) are never touched.
+
+Doctor reports `agentHomeGaps` only when `~/.agents/skills` already contains `ark-*` skills and
+lags the installed package. Temp/upgrade `--root` never mutates default user homes.
+
+```bash
+npx arkgate skills doctor
+npx arkgate skills doctor --fix
+npx arkgate skills doctor --json
+```
 
 Project `.agents/skills` can also lag after a teammate `npm install`s a new pin without
 `ark upgrade`. Doctor and `ark-check` warn (content identity + `arkVersion`). Next action
@@ -785,7 +791,7 @@ Codex discovers skills as directories containing `SKILL.md` (Agent Skills standa
 | Scope | Path |
 |-------|------|
 | **Repo** (written by `--tools codex`) | `.agents/skills/<name>/SKILL.md` |
-| **Home** (optional `--codex-home`) | `$CODEX_HOME/skills/<name>/SKILL.md` — skipped when the project catalog exists; Codex lists both otherwise |
+| **Home** (optional `--codex-home`) | `~/.agents/skills/<name>/SKILL.md` — Codex reads this catalog; leftover `$CODEX_HOME/skills` copies are cleaned |
 
 Flat `.codex/prompts/*.md` files are **not** the invocable skill catalog. Install writes the
 repo catalog above so AGENTS.md `/ark-*` references match what Codex can load. After install,
@@ -824,8 +830,9 @@ released from Ark ownership.
 ## Grok Build (xAI)
 
 Grok reads project rules from **`AGENTS.md`**, optional project MCP from **`.grok/config.toml`**
-(and repo-root `.mcp.json`), skills from **`.grok/skills/<name>/SKILL.md`**, and
-hooks from **`.grok/hooks/*.json`**.
+(and repo-root `.mcp.json`), skills from **`.agents/skills/<name>/SKILL.md`**, and
+hooks from **`.grok/hooks/*.json`**. Project Grok Build TUI may also see the Claude adapter
+at `.claude/skills` (possible, unverified). Do not write `.grok/skills`.
 
 Install everything Ark needs for Grok:
 
@@ -838,7 +845,7 @@ That writes:
 | Path | Role |
 |------|------|
 | `.grok/hooks/ark-write-gate.json` | PreToolUse write gate, plus the session, shell, and turn-end hooks (Grok Build ignores the output of the session and turn-end hooks) |
-| `.grok/skills/ark-*/SKILL.md` | All `/ark-*` skills (slash-invocable) |
+| `.agents/skills/ark-*/SKILL.md` | All `/ark-*` skills (slash-invocable) |
 | `.grok/config.toml` | Only with `--with-mcp`: `[mcp_servers.ark]` (relative `--root .`) |
 | `AGENTS.md` + CI | Shared with other hosts |
 
@@ -895,7 +902,7 @@ npx ark-check --install-agent-gates --skills-only --antigravity-home --force
 | `.agents/mcp_config.json` | Only with `--with-mcp`: official workspace MCP (`mcpServers.ark` stdio) |
 | `GEMINI.md` | Instruction rule for Gemini CLI / legacy consumers sharing the tree |
 | `.agents/skills/*/SKILL.md` | Agent Skills catalog (shared path with Codex) |
-| `~/.gemini/config/skills/*/SKILL.md` | Official Antigravity **global** catalog (`--antigravity-home` / `--agent-homes`) |
+| `~/.agents/skills/*/SKILL.md` | Canonical home catalog (`--antigravity-home` / `--agent-homes`) |
 | `AGENTS.md` + CI | Shared with other hosts |
 
 **Write tools covered:** `write_file` (`Path`, `Content`, `Append`) and `edit_file` (`Path`,
